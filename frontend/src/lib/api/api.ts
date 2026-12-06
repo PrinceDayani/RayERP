@@ -1,5 +1,6 @@
 // path: frontend/src/lib/api.ts
 import axios from "axios";
+import { addFingerprintToHeaders } from "@/lib/deviceFingerprint";
 
 declare module "axios" {
   export interface AxiosRequestConfig {
@@ -107,7 +108,39 @@ const SESSION_ERROR_CODES = [
 export const isSessionExpiredError = (error: any): boolean =>
   error?.response?.status === 401 && SESSION_ERROR_CODES.includes(error?.response?.data?.code);
 
-function handleFinalError(error: any) {
+let refreshInFlight: Promise<string | null> | null = null;
+
+/**
+ * Trades the refresh-token cookie for a new 15-minute access token and stores it where every
+ * client reads it. Concurrent callers share one request. Resolves to null when the session
+ * cannot be renewed (refresh token expired or revoked).
+ */
+export const refreshAccessToken = (): Promise<string | null> => {
+  if (typeof window === 'undefined') return Promise.resolve(null);
+  refreshInFlight ??= (async () => {
+    try {
+      const response = await fetch(`${API_URL}/api/auth/refresh`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: addFingerprintToHeaders({ 'Content-Type': 'application/json' })
+      });
+      const data = response.ok ? await response.json() : null;
+      if (!data?.token) return null;
+      localStorage.setItem('auth-token', data.token);
+      return data.token as string;
+    } catch {
+      // Unreachable server: the caller treats it like a failed renewal
+      return null;
+    } finally {
+      refreshInFlight = null;
+    }
+  })();
+  return refreshInFlight;
+};
+
+const isAuthEndpoint = (url?: string) => !!url && /\/auth\/(login|refresh|logout)/.test(url);
+
+async function handleFinalError(error: any) {
   // Enhanced error logging for network issues
   if (error.code === 'ERR_NETWORK' || error.message === 'Network Error') {
     console.error('🔴 Network Error Details:', {
@@ -151,6 +184,16 @@ function handleFinalError(error: any) {
     !error.config?.skipAuthRedirect &&
     typeof window !== 'undefined'
   ) {
+    // The access token lives 15 minutes; renew it once from the refresh cookie and retry
+    // before treating the session as gone.
+    if (error.config && !error.config.__renewed && !isAuthEndpoint(error.config.url)) {
+      error.config.__renewed = true;
+      const token = await refreshAccessToken();
+      if (token) {
+        error.config.headers.Authorization = `Bearer ${token}`;
+        return api(error.config);
+      }
+    }
     localStorage.removeItem("auth-token");
     window.location.href = "/login";
   }

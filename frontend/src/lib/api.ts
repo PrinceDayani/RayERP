@@ -6,6 +6,7 @@ if (!API_URL) {
 
 // Import device fingerprinting
 import { getFingerprintHeader } from './deviceFingerprint';
+import { refreshAccessToken } from './api/api';
 
 interface FetchOptions extends Omit<RequestInit, 'cache'> {
   timeout?: number;
@@ -167,16 +168,8 @@ class ApiClient {
       // If 401 and not already on refresh endpoint, try to refresh token
       if (error.status === 401 && !endpoint.includes('/refresh') && !endpoint.includes('/login')) {
         try {
-          // Attempt to refresh the access token
-          const refreshResponse = await fetch(`${API_URL}/api/auth/refresh`, {
-            method: 'POST',
-            credentials: 'include',
-            headers: {
-              'Content-Type': 'application/json'
-            }
-          });
-
-          if (refreshResponse.ok) {
+          // Shared renewal: also stores the new token where the other clients read it
+          if (await refreshAccessToken()) {
             // Retry the original request
             const retryResponse = await this.fetchWithTimeout(`${API_URL}${endpoint}`, requestOptions);
             return this.handleResponse<T>(retryResponse);

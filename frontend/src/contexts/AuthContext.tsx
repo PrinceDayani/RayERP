@@ -3,6 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { io } from 'socket.io-client';
 import type { Socket } from 'socket.io-client';
 import { hasPermission as checkPermission, type User as PermissionUser } from '@/lib/permissions';
+import { refreshAccessToken } from '@/lib/api/api';
 
 export enum UserRole {
   ROOT = 'Root',
@@ -140,7 +141,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
   }, [isAuthenticated, token, user?._id]);
 
-  const getCurrentUser = async (authToken: string) => {
+  // Renew the 15-minute access token before it lapses while signed in. Many screens call
+  // fetch with the token from localStorage directly, so they stay signed in as well.
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    const id = setInterval(async () => {
+      const fresh = await refreshAccessToken();
+      if (fresh) setToken(fresh);
+    }, 12 * 60 * 1000);
+    return () => clearInterval(id);
+  }, [isAuthenticated]);
+
+  const getCurrentUser = async (authToken: string, retried = false) => {
     try {
       // Add timeout and better error handling
       const controller = new AbortController();
@@ -171,7 +183,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           setIsAuthenticated(false);
         }
       } else {
-        // Token is invalid, clear it
+        // An expired access token is renewed from the refresh cookie before giving up
+        const fresh = response.status === 401 && !retried ? await refreshAccessToken() : null;
+        if (fresh) {
+          setToken(fresh);
+          return getCurrentUser(fresh, true);
+        }
         localStorage.removeItem('auth-token');
         setToken(null);
         setIsAuthenticated(false);
@@ -464,7 +481,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const checkAuth = async (): Promise<boolean> => {
+  const checkAuth = async (retried = false): Promise<boolean> => {
     const savedToken = localStorage.getItem('auth-token');
     if (!savedToken) return false;
     
@@ -493,7 +510,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           return true;
         }
       }
-      
+
+      // An expired access token is renewed from the refresh cookie before giving up
+      if (response.status === 401 && !retried && (await refreshAccessToken())) {
+        return checkAuth(true);
+      }
+
       localStorage.removeItem('auth-token');
       setToken(null);
       setIsAuthenticated(false);
