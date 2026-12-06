@@ -3,6 +3,7 @@ import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
 import User, { IUser } from '../models/User';
 import { logger } from '../utils/logger';
+import { hasPermission, isAdmin } from '../utils/effectivePermissions';
 
 // Extend the Express Request interface
 declare global {
@@ -291,24 +292,8 @@ export const requirePermission = (permission: string) => {
         });
       }
 
-      const user = await User.findById(req.user._id).populate('role');
-      if (!user) {
-        return res.status(401).json({
-          success: false,
-          message: 'User not found'
-        });
-      }
-
-      const role = user.role as any;
-      
-      // Root has all permissions
-      if (role?.name?.toLowerCase() === 'root') {
-        return next();
-      }
-
-      // Check if user has the required permission
-      const permissions = role?.permissions || [];
-      if (!permissions.includes(permission)) {
+      // Role and department permissions, with the Root bypass
+      if (!(await hasPermission(req.user, permission))) {
         return res.status(403).json({
           success: false,
           message: 'Insufficient permissions',
@@ -337,18 +322,8 @@ export const requireAdminOrRoot = async (req: Request, res: Response, next: Next
       });
     }
 
-    const user = await User.findById(req.user._id).populate('role');
-    if (!user) {
-      return res.status(401).json({
-        success: false,
-        message: 'User not found'
-      });
-    }
-
-    const role = user.role as any;
-    const roleName = role?.name?.toLowerCase();
-    
-    if (roleName !== 'root' && roleName !== 'admin') {
+    // Root, a wildcard role, or an administrator-level role (Super Admin, Admin)
+    if (!(await isAdmin(req.user))) {
       return res.status(403).json({
         success: false,
         message: 'Admin or Root access required',

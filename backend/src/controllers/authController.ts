@@ -14,6 +14,7 @@ import Notification from '../models/Notification';
 import emailService from '../services/emailService';
 import { logger } from '../utils/logger';
 import { normalizePhone, maskPhone, isDuplicatePhoneError, INVALID_PHONE_MESSAGE, DUPLICATE_PHONE_MESSAGE } from '../utils/phone';
+import { getEffectivePermissions } from '../utils/effectivePermissions';
 import { seedDefaultRoles, ensureRootRole, ensurePendingRole } from '../utils/seedDefaultRoles';
 import { generateDeviceFingerprint, compareFingerprints, isSuspiciousChange } from '../utils/deviceFingerprint';
 import {
@@ -879,12 +880,14 @@ export const verifyEmailOtp = async (req: Request, res: Response) => {
 // Get current user (me)
 export const getCurrentUser = async (req: Request, res: Response) => {
   try {
-    // User is already attached to req by the auth middleware
+    // User is already attached to req by the auth middleware. effectivePermissions merges the
+    // role's and the user's departments' permissions, which is what the API enforces.
     const user = req.user;
+    const effectivePermissions = Array.from(await getEffectivePermissions(user));
 
     res.status(200).json({
       success: true,
-      user,
+      user: { ...(user as any).toObject(), effectivePermissions },
     });
   } catch (error: any) {
     logger.error(`Get current user error: ${error.message}`);
