@@ -14,6 +14,7 @@ import { Badge } from '@/components/ui/badge';
 import { Textarea } from '@/components/ui/textarea';
 import { Plus, FileText, Calculator, Coins, Trash2, FolderOpen, Building2, Users, Package, CreditCard, Banknote, Receipt, FileSpreadsheet, ChevronRight } from 'lucide-react';
 import { generalLedgerAPI, type Account, type JournalEntry } from '@/lib/api/generalLedgerAPI';
+import api from '@/lib/api/api';
 
 interface TrialBalance {
   accounts: any[];
@@ -122,11 +123,7 @@ export default function GeneralLedgerPage() {
 
   const fetchAccountingMode = async () => {
     try {
-      const token = localStorage.getItem('auth-token');
-      const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/accounting-settings`, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
-      const data = await response.json();
+      const { data } = await api.get('/accounting-settings');
       setAccountingMode(data.accountingMode || 'western');
     } catch (error) {
       console.error('Failed to fetch accounting mode', error);
@@ -759,7 +756,7 @@ export default function GeneralLedgerPage() {
           </CardContent>
         </Card>
         
-        <Card className="cursor-pointer hover:shadow-2xl hover:scale-105 transition-all duration-300 border-0 bg-gradient-to-br from-pink-50 to-pink-100 dark:from-pink-900/20 dark:to-pink-800/20" onClick={() => router.push('/dashboard/general-ledger/bills')}>
+        <Card className="cursor-pointer hover:shadow-2xl hover:scale-105 transition-all duration-300 border-0 bg-gradient-to-br from-pink-50 to-pink-100 dark:from-pink-900/20 dark:to-pink-800/20" onClick={() => router.push('/dashboard/finance/bills')}>
           <CardContent className="p-6">
             <div className="flex items-center justify-between mb-4">
               <div className="p-3 bg-pink-600 rounded-xl shadow-lg">
@@ -776,7 +773,7 @@ export default function GeneralLedgerPage() {
           </CardContent>
         </Card>
         
-        <Card className="cursor-pointer hover:shadow-2xl hover:scale-105 transition-all duration-300 border-0 bg-gradient-to-br from-indigo-50 to-indigo-100 dark:from-indigo-900/20 dark:to-indigo-800/20" onClick={() => router.push('/dashboard/general-ledger/interest')}>
+        <Card className="cursor-pointer hover:shadow-2xl hover:scale-105 transition-all duration-300 border-0 bg-gradient-to-br from-indigo-50 to-indigo-100 dark:from-indigo-900/20 dark:to-indigo-800/20" onClick={() => router.push('/dashboard/finance/interest')}>
           <CardContent className="p-6">
             <div className="flex items-center justify-between mb-4">
               <div className="p-3 bg-indigo-600 rounded-xl shadow-lg">
@@ -793,7 +790,7 @@ export default function GeneralLedgerPage() {
           </CardContent>
         </Card>
         
-        <Card className="cursor-pointer hover:shadow-2xl hover:scale-105 transition-all duration-300 border-0 bg-gradient-to-br from-teal-50 to-teal-100 dark:from-teal-900/20 dark:to-teal-800/20" onClick={() => router.push('/dashboard/general-ledger/budgets')}>
+        <Card className="cursor-pointer hover:shadow-2xl hover:scale-105 transition-all duration-300 border-0 bg-gradient-to-br from-teal-50 to-teal-100 dark:from-teal-900/20 dark:to-teal-800/20" onClick={() => router.push('/dashboard/finance/gl-budgets')}>
           <CardContent className="p-6">
             <div className="flex items-center justify-between mb-4">
               <div className="p-3 bg-teal-600 rounded-xl shadow-lg">
@@ -810,7 +807,7 @@ export default function GeneralLedgerPage() {
           </CardContent>
         </Card>
         
-        <Card className="cursor-pointer hover:shadow-2xl hover:scale-105 transition-all duration-300 border-0 bg-gradient-to-br from-amber-50 to-amber-100 dark:from-amber-900/20 dark:to-amber-800/20" onClick={() => router.push('/dashboard/general-ledger/cost-centers')}>
+        <Card className="cursor-pointer hover:shadow-2xl hover:scale-105 transition-all duration-300 border-0 bg-gradient-to-br from-amber-50 to-amber-100 dark:from-amber-900/20 dark:to-amber-800/20" onClick={() => router.push('/dashboard/finance/cost-centers')}>
           <CardContent className="p-6">
             <div className="flex items-center justify-between mb-4">
               <div className="p-3 bg-amber-600 rounded-xl shadow-lg">
@@ -827,7 +824,7 @@ export default function GeneralLedgerPage() {
           </CardContent>
         </Card>
         
-        <Card className="cursor-pointer hover:shadow-2xl hover:scale-105 transition-all duration-300 border-0 bg-gradient-to-br from-red-50 to-red-100 dark:from-red-900/20 dark:to-red-800/20" onClick={() => router.push('/dashboard/general-ledger/manage')}>
+        <Card className="cursor-pointer hover:shadow-2xl hover:scale-105 transition-all duration-300 border-0 bg-gradient-to-br from-red-50 to-red-100 dark:from-red-900/20 dark:to-red-800/20" onClick={() => router.push('/dashboard/finance/manage')}>
           <CardContent className="p-6">
             <div className="flex items-center justify-between mb-4">
               <div className="p-3 bg-red-600 rounded-xl shadow-lg">
@@ -844,7 +841,7 @@ export default function GeneralLedgerPage() {
           </CardContent>
         </Card>
         
-        <Card className="cursor-pointer hover:shadow-2xl hover:scale-105 transition-all duration-300 border-0 bg-gradient-to-br from-emerald-50 to-emerald-100 dark:from-emerald-900/20 dark:to-emerald-800/20" onClick={() => router.push('/dashboard/general-ledger/bank-reconciliation')}>
+        <Card className="cursor-pointer hover:shadow-2xl hover:scale-105 transition-all duration-300 border-0 bg-gradient-to-br from-emerald-50 to-emerald-100 dark:from-emerald-900/20 dark:to-emerald-800/20" onClick={() => router.push('/dashboard/finance/bank-reconciliation')}>
           <CardContent className="p-6">
             <div className="flex items-center justify-between mb-4">
               <div className="p-3 bg-emerald-600 rounded-xl shadow-lg">
@@ -861,7 +858,7 @@ export default function GeneralLedgerPage() {
           </CardContent>
         </Card>
         
-        <Card className="cursor-pointer hover:shadow-2xl hover:scale-105 transition-all duration-300 border-0 bg-gradient-to-br from-violet-50 to-violet-100 dark:from-violet-900/20 dark:to-violet-800/20" onClick={() => router.push('/dashboard/general-ledger/recurring-entries')}>
+        <Card className="cursor-pointer hover:shadow-2xl hover:scale-105 transition-all duration-300 border-0 bg-gradient-to-br from-violet-50 to-violet-100 dark:from-violet-900/20 dark:to-violet-800/20" onClick={() => router.push('/dashboard/finance/recurring-entries')}>
           <CardContent className="p-6">
             <div className="flex items-center justify-between mb-4">
               <div className="p-3 bg-violet-600 rounded-xl shadow-lg">
@@ -878,7 +875,7 @@ export default function GeneralLedgerPage() {
           </CardContent>
         </Card>
         
-        <Card className="cursor-pointer hover:shadow-2xl hover:scale-105 transition-all duration-300 border-0 bg-gradient-to-br from-rose-50 to-rose-100 dark:from-rose-900/20 dark:to-rose-800/20" onClick={() => router.push('/dashboard/general-ledger/vouchers')}>
+        <Card className="cursor-pointer hover:shadow-2xl hover:scale-105 transition-all duration-300 border-0 bg-gradient-to-br from-rose-50 to-rose-100 dark:from-rose-900/20 dark:to-rose-800/20" onClick={() => router.push('/dashboard/finance/vouchers')}>
           <CardContent className="p-6">
             <div className="flex items-center justify-between mb-4">
               <div className="p-3 bg-rose-600 rounded-xl shadow-lg">
@@ -895,7 +892,7 @@ export default function GeneralLedgerPage() {
           </CardContent>
         </Card>
         
-        <Card className="cursor-pointer hover:shadow-2xl hover:scale-105 transition-all duration-300 border-0 bg-gradient-to-br from-sky-50 to-sky-100 dark:from-sky-900/20 dark:to-sky-800/20" onClick={() => router.push('/dashboard/general-ledger/advanced-reports')}>
+        <Card className="cursor-pointer hover:shadow-2xl hover:scale-105 transition-all duration-300 border-0 bg-gradient-to-br from-sky-50 to-sky-100 dark:from-sky-900/20 dark:to-sky-800/20" onClick={() => router.push('/dashboard/finance/advanced-reports')}>
           <CardContent className="p-6">
             <div className="flex items-center justify-between mb-4">
               <div className="p-3 bg-sky-600 rounded-xl shadow-lg">

@@ -4,6 +4,7 @@ import { io } from 'socket.io-client';
 import type { Socket } from 'socket.io-client';
 import { hasPermission as checkPermission, type User as PermissionUser } from '@/lib/permissions';
 import { refreshAccessToken } from '@/lib/api/api';
+import { socketAuth } from '@/lib/socketConfig';
 
 export enum UserRole {
   ROOT = 'Root',
@@ -30,10 +31,24 @@ export interface User {
   email: string;
   role: Role;
   permissions?: string[];
+  /** Role plus department permissions, as the API enforces them; ['*'] for Root and wildcard roles. */
+  effectivePermissions?: string[];
   roles?: Role[];
   createdAt: string;
   updatedAt: string;
 }
+
+// Device-level choices that are not tied to who is signed in.
+const DEVICE_STORAGE_KEYS = new Set(['theme', 'rayerp-ui-theme']);
+
+// Everything else the app stores is per-user (tokens, cached user, drafts, saved
+// filters, preference caches) and must not be readable by the next person.
+const clearUserStorage = () => {
+  Object.keys(localStorage)
+    .filter((key) => !DEVICE_STORAGE_KEYS.has(key))
+    .forEach((key) => localStorage.removeItem(key));
+  sessionStorage.clear();
+};
 
 export interface LoginResult {
   success: boolean;
@@ -103,6 +118,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (isAuthenticated && token && user) {
       try {
         socket = io(API_URL, {
+          auth: socketAuth,
           forceNew: true,
           transports: ['polling', 'websocket'],
           timeout: 10000,
@@ -119,6 +135,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         socket.on('roleUpdated', (data: { userId: string; newRole: Role }) => {
           if (data.userId === user._id) {
             updateUserRole(data.newRole);
+            // Effective permissions depend on the role, so reload them from the API
+            getCurrentUser(token);
           }
         });
         
@@ -225,8 +243,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setIsAuthenticated(true);
     localStorage.setItem('auth-token', data.token);
 
-    // Fetch roles after successful login
-    await fetchRoles(data.token);
+    // The login response carries only the role; /auth/me adds the effective
+    // (role plus department) permissions, and fetches roles too.
+    await getCurrentUser(data.token);
 
     // Log login activity
     try {
@@ -420,6 +439,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       await fetch(`${API_URL}/api/auth/logout`, {
         method: 'POST',
+        headers: token ? { 'Authorization': `Bearer ${token}` } : undefined,
         credentials: 'include'
       });
     } catch (err) {
@@ -443,7 +463,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setUser(null);
       setToken(null);
       setIsAuthenticated(false);
-      localStorage.removeItem('auth-token');
+      clearUserStorage();
 
       // CSRF tokens are bound to the user server-side, so a cached one must not
       // survive into the next sign-in. Any half-finished 2FA challenge goes too.

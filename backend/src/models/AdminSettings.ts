@@ -26,7 +26,8 @@ export interface IAdminSettings extends Document {
     autoBackup: boolean;
     backupFrequency: string;
     retentionPeriod: string;
-    lastBackupDate: string;
+    // Set by backupService after a successful dump; never written from the client
+    lastBackupDate?: string;
     backupLocation: string;
   };
 }
@@ -43,7 +44,7 @@ const AdminSettingsSchema = new Schema<IAdminSettings>({
   security: {
     requireMfa: { type: Boolean, default: false },
     passwordComplexity: { type: String, default: 'medium' },
-    sessionTimeout: { type: String, default: '24h' },
+    sessionTimeout: { type: String, default: '30' }, // minutes
     maxLoginAttempts: { type: String, default: '5' },
     allowPasswordReset: { type: Boolean, default: true }
   },
@@ -56,8 +57,8 @@ const AdminSettingsSchema = new Schema<IAdminSettings>({
   backup: {
     autoBackup: { type: Boolean, default: true },
     backupFrequency: { type: String, default: 'daily' },
-    retentionPeriod: { type: String, default: '30d' },
-    lastBackupDate: { type: String, default: () => new Date().toISOString() },
+    retentionPeriod: { type: String, default: '30' }, // days
+    lastBackupDate: { type: String },
     backupLocation: { type: String, default: 'local' }
   }
 }, {

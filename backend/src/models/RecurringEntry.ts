@@ -62,7 +62,7 @@ const RecurringEntrySchema = new Schema<IRecurringEntry>({
   holidayCalendar: String,
   fiscalYearAware: { type: Boolean, default: false },
   entries: [{
-    accountId: { type: Schema.Types.ObjectId, ref: 'Account', required: true },
+    accountId: { type: Schema.Types.ObjectId, ref: 'ChartOfAccount', required: true },
     debit: { type: Schema.Types.Mixed, default: 0 },
     credit: { type: Schema.Types.Mixed, default: 0 },
     description: String,

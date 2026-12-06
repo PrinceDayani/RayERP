@@ -1,4 +1,5 @@
 // backend/src/services/settingsService.ts
+import { ADMIN_ROOM } from '../socket/auth.socket';
 import Setting, { SettingScope, ISettings } from '../models/Settings';
 import AdminSettings, { IAdminSettings } from '../models/AdminSettings';
 import { io } from '../server';
@@ -83,7 +84,7 @@ class SettingsService {
       (settings as any)[section] = { ...(settings as any)[section], ...data };
       await settings.save();
     }
-    io.emit('admin:settings_updated', { section, data, timestamp: new Date() });
+    io.to(ADMIN_ROOM).emit('admin:settings_updated', { section, data, timestamp: new Date() });
     return settings;
   }
 

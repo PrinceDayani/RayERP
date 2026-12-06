@@ -1,7 +1,12 @@
 import { Request, Response } from 'express';
 import BOQ, { IBOQ, IBOQItem } from '../models/BOQ';
 import Project from '../models/Project';
-import { hasProjectAccess } from '../modules/projects/permissions/permissionController';
+import {
+  accessibleProjectsFilter,
+  checkProjectApproval,
+  ensureProjectAccess,
+  hasProjectAccess
+} from '../modules/projects/permissions/permissionController';
 import { 
   calculateItemProgress, 
   calculateItemAmount, 
@@ -16,12 +21,13 @@ export const getAllBOQs = async (req: Request, res: Response) => {
   try {
     const { status, projectId, page = '1', limit = '50' } = req.query;
     
-    const query: any = {};
+    // Only BOQs of projects the caller can access.
+    const query: any = { $and: [await accessibleProjectsFilter(req.user)] };
     if (status) query.status = status;
     if (projectId) query.project = projectId;
     
-    const pageNum = parseInt(page as string, 10);
-    const limitNum = parseInt(limit as string, 10);
+    const pageNum = Math.max(1, parseInt(page as string, 10) || 1);
+    const limitNum = Math.min(100, Math.max(1, parseInt(limit as string, 10) || 50));
     const skip = (pageNum - 1) * limitNum;
     
     const [boqs, total] = await Promise.all([
@@ -62,7 +68,7 @@ export const createBOQ = async (req: Request, res: Response) => {
       return res.status(404).json({ message: 'Project not found' });
     }
     
-    const hasAccess = await hasProjectAccess(req.user?.userId, projectId);
+    const hasAccess = await hasProjectAccess(req.user?._id, projectId);
     if (!hasAccess) {
       await session.abortTransaction();
       return res.status(403).json({ message: 'Access denied: You do not have permission to create BOQ for this project' });
@@ -113,10 +119,10 @@ export const createBOQ = async (req: Request, res: Response) => {
       version,
       items: processedItems,
       currency: boqCurrency,
-      createdBy: req.user?.userId,
+      createdBy: req.user?._id,
       auditTrail: [{
         action: 'created',
-        performedBy: req.user?.userId,
+        performedBy: req.user?._id,
         timestamp: new Date(),
         notes: `BOQ version ${version} created`
       }]
@@ -142,7 +148,7 @@ export const getBOQsByProject = async (req: Request, res: Response) => {
     const { projectId } = req.params;
     const { status, version, page = '1', limit = '50' } = req.query;
     
-    const hasAccess = await hasProjectAccess(req.user?.userId, projectId);
+    const hasAccess = await hasProjectAccess(req.user?._id, projectId);
     if (!hasAccess) {
       return res.status(403).json({ message: 'Access denied: You do not have permission to view BOQs for this project' });
     }
@@ -192,6 +198,7 @@ export const getBOQById = async (req: Request, res: Response) => {
     if (!boq) {
       return res.status(404).json({ message: 'BOQ not found' });
     }
+    if (!(await ensureProjectAccess(req, res, (boq.project as any)?._id ?? boq.project))) return;
     
     res.json({ boq });
   } catch (error: any) {
@@ -213,7 +220,7 @@ export const updateBOQItem = async (req: Request, res: Response) => {
       return res.status(404).json({ message: 'BOQ not found' });
     }
     
-    const hasAccess = await hasProjectAccess(req.user?.userId, boq.project.toString());
+    const hasAccess = await hasProjectAccess(req.user?._id, boq.project.toString());
     if (!hasAccess) {
       await session.abortTransaction();
       return res.status(403).json({ message: 'Access denied: You do not have permission to update this BOQ' });
@@ -253,7 +260,7 @@ export const updateBOQItem = async (req: Request, res: Response) => {
     
     boq.auditTrail.push({
       action: 'item_updated',
-      performedBy: req.user?.userId,
+      performedBy: req.user?._id,
       timestamp: new Date(),
       itemId: itemId,
       changes: { old: oldItem, new: (item as any).toObject() }
@@ -283,6 +290,11 @@ export const addBOQItem = async (req: Request, res: Response) => {
     if (!boq) {
       await session.abortTransaction();
       return res.status(404).json({ message: 'BOQ not found' });
+    }
+
+    if (!(await hasProjectAccess(req.user?._id, boq.project.toString()))) {
+      await session.abortTransaction();
+      return res.status(403).json({ message: 'Access denied: You do not have permission to update this BOQ' });
     }
     
     if (boq.status === 'closed') {
@@ -318,7 +330,7 @@ export const addBOQItem = async (req: Request, res: Response) => {
     
     boq.auditTrail.push({
       action: 'item_added',
-      performedBy: req.user?.userId,
+      performedBy: req.user?._id,
       timestamp: new Date(),
       itemId: newItem.itemCode,
       notes: `Added item: ${newItem.description}`
@@ -348,6 +360,11 @@ export const deleteBOQItem = async (req: Request, res: Response) => {
       await session.abortTransaction();
       return res.status(404).json({ message: 'BOQ not found' });
     }
+
+    if (!(await hasProjectAccess(req.user?._id, boq.project.toString()))) {
+      await session.abortTransaction();
+      return res.status(403).json({ message: 'Access denied: You do not have permission to update this BOQ' });
+    }
     
     if (boq.status === 'closed') {
       await session.abortTransaction();
@@ -370,7 +387,7 @@ export const deleteBOQItem = async (req: Request, res: Response) => {
     
     boq.auditTrail.push({
       action: 'item_deleted',
-      performedBy: req.user?.userId,
+      performedBy: req.user?._id,
       timestamp: new Date(),
       itemId: itemId,
       changes: deletedItem
@@ -401,24 +418,30 @@ export const approveBOQ = async (req: Request, res: Response) => {
       return res.status(404).json({ message: 'BOQ not found' });
     }
     
-    const hasAccess = await hasProjectAccess(req.user?.userId, boq.project.toString());
+    const hasAccess = await hasProjectAccess(req.user?._id, boq.project.toString());
     if (!hasAccess) {
       await session.abortTransaction();
       return res.status(403).json({ message: 'Access denied: You do not have permission to approve this BOQ' });
     }
-    
+
+    const refusal = await checkProjectApproval(req.user, boq.project, 'boq.approve', boq.createdBy);
+    if (refusal) {
+      await session.abortTransaction();
+      return res.status(403).json({ message: refusal });
+    }
+
     if (boq.status !== 'draft') {
       await session.abortTransaction();
       return res.status(400).json({ message: 'Only draft BOQs can be approved' });
     }
     
     boq.status = 'approved';
-    boq.approvedBy = req.user?.userId;
+    boq.approvedBy = req.user?._id;
     boq.approvedDate = new Date();
     
     boq.auditTrail.push({
       action: 'approved',
-      performedBy: req.user?.userId,
+      performedBy: req.user?._id,
       timestamp: new Date(),
       notes: `BOQ version ${boq.version} approved`
     });
@@ -448,7 +471,7 @@ export const activateBOQ = async (req: Request, res: Response) => {
       return res.status(404).json({ message: 'BOQ not found' });
     }
     
-    const hasAccess = await hasProjectAccess(req.user?.userId, boq.project.toString());
+    const hasAccess = await hasProjectAccess(req.user?._id, boq.project.toString());
     if (!hasAccess) {
       await session.abortTransaction();
       return res.status(403).json({ message: 'Access denied: You do not have permission to activate this BOQ' });
@@ -468,7 +491,7 @@ export const activateBOQ = async (req: Request, res: Response) => {
     
     boq.auditTrail.push({
       action: 'activated',
-      performedBy: req.user?.userId,
+      performedBy: req.user?._id,
       timestamp: new Date(),
       notes: `BOQ version ${boq.version} activated`
     });
@@ -494,6 +517,7 @@ export const getVarianceAnalysis = async (req: Request, res: Response) => {
     if (!boq) {
       return res.status(404).json({ message: 'BOQ not found' });
     }
+    if (!(await ensureProjectAccess(req, res, boq.project))) return;
     
     const analysis = analyzeVariance(boq.items);
     
@@ -511,6 +535,7 @@ export const getCostForecast = async (req: Request, res: Response) => {
     if (!boq) {
       return res.status(404).json({ message: 'BOQ not found' });
     }
+    if (!(await ensureProjectAccess(req, res, boq.project))) return;
     
     const forecast = forecastCostToComplete(boq);
     
@@ -528,6 +553,7 @@ export const getMilestoneProgress = async (req: Request, res: Response) => {
     if (!boq) {
       return res.status(404).json({ message: 'BOQ not found' });
     }
+    if (!(await ensureProjectAccess(req, res, boq.project))) return;
     
     const progress = calculateMilestoneProgress(boq.items, milestoneId);
     
@@ -545,6 +571,7 @@ export const getCategoryBreakdownReport = async (req: Request, res: Response) =>
     if (!boq) {
       return res.status(404).json({ message: 'BOQ not found' });
     }
+    if (!(await ensureProjectAccess(req, res, boq.project))) return;
     
     const breakdown = getCategoryBreakdown(boq.items);
     
@@ -561,11 +588,12 @@ export const getAuditTrail = async (req: Request, res: Response) => {
     
     const boq = await BOQ.findById(id)
       .populate('auditTrail.performedBy', 'name email')
-      .select('auditTrail version status');
+      .select('auditTrail version status project');
     
     if (!boq) {
       return res.status(404).json({ message: 'BOQ not found' });
     }
+    if (!(await ensureProjectAccess(req, res, boq.project))) return;
     
     const pageNum = parseInt(page as string, 10);
     const limitNum = parseInt(limit as string, 10);

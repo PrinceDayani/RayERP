@@ -3,27 +3,14 @@ import Employee from '../modules/hr/employees/Employee';
 import User from '../models/User';
 import UserSession from '../models/UserSession';
 import mongoose from 'mongoose';
-import path from 'path';
 import fs from 'fs';
 import { formatDateWithTimezone } from '../utils/timezoneHelper';
 import { logger } from '../utils/logger';
+import { HR_DOCUMENTS_SUBDIR, resolveHrDocumentPath, resolveUploadUrl } from '../middleware/upload.middleware';
 
 // ============================================================================
 // HELPER FUNCTIONS
 // ============================================================================
-
-/**
- * Validates file upload
- */
-const validateFile = (file: Express.Multer.File, allowedTypes: string[], maxSize: number) => {
-  if (!allowedTypes.includes(file.mimetype)) {
-    return { valid: false, error: `Invalid file type. Allowed: ${allowedTypes.join(', ')}` };
-  }
-  if (file.size > maxSize) {
-    return { valid: false, error: `File too large. Max size: ${maxSize / (1024 * 1024)}MB` };
-  }
-  return { valid: true };
-};
 
 /**
  * Sanitizes user input
@@ -54,6 +41,7 @@ interface IDocument {
   name: string;
   type: 'Resume' | 'Certificate' | 'ID' | 'Other';
   url: string;
+  mimeType?: string;
   size: number;
   uploadDate: Date;
 }
@@ -69,70 +57,63 @@ export const uploadDocument = async (req: Request, res: Response) => {
   try {
     logger.info('Document upload initiated', { userId, type: req.body.type });
 
-    // Validation
+    // Validation (hrDocumentUpload has already enforced type and size)
     if (!req.file) {
       logger.warn('No file provided in upload request', { userId });
       return res.status(400).json({ message: 'No file provided' });
     }
+    const uploaded = req.file;
+    const discard = () => fs.unlink(uploaded.path, err => {
+      if (err) logger.warn('Failed to remove unused document upload', { message: err.message });
+    });
 
     const { type } = req.body;
     if (!['Resume', 'Certificate', 'ID', 'Other'].includes(type)) {
       logger.warn('Invalid document type', { userId, type });
+      discard();
       return res.status(400).json({ message: 'Invalid document type' });
-    }
-
-    // File validation
-    const allowedTypes = [
-      'application/pdf',
-      'application/msword',
-      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-      'image/jpeg',
-      'image/jpg',
-      'image/png'
-    ];
-    const maxSize = 10 * 1024 * 1024; // 10MB
-
-    const validation = validateFile(req.file, allowedTypes, maxSize);
-    if (!validation.valid) {
-      logger.warn('File validation failed', { userId, error: validation.error });
-      return res.status(400).json({ message: validation.error });
     }
 
     // Find employee
     const employee = await Employee.findOne({ user: userId });
     if (!employee) {
       logger.error('Employee not found', { userId });
+      discard();
       return res.status(404).json({ message: 'Employee profile not found' });
     }
 
-    // Create document object
+    // Create document object. `url` is the private storage locator, not a public link.
     const document: IDocument = {
-      name: req.file.originalname,
+      name: uploaded.originalname,
       type: type as IDocument['type'],
-      url: `/uploads/${req.file.filename}`,
-      size: req.file.size,
+      url: `${HR_DOCUMENTS_SUBDIR}/${uploaded.filename}`,
+      mimeType: uploaded.mimetype,
+      size: uploaded.size,
       uploadDate: new Date()
     };
 
-    // Add to employee documents array (assuming you'll add this field to schema)
     if (!employee.documents) {
       (employee as any).documents = [];
     }
     (employee as any).documents.push(document);
     await employee.save();
+    const saved = (employee as any).documents[(employee as any).documents.length - 1];
 
     const duration = Date.now() - startTime;
     logger.info('Document uploaded successfully', {
       userId,
-      documentId: document._id,
+      documentId: saved._id,
       type,
-      size: req.file.size,
+      size: uploaded.size,
       duration: `${duration}ms`
     });
 
     res.status(201).json({
       message: 'Document uploaded successfully',
-      document
+      document: {
+        ...saved.toObject(),
+        downloadUrl: `/api/employees/${employee._id}/documents/${saved._id}/download`
+      }
     });
   } catch (error: any) {
     const duration = Date.now() - startTime;
@@ -174,10 +155,10 @@ export const deleteDocument = async (req: Request, res: Response) => {
 
     const document = documents[documentIndex];
 
-    // Delete file from filesystem
+    // Delete file from filesystem (only ever inside an uploads directory)
     try {
-      const filePath = path.join(__dirname, '../../', document.url);
-      if (fs.existsSync(filePath)) {
+      const filePath = resolveHrDocumentPath(document.url);
+      if (filePath) {
         fs.unlinkSync(filePath);
         logger.debug('File deleted from filesystem', { filePath });
       }
@@ -632,36 +613,31 @@ export const uploadAvatar = async (req: Request, res: Response) => {
   const userId = (req as any).user?.id;
 
   try {
+    // uploadAvatarImage has already checked type, size and image signature.
     if (!req.file) {
       return res.status(400).json({ success: false, message: 'No file provided' });
     }
 
-    // Validate file
-    const allowedTypes = ['image/jpeg', 'image/jpg', 'image/png', 'image/gif'];
-    const maxSize = 5 * 1024 * 1024; // 5MB
-    const validation = validateFile(req.file, allowedTypes, maxSize);
-    
-    if (!validation.valid) {
-      return res.status(400).json({ success: false, message: validation.error });
-    }
-
     const employee = await Employee.findOne({ user: userId });
     if (!employee) {
+      fs.unlink(req.file.path, err => {
+        if (err) logger.warn('Failed to remove unused avatar upload', { message: err.message });
+      });
       return res.status(404).json({ success: false, message: 'Employee profile not found' });
     }
 
-    // Delete old avatar if exists
-    if ((employee as any).avatarUrl) {
+    // Delete old avatar if exists (only ever inside the public uploads directory)
+    const oldPath = resolveUploadUrl(employee.avatarUrl);
+    if (oldPath && fs.existsSync(oldPath)) {
       try {
-        const oldPath = path.join(__dirname, '../../', (employee as any).avatarUrl);
-        if (fs.existsSync(oldPath)) fs.unlinkSync(oldPath);
-      } catch (err) {
-        logger.warn('Failed to delete old avatar', { error: err });
+        fs.unlinkSync(oldPath);
+      } catch (err: any) {
+        logger.warn('Failed to delete old avatar', { message: err?.message });
       }
     }
 
     // Save new avatar
-    (employee as any).avatarUrl = `/uploads/${req.file.filename}`;
+    employee.avatarUrl = `/uploads/avatars/${req.file.filename}`;
     await employee.save();
 
     logger.info('Avatar uploaded', { userId });
@@ -694,12 +670,14 @@ export const deleteAvatar = async (req: Request, res: Response) => {
       return res.status(404).json({ success: false, message: 'No avatar to delete' });
     }
 
-    // Delete file
-    try {
-      const filePath = path.join(__dirname, '../../', (employee as any).avatarUrl);
-      if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
-    } catch (err) {
-      logger.warn('Failed to delete avatar file', { error: err });
+    // Delete file (only ever inside the public uploads directory)
+    const filePath = resolveUploadUrl(employee.avatarUrl);
+    if (filePath && fs.existsSync(filePath)) {
+      try {
+        fs.unlinkSync(filePath);
+      } catch (err: any) {
+        logger.warn('Failed to delete avatar file', { message: err?.message });
+      }
     }
 
     // Remove from database

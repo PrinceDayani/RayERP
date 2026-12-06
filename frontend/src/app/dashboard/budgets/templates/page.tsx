@@ -15,6 +15,7 @@ import { toast } from "@/components/ui/use-toast";
 import { BudgetTemplate } from "@/types/budget";
 import auditLogger from "@/lib/auditLog";
 import { useCurrency } from "@/hooks/useCurrency";
+import api from "@/lib/api/api";
 
 export default function BudgetTemplatesPage() {
   const [templates, setTemplates] = useState<BudgetTemplate[]>([]);
@@ -55,42 +56,28 @@ export default function BudgetTemplatesPage() {
 
   const fetchTemplates = async () => {
     try {
-      const token = localStorage.getItem('auth-token');
+      const { data: result } = await api.get('/budget-templates');
+      const templateData = result.data || result || [];
 
-      const response = await fetch('/api/budget-templates', {
-        headers: { 'Authorization': `Bearer ${token}` }
+      const templates = (Array.isArray(templateData) ? templateData : []).map((t: any) => ({
+        ...t,
+        categories: (t.categories || []).map((cat: any) => ({
+          ...cat,
+          items: cat.items || []
+        }))
+      }));
+
+      setTemplates(templates);
+      toast({
+        title: "Templates Loaded",
+        description: `Found ${templates.length} template(s)`,
       });
-
-      if (response.ok) {
-        const result = await response.json();
-
-        const templateData = result.data || result || [];
-
-        const templates = (Array.isArray(templateData) ? templateData : []).map((t: any) => ({
-          ...t,
-          categories: (t.categories || []).map((cat: any) => ({
-            ...cat,
-            items: cat.items || []
-          }))
-        }));
-
-        setTemplates(templates);
-        toast({
-          title: "Templates Loaded",
-          description: `Found ${templates.length} template(s)`,
-        });
-      } else {
-        console.error('Response not OK:', response.status, response.statusText);
-        const errorText = await response.text();
-        console.error('Error response:', errorText);
-        setTemplates([]);
-      }
-    } catch (error) {
+    } catch (error: any) {
       console.error("Error fetching templates:", error);
       setTemplates([]);
       toast({
         title: "Error",
-        description: "Failed to load templates. Check console for details.",
+        description: error?.response?.data?.message || "Failed to load templates. Check console for details.",
         variant: "destructive",
       });
     }
@@ -170,32 +157,17 @@ export default function BudgetTemplatesPage() {
         isDefault: Boolean(formData.isDefault)
       };
 
-      // Direct API call
-      const token = localStorage.getItem('auth-token');
-      const url = editingTemplate ? `/api/budget-templates/${editingTemplate._id}` : '/api/budget-templates';
-      const method = editingTemplate ? 'PUT' : 'POST';
-      
-      const response = await fetch(url, {
-        method,
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`
-        },
-        body: JSON.stringify(templateData)
-      });
-
-      if (!response.ok) {
-        const error = await response.json();
-        throw new Error(error.message || 'Failed to save template');
+      if (editingTemplate) {
+        await api.put(`/budget-templates/${editingTemplate._id}`, templateData);
+      } else {
+        await api.post('/budget-templates', templateData);
       }
       
       if (user) {
         auditLogger.log({
-          userId: user._id,
-          userName: user.name,
           action: editingTemplate ? "UPDATE" : "CREATE",
           resource: "BUDGET_TEMPLATE",
-          resourceId: editingTemplate?._id || "new",
+          resourceId: editingTemplate?._id,
           details: { name: templateData.name, projectType: templateData.projectType }
         });
       }
@@ -207,7 +179,7 @@ export default function BudgetTemplatesPage() {
       console.error("Error saving template:", error);
       toast({
         title: "Error",
-        description: error?.message || "Failed to save template",
+        description: error?.response?.data?.message || error?.message || "Failed to save template",
         variant: "destructive",
       });
     } finally {
@@ -219,29 +191,20 @@ export default function BudgetTemplatesPage() {
     if (!confirm("Are you sure you want to delete this template?")) return;
     
     try {
-      const token = localStorage.getItem("auth-token");
-      const response = await fetch(`/api/budget-templates/${id}`, {
-        method: "DELETE",
-        headers: { Authorization: `Bearer ${token}` }
-      });
-
-      if (response.ok) {
-        if (user) {
-          auditLogger.log({
-            userId: user._id,
-            userName: user.name,
-            action: "DELETE",
-            resource: "BUDGET_TEMPLATE",
-            resourceId: id
-          });
-        }
-        toast({ title: "Success", description: "Template deleted successfully" });
-        await fetchTemplates();
+      await api.delete(`/budget-templates/${id}`);
+      if (user) {
+        auditLogger.log({
+          action: "DELETE",
+          resource: "BUDGET_TEMPLATE",
+          resourceId: id
+        });
       }
-    } catch (error) {
+      toast({ title: "Success", description: "Template deleted successfully" });
+      await fetchTemplates();
+    } catch (error: any) {
       toast({
         title: "Error",
-        description: "Failed to delete template",
+        description: error?.response?.data?.message || "Failed to delete template",
         variant: "destructive",
       });
     }
@@ -286,28 +249,12 @@ export default function BudgetTemplatesPage() {
         }))
       };
 
-      const token = localStorage.getItem('auth-token');
-      const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/budgets/create`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`
-        },
-        body: JSON.stringify(budgetData)
-      });
-
-      if (!response.ok) {
-        const error = await response.json();
-        throw new Error(error.message || 'Failed to create budget from template');
-      }
+      await api.post('/budgets/create', budgetData);
 
       if (user) {
         auditLogger.log({
-          userId: user._id,
-          userName: user.name,
           action: "CREATE",
           resource: "BUDGET",
-          resourceId: "new",
           details: { fromTemplate: template.name, projectName: budgetData.projectName }
         });
       }
@@ -325,7 +272,7 @@ export default function BudgetTemplatesPage() {
       console.error('Error using template:', error);
       toast({
         title: "Error",
-        description: error?.message || "Failed to create budget from template",
+        description: error?.response?.data?.message || error?.message || "Failed to create budget from template",
         variant: "destructive",
       });
     }

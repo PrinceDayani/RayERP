@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from 'react';
+import { useState, useCallback } from 'react';
 import { toast } from '@/components/ui/use-toast';
 
 export interface BudgetNotification {
@@ -16,9 +16,8 @@ export interface BudgetNotification {
 export const useBudgetNotifications = () => {
   const [notifications, setNotifications] = useState<BudgetNotification[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
-  const [isConnected, setIsConnected] = useState(false);
+  const [isConnected] = useState(false);
 
-  // Simulate real-time notifications (in production, this would use WebSocket/Socket.IO)
   const addNotification = useCallback((notification: Omit<BudgetNotification, 'id' | 'timestamp' | 'read'>) => {
     const newNotification: BudgetNotification = {
       ...notification,
@@ -57,48 +56,6 @@ export const useBudgetNotifications = () => {
     setNotifications([]);
     setUnreadCount(0);
   }, []);
-
-  // Simulate connection status
-  useEffect(() => {
-    setIsConnected(true);
-    
-    // Simulate periodic notifications for demo
-    const interval = setInterval(() => {
-      if (Math.random() > 0.95) { // 5% chance every 5 seconds
-        const mockNotifications = [
-          {
-            type: 'approval_request' as const,
-            budgetId: 'budget_' + Date.now(),
-            budgetName: 'Q4 Marketing Budget',
-            message: 'New budget approval request requires your attention',
-            priority: 'high' as const,
-            actionUrl: '/dashboard/budgets/approvals'
-          },
-          {
-            type: 'approval_granted' as const,
-            budgetId: 'budget_' + Date.now(),
-            budgetName: 'IT Infrastructure Budget',
-            message: 'Budget has been approved and is now active',
-            priority: 'medium' as const,
-            actionUrl: '/dashboard/budgets'
-          },
-          {
-            type: 'budget_updated' as const,
-            budgetId: 'budget_' + Date.now(),
-            budgetName: 'Operations Budget',
-            message: 'Budget allocation has been updated',
-            priority: 'low' as const,
-            actionUrl: '/dashboard/budgets'
-          }
-        ];
-        
-        const randomNotification = mockNotifications[Math.floor(Math.random() * mockNotifications.length)];
-        addNotification(randomNotification);
-      }
-    }, 5000);
-
-    return () => clearInterval(interval);
-  }, [addNotification]);
 
   return {
     notifications,

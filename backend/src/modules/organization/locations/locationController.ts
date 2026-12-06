@@ -35,6 +35,19 @@ const readLocation = (body: any, partial: boolean) => {
     if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { error: 'email is not a valid address' };
     data.email = email;
   }
+  if (body.geofence !== undefined) {
+    if (body.geofence === null) {
+      data.geofence = undefined;
+    } else {
+      const lat = Number(body.geofence?.lat);
+      const lng = Number(body.geofence?.lng);
+      const radiusMeters = Number(body.geofence?.radiusMeters);
+      if (!Number.isFinite(lat) || lat < -90 || lat > 90) return { error: 'geofence latitude must be between -90 and 90' };
+      if (!Number.isFinite(lng) || lng < -180 || lng > 180) return { error: 'geofence longitude must be between -180 and 180' };
+      if (!Number.isFinite(radiusMeters) || radiusMeters < 10 || radiusMeters > 100000) return { error: 'geofence radius must be between 10 and 100000 metres' };
+      data.geofence = { lat, lng, radiusMeters: Math.round(radiusMeters) };
+    }
+  }
   if (body.active !== undefined) data.active = body.active === true;
   return { data };
 };

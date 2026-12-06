@@ -106,16 +106,6 @@ export const submitForApproval = async (id: string): Promise<Budget> => {
   return response.data;
 };
 
-export const sendToReview = async (id: string): Promise<Budget> => {
-  const response = await api.post(`/budgets/${id}/send-to-review`);
-  return response.data;
-};
-
-export const returnToReview = async (id: string): Promise<Budget> => {
-  const response = await api.post(`/budgets/${id}/return-to-review`);
-  return response.data;
-};
-
 // Budget templates
 export const getBudgetTemplates = async (): Promise<BudgetTemplate[]> => {
   const response = await api.get('/budget-templates');
@@ -184,11 +174,6 @@ export const unrejectBudget = async (id: string, data: { comments?: string }): P
   return response.data;
 };
 
-export const syncProjectBudgets = async (): Promise<{ success: boolean; message: string; syncedCount: number }> => {
-  const response = await api.post('/budgets/sync-projects');
-  return response.data;
-};
-
 export const allocateBudget = async (id: string, data: { categoryName: string; allocatedAmount: number; categoryType?: string }): Promise<Budget> => {
   const response = await api.post(`/budgets/${id}/allocate`, data);
   return response.data;
@@ -219,7 +204,6 @@ const budgetAPI = {
   getProjectBudgetApprovals,
   unapproveBudget,
   unrejectBudget,
-  syncProjectBudgets,
   allocateBudget,
   trackBudgetUtilization,
   requestBudgetDeletion,

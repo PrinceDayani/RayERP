@@ -6,6 +6,7 @@ import { Button } from '../ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '../ui/card';
 import { Badge } from '../ui/badge';
 import QRCode from 'qrcode';
+import api from '@/lib/api/api';
 
 interface InvoiceData {
   _id: string;
@@ -63,10 +64,7 @@ export default function InvoiceViewer({ invoiceId, onClose }: InvoiceViewerProps
 
   const fetchInvoice = async () => {
     try {
-      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/tally-invoices/${invoiceId}`, {
-        headers: { Authorization: `Bearer ${localStorage.getItem('auth-token')}` }
-      });
-      const data = await res.json();
+      const { data } = await api.get(`/tally-invoices/${invoiceId}`);
       
       if (data.success) {
         setInvoice(data.data);
@@ -104,21 +102,15 @@ export default function InvoiceViewer({ invoiceId, onClose }: InvoiceViewerProps
 
   const downloadPDF = async () => {
     try {
-      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/tally-invoices/${invoiceId}/pdf`, {
-        headers: { Authorization: `Bearer ${localStorage.getItem('auth-token')}` }
-      });
-      
-      if (res.ok) {
-        const blob = await res.blob();
-        const url = window.URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `invoice-${invoice?.invoiceNumber}.pdf`;
-        document.body.appendChild(a);
-        a.click();
-        window.URL.revokeObjectURL(url);
-        document.body.removeChild(a);
-      }
+      const { data: blob } = await api.get(`/tally-invoices/${invoiceId}/pdf`, { responseType: 'blob' });
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `invoice-${invoice?.invoiceNumber}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      window.URL.revokeObjectURL(url);
+      document.body.removeChild(a);
     } catch (error) {
       console.error('Error:', error);
     }

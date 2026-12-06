@@ -14,7 +14,7 @@ import { AlertCircle, Loader2, Save, Upload } from 'lucide-react';
 
 const BIO_MAX_LENGTH = 500;
 const AVATAR_MAX_BYTES = 5 * 1024 * 1024;
-const AVATAR_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+const AVATAR_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 
 // Mirrors the backend's accepted phone shape so the user is told before the
 // request goes out rather than after a 400.
@@ -153,7 +153,7 @@ export default function ProfileSettings() {
     if (!file) return;
 
     if (!AVATAR_TYPES.includes(file.type)) {
-      toast.error('Choose a JPEG, PNG, WebP or GIF image');
+      toast.error('Choose a JPEG, PNG or WebP image');
       return;
     }
 

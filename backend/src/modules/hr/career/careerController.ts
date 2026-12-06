@@ -3,6 +3,25 @@ import EmployeeCareer from './EmployeeCareer';
 import Employee from '../employees/Employee';
 import { logger } from '../../../utils/logger';
 
+const EVENT_FIELDS = ['date', 'type', 'title', 'description'] as const;
+const EVENT_METADATA_FIELDS = ['from', 'to', 'project', 'role', 'department'] as const;
+
+// Only the fields a career event carries; counters, createdBy and _id stay server-owned.
+const pickEventFields = (body: any) => {
+    const picked: Record<string, unknown> = {};
+    for (const field of EVENT_FIELDS) {
+        if (body?.[field] !== undefined) picked[field] = body[field];
+    }
+    if (body?.metadata && typeof body.metadata === 'object') {
+        const metadata: Record<string, unknown> = {};
+        for (const field of EVENT_METADATA_FIELDS) {
+            if (body.metadata[field] !== undefined) metadata[field] = body.metadata[field];
+        }
+        picked.metadata = metadata;
+    }
+    return picked;
+};
+
 // Get employee career history
 export const getEmployeeCareer = async (req: Request, res: Response) => {
     try {
@@ -64,19 +83,19 @@ export const addCareerEvent = async (req: Request, res: Response) => {
             });
         }
 
-        const eventData = {
-            ...req.body,
+        const eventData: any = {
+            ...pickEventFields(req.body),
             createdBy: (req as any).user._id
         };
 
         await career.addEvent(eventData);
 
         // Update current position/department if relevant
-        if (req.body.type === 'role_change' && req.body.metadata?.to) {
-            career.currentPosition = req.body.metadata.to;
+        if (eventData.type === 'role_change' && eventData.metadata?.to) {
+            career.currentPosition = String(eventData.metadata.to);
         }
-        if (req.body.type === 'department_change' && req.body.metadata?.to) {
-            career.currentDepartment = req.body.metadata.to;
+        if (eventData.type === 'department_change' && eventData.metadata?.to) {
+            career.currentDepartment = String(eventData.metadata.to);
         }
 
         await career.save();
@@ -105,7 +124,9 @@ export const updateCareerEvent = async (req: Request, res: Response) => {
             return res.status(404).json({ success: false, message: 'Event not found' });
         }
 
-        Object.assign(event, req.body);
+        // The type is fixed once recorded: changing it would desync the promotion/role counters.
+        const { type, ...changes } = pickEventFields(req.body);
+        Object.assign(event, changes);
         await career.save();
 
         const updated = await EmployeeCareer.findById(career._id)

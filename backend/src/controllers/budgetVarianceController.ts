@@ -8,7 +8,7 @@ export const generateVarianceReport = async (req: Request, res: Response) => {
   try {
     const { budgetId } = req.params;
     const { startDate, endDate, periodType = 'monthly' } = req.body;
-    const userId = req.user?.userId;
+    const userId = req.user._id;
 
     const budget = await Budget.findById(budgetId);
     if (!budget) {

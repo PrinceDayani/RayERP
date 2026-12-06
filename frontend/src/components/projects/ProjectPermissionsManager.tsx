@@ -5,18 +5,12 @@ import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
-import { Settings, User, Shield, Search, CheckCircle, Circle, Minus, FileText, Users, DollarSign, BarChart3, FolderOpen, Clipboard } from 'lucide-react';
+import { Sheet, SheetClose, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
+import { Settings, User, Shield, Search, CheckCircle, Minus, FileText, Users, FolderOpen } from 'lucide-react';
 import { toast } from '@/components/ui/use-toast';
 import { Input } from '@/components/ui/input';
 import { projectsAPI, type MinimalUser } from '@/lib/api/projectsAPI';
-
-interface ProjectPermission {
-  _id: string;
-  user: MinimalUser;
-  permissions: string[];
-  createdAt: string;
-}
+import { projectPermissionsAPI } from '@/lib/api/projectPermissionsAPI';
 
 // Stable reference: a fresh [] default would change identity on every render,
 // re-firing the loadUsers effect below in a loop.
@@ -30,6 +24,8 @@ interface ProjectPermissionsManagerProps {
   initialPermissions?: { [userId: string]: string[] };
 }
 
+// Only the names the API checks against a project grant (requireProjectPermission).
+// Any grant on the project already lets the user view it.
 const PERMISSION_CATEGORIES = {
   project: {
     label: 'Project Management',
@@ -37,34 +33,8 @@ const PERMISSION_CATEGORIES = {
     color: 'text-blue-600',
     bgColor: 'bg-blue-50',
     permissions: [
-      { value: 'project.view', label: 'View', description: 'Can view project details', icon: Circle },
-      { value: 'project.edit', label: 'Edit', description: 'Can modify project information', icon: FileText },
-      { value: 'project.delete', label: 'Delete', description: 'Can delete project', icon: Minus }
-    ]
-  },
-  tasks: {
-    label: 'Task Management',
-    icon: Clipboard,
-    color: 'text-green-600', 
-    bgColor: 'bg-green-50',
-    permissions: [
-      { value: 'tasks.view', label: 'View', description: 'Can view tasks', icon: Circle },
-      { value: 'tasks.create', label: 'Create', description: 'Can create new tasks', icon: CheckCircle },
-      { value: 'tasks.edit', label: 'Edit', description: 'Can modify existing tasks', icon: FileText },
-      { value: 'tasks.delete', label: 'Delete', description: 'Can delete tasks', icon: Minus },
-      { value: 'tasks.assign', label: 'Assign', description: 'Can assign tasks to others', icon: Users }
-    ]
-  },
-  files: {
-    label: 'File Management',
-    icon: FolderOpen,
-    color: 'text-purple-600',
-    bgColor: 'bg-purple-50',
-    permissions: [
-      { value: 'files.view', label: 'View', description: 'Can view and download files', icon: Circle },
-      { value: 'files.upload', label: 'Upload', description: 'Can upload new files', icon: CheckCircle },
-      { value: 'files.edit', label: 'Edit', description: 'Can modify file details', icon: FileText },
-      { value: 'files.delete', label: 'Delete', description: 'Can delete files', icon: Minus }
+      { value: 'projects.edit', label: 'Edit', description: 'Can modify project details and status', icon: FileText },
+      { value: 'projects.archive', label: 'Archive', description: 'Can archive or cancel the project', icon: Minus }
     ]
   },
   team: {
@@ -73,50 +43,21 @@ const PERMISSION_CATEGORIES = {
     color: 'text-orange-600',
     bgColor: 'bg-orange-50',
     permissions: [
-      { value: 'team.view', label: 'View', description: 'Can view team members', icon: Circle },
-      { value: 'team.add', label: 'Add', description: 'Can add team members', icon: CheckCircle },
-      { value: 'team.remove', label: 'Remove', description: 'Can remove team members', icon: Minus }
-    ]
-  },
-  budget: {
-    label: 'Budget Management',
-    icon: DollarSign,
-    color: 'text-emerald-600',
-    bgColor: 'bg-emerald-50',
-    permissions: [
-      { value: 'budget.view', label: 'View', description: 'Can view budget information', icon: Circle },
-      { value: 'budget.edit', label: 'Edit', description: 'Can modify budget', icon: FileText },
-      { value: 'budget.approve', label: 'Approve', description: 'Can approve budget changes', icon: CheckCircle }
-    ]
-  },
-  reports: {
-    label: 'Reports & Analytics',
-    icon: BarChart3,
-    color: 'text-indigo-600',
-    bgColor: 'bg-indigo-50',
-    permissions: [
-      { value: 'reports.view', label: 'View', description: 'Can view reports', icon: Circle },
-      { value: 'reports.export', label: 'Export', description: 'Can export reports', icon: FileText },
-      { value: 'reports.create', label: 'Create', description: 'Can create custom reports', icon: CheckCircle }
+      { value: 'projects.manage_team', label: 'Manage team', description: 'Can add and remove team members and set their project permissions', icon: CheckCircle }
     ]
   }
 };
 
 const BULK_PERMISSION_TEMPLATES = [
   {
-    name: 'Viewer',
-    description: 'Can only view project content',
-    permissions: ['project.view', 'tasks.view', 'files.view', 'team.view', 'budget.view', 'reports.view']
-  },
-  {
-    name: 'Contributor', 
-    description: 'Can view and contribute to project',
-    permissions: ['project.view', 'tasks.view', 'tasks.create', 'tasks.edit', 'files.view', 'files.upload', 'team.view', 'budget.view', 'reports.view']
+    name: 'Editor',
+    description: 'Can edit project details',
+    permissions: ['projects.edit']
   },
   {
     name: 'Team Lead',
-    description: 'Can manage tasks and team members',
-    permissions: ['project.view', 'project.edit', 'tasks.view', 'tasks.create', 'tasks.edit', 'tasks.delete', 'tasks.assign', 'files.view', 'files.upload', 'files.edit', 'team.view', 'team.add', 'budget.view', 'reports.view', 'reports.export']
+    description: 'Can edit the project and manage its team',
+    permissions: ['projects.edit', 'projects.manage_team']
   },
   {
     name: 'Project Manager',
@@ -137,6 +78,10 @@ const ProjectPermissionsManager: React.FC<ProjectPermissionsManagerProps> = ({
   const [bulkTemplate, setBulkTemplate] = useState<string>('');
   const [showBulkOptions, setShowBulkOptions] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
+  const [savingUserId, setSavingUserId] = useState<string | null>(null);
+  // Inside the project form the permissions are saved with the project; on their
+  // own (project page, permissions page) each user's grant is saved here.
+  const savesDirectly = !!projectId && !onPermissionsChange;
 
   useEffect(() => {
     if (propUsers.length === 0) {
@@ -169,23 +114,45 @@ const ProjectPermissionsManager: React.FC<ProjectPermissionsManagerProps> = ({
     if (!projectId) return;
     
     try {
-      const token = localStorage.getItem('auth-token');
-      const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/projects/${projectId}/permissions`, {
-        headers: { 'Authorization': `Bearer ${token}` }
+      const list = await projectPermissionsAPI.getProjectPermissions(projectId);
+      const permissionsMap: { [key: string]: string[] } = {};
+      list.forEach((perm) => {
+        if (perm.user?._id) permissionsMap[perm.user._id] = perm.permissions;
       });
-      
-      if (response.ok) {
-        const data = await response.json();
-        const permissionsMap: { [key: string]: string[] } = {};
-        
-        data.data.forEach((perm: ProjectPermission) => {
-          permissionsMap[perm.user._id] = perm.permissions;
-        });
-        
-        setPermissions(permissionsMap);
+      setPermissions(permissionsMap);
+    } catch (error: any) {
+      toast({
+        title: "Could not load permissions",
+        description: error?.response?.data?.message || "Please try again.",
+        variant: "destructive"
+      });
+    }
+  };
+
+  const saveUserPermissions = async (userId: string) => {
+    if (!projectId) return;
+    const userPerms = permissions[userId] || [];
+    setSavingUserId(userId);
+    try {
+      if (userPerms.length > 0) {
+        await projectPermissionsAPI.setProjectPermissions(projectId, userId, userPerms);
+      } else {
+        try {
+          await projectPermissionsAPI.removeProjectPermissions(projectId, userId);
+        } catch (error: any) {
+          // 404: nothing was stored for this user, so there is nothing to remove
+          if (error?.response?.status !== 404) throw error;
+        }
       }
-    } catch (error) {
-      console.error('Error loading project permissions:', error);
+      toast({ title: "Permissions saved", description: `Saved for ${getUserName(userId)}` });
+    } catch (error: any) {
+      toast({
+        title: "Permissions not saved",
+        description: error?.response?.data?.message || "Please try again.",
+        variant: "destructive"
+      });
+    } finally {
+      setSavingUserId(null);
     }
   };
 
@@ -520,13 +487,23 @@ const ProjectPermissionsManager: React.FC<ProjectPermissionsManagerProps> = ({
                           
                           {/* Action Buttons - Responsive */}
                           <div className="flex flex-col sm:flex-row gap-2 sm:gap-3 pt-4 border-t">
-                            <Button 
-                              onClick={() => toast({ title: "Success", description: "Permissions saved successfully" })}
-                              className="flex-1 order-2 sm:order-1"
-                            >
-                              <CheckCircle className="h-4 w-4 mr-2" />
-                              Save Changes
-                            </Button>
+                            {savesDirectly ? (
+                              <Button 
+                                onClick={() => saveUserPermissions(user._id)}
+                                disabled={savingUserId === user._id}
+                                className="flex-1 order-2 sm:order-1"
+                              >
+                                <CheckCircle className="h-4 w-4 mr-2" />
+                                {savingUserId === user._id ? 'Saving...' : 'Save Changes'}
+                              </Button>
+                            ) : (
+                              <SheetClose asChild>
+                                <Button className="flex-1 order-2 sm:order-1">
+                                  <CheckCircle className="h-4 w-4 mr-2" />
+                                  Done
+                                </Button>
+                              </SheetClose>
+                            )}
                             <Button 
                               variant="outline" 
                               onClick={() => removeAllPermissions(user._id)}
@@ -551,7 +528,7 @@ const ProjectPermissionsManager: React.FC<ProjectPermissionsManagerProps> = ({
           <ul className="text-xs sm:text-sm text-muted-foreground space-y-1">
             <li>• Permissions are specific to this project only</li>
             <li>• Project managers always have full permissions</li>
-            <li>• Changes are saved when you update the project</li>
+            <li>• {savesDirectly ? 'Save each member\'s changes from their permission panel' : 'Changes are saved when you update the project'}</li>
           </ul>
         </div>
       </CardContent>

@@ -8,7 +8,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { silentApiClient } from '@/lib/silentApi';
+import api from '@/lib/api/api';
 import { formatCurrency } from '@/lib/currency';
 import { toast } from '@/lib/toast';
 import { Plus, Trash2, ArrowLeft } from 'lucide-react';
@@ -48,6 +48,7 @@ interface Invoice {
   subtotal: number;
   totalTax: number;
   totalAmount: number;
+  paidAmount?: number;
   notes: string;
   status: string;
 }
@@ -81,13 +82,19 @@ export default function EditInvoicePage() {
     const fetchInvoice = async () => {
       if (!invoiceId) return;
       
-      const response = await silentApiClient.get(`/api/invoices/${invoiceId}`);
-      if (response?.data) {
-        const invoiceData = response.data;
+      let invoiceData: any = null;
+      try {
+        const { data } = await api.get(`/finance/invoices/${invoiceId}`);
+        invoiceData = data?.data || null;
+      } catch (error: any) {
+        toast.error(error?.response?.data?.message || 'Failed to load invoice');
+      }
+      if (invoiceData) {
         setInvoice(invoiceData);
         
         setFormData({
-          customerId: invoiceData.customerId || '',
+          // customerId comes back populated with the contact
+          customerId: invoiceData.customerId?._id || invoiceData.customerId || '',
           partyName: invoiceData.partyName || '',
           partyEmail: invoiceData.partyEmail || '',
           invoiceDate: invoiceData.invoiceDate?.split('T')[0] || '',
@@ -108,13 +115,16 @@ export default function EditInvoicePage() {
 
   useEffect(() => {
     const fetchData = async () => {
-      const [customersRes, accountsRes] = await Promise.all([
-        silentApiClient.get('/api/invoices/customers/list'),
-        silentApiClient.get('/api/chart-of-accounts')
-      ]);
-      
-      setCustomers(customersRes?.data || []);
-      setAccounts(accountsRes?.data || []);
+      try {
+        const [accountsRes, customersRes] = await Promise.all([
+          api.get('/chart-of-accounts'),
+          api.get('/contacts/customers')
+        ]);
+        setAccounts(accountsRes.data?.data || []);
+        setCustomers(customersRes.data?.data || []);
+      } catch (error: any) {
+        toast.error(error?.response?.data?.message || 'Failed to load accounts and customers');
+      }
     };
 
     fetchData();
@@ -163,25 +173,36 @@ export default function EditInvoicePage() {
 
     setLoading(true);
 
+    const { customerId, ...rest } = formData;
     const invoiceData = {
-      ...formData,
-      lineItems,
+      ...rest,
+      ...(customerId && { customerId }),
+      lineItems: lineItems.map(item => ({
+        ...item,
+        account: item.account || undefined,
+        taxAmount: (item.quantity * item.unitPrice * item.taxRate) / 100
+      })),
       subtotal,
+      baseAmount: subtotal,
       totalTax,
       totalAmount,
-      paidAmount: 0
+      amountInBaseCurrency: totalAmount,
+      balanceAmount: totalAmount - (invoice?.paidAmount || 0)
     };
 
-    const response = await silentApiClient.put(`/api/invoices/${invoiceId}`, invoiceData);
-    
-    if (response?.success) {
-      toast.success('Invoice updated successfully');
-      router.push('/dashboard/finance/invoices');
-    } else {
-      toast.error('Failed to update invoice');
+    try {
+      const { data: result } = await api.put(`/finance/invoices/${invoiceId}`, invoiceData);
+      if (result?.success) {
+        toast.success('Invoice updated successfully');
+        router.push('/dashboard/finance/invoices');
+      } else {
+        toast.error(result?.message || 'Failed to update invoice');
+      }
+    } catch (error: any) {
+      toast.error(error?.response?.data?.message || 'Failed to update invoice');
+    } finally {
+      setLoading(false);
     }
-    
-    setLoading(false);
   };
 
   const deleteInvoice = async () => {
@@ -197,16 +218,15 @@ export default function EditInvoicePage() {
     }
     
     try {
-      const response = await silentApiClient.delete(`/api/invoices/${invoice._id}`);
-      if (response?.success) {
+      const { data: result } = await api.delete(`/finance/invoices/${invoice._id}`);
+      if (result?.success) {
         toast.success('Invoice deleted successfully');
         router.push('/dashboard/finance/invoices');
       } else {
-        toast.error('Failed to delete invoice');
+        toast.error(result?.message || 'Failed to delete invoice');
       }
-    } catch (error) {
-      console.error('Delete invoice error:', error);
-      toast.error('Error deleting invoice');
+    } catch (error: any) {
+      toast.error(error?.response?.data?.message || 'Error deleting invoice');
     }
   };
 

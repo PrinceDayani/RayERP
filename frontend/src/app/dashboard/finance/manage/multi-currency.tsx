@@ -7,7 +7,7 @@ import { Input } from '@/components/ui/input';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Plus } from 'lucide-react';
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL  || process.env.BACKEND_URL;
+import api from '@/lib/api/api';
 
 export default function MultiCurrency() {
   const [currencies, setCurrencies] = useState([]);
@@ -17,25 +17,27 @@ export default function MultiCurrency() {
   useEffect(() => { fetchData(); }, []);
 
   const fetchData = async () => {
-    const token = localStorage.getItem('auth-token');
-    const [curr, rate] = await Promise.all([
-      fetch(`${API_URL}/api/finance-advanced/currencies`, { headers: { Authorization: `Bearer ${token}` } }),
-      fetch(`${API_URL}/api/finance-advanced/exchange-rates`, { headers: { Authorization: `Bearer ${token}` } })
-    ]);
-    setCurrencies((await curr.json()).currencies || []);
-    setRates((await rate.json()).rates || []);
+    try {
+      const [curr, rate] = await Promise.all([
+        api.get('/finance-advanced/currencies'),
+        api.get('/finance-advanced/exchange-rates')
+      ]);
+      setCurrencies(curr.data.currencies || []);
+      setRates(rate.data.rates || []);
+    } catch (error: any) {
+      alert(error?.response?.data?.message || 'Failed to load currencies');
+    }
   };
 
   const handleSubmit = async (e: any) => {
     e.preventDefault();
-    const token = localStorage.getItem('auth-token');
-    await fetch(`${API_URL}/api/finance-advanced/currencies`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify(form)
-    });
-    setForm({ code: '', name: '', symbol: '' });
-    fetchData();
+    try {
+      await api.post('/finance-advanced/currencies', form);
+      setForm({ code: '', name: '', symbol: '' });
+      fetchData();
+    } catch (error: any) {
+      alert(error?.response?.data?.message || 'Failed to save currency');
+    }
   };
 
   return (

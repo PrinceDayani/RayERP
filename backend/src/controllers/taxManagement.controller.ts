@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import TaxRecord from '../models/TaxRecord';
 import TaxConfig from '../models/TaxConfig';
+import { Invoice } from '../models/Finance';
 import mongoose from 'mongoose';
 import { logger } from '../utils/logger';
 
@@ -147,7 +148,7 @@ export const createTaxRecord = async (req: Request, res: Response) => {
             period,
             description,
             dueDate,
-            createdBy: req.user?.id || new mongoose.Types.ObjectId()
+            createdBy: req.user._id
         }], { session });
 
         await session.commitTransaction();
@@ -376,42 +377,77 @@ export const calculateIncomeTax = async (req: Request, res: Response) => {
     }
 };
 
-// Get GST returns
+// Get GST returns: GSTR-1 and GSTR-3B figures for one month (?month=YYYY-MM, default the
+// previous month), computed from non-draft, non-cancelled invoices dated in that month.
 export const getGSTReturns = async (req: Request, res: Response) => {
     try {
-        const gstRecords = await TaxRecord.find({
-            createdBy: req.user.id,
-            type: 'GST',
-            isDeleted: false
-        }).sort({ dueDate: -1 }).lean();
+        const now = new Date();
+        let year = now.getUTCFullYear();
+        let monthIndex = now.getUTCMonth() - 1;
+        if (monthIndex < 0) {
+            monthIndex = 11;
+            year -= 1;
+        }
+        const monthParam = req.query.month ? String(req.query.month) : '';
+        if (monthParam) {
+            const match = monthParam.match(/^(\d{4})-(\d{2})$/);
+            if (!match || Number(match[2]) < 1 || Number(match[2]) > 12) {
+                return res.status(400).json({ success: false, message: 'month must be in YYYY-MM format' });
+            }
+            year = Number(match[1]);
+            monthIndex = Number(match[2]) - 1;
+        }
+
+        const periodStart = new Date(Date.UTC(year, monthIndex, 1));
+        const periodEnd = new Date(Date.UTC(year, monthIndex + 1, 1));
+        const period = periodStart.toLocaleString('en-IN', { month: 'short', year: 'numeric', timeZone: 'UTC' });
+        // Statutory monthly due dates: GSTR-1 on the 11th and GSTR-3B on the 20th of the following month
+        const dueMonth = `${periodEnd.getUTCFullYear()}-${String(periodEnd.getUTCMonth() + 1).padStart(2, '0')}`;
+
+        const totals = await Invoice.aggregate([
+            { $match: { invoiceDate: { $gte: periodStart, $lt: periodEnd }, status: { $nin: ['DRAFT', 'CANCELLED'] } } },
+            { $group: { _id: '$invoiceType', count: { $sum: 1 }, taxableValue: { $sum: '$subtotal' }, taxAmount: { $sum: '$totalTax' } } }
+        ]);
+
+        if (totals.length === 0) {
+            return res.json({ success: true, data: [], period });
+        }
+
+        const pick = (type: string) => totals.find(t => t._id === type) || { count: 0, taxableValue: 0, taxAmount: 0 };
+        const sales = pick('SALES');
+        const debitNotes = pick('DEBIT_NOTE');
+        const creditNotes = pick('CREDIT_NOTE');
+        const purchases = pick('PURCHASE');
+
+        const outwardRecords = sales.count + debitNotes.count + creditNotes.count;
+        const outwardTaxableValue = sales.taxableValue + debitNotes.taxableValue - creditNotes.taxableValue;
+        const outputTax = sales.taxAmount + debitNotes.taxAmount - creditNotes.taxAmount;
+        const inputTaxCredit = purchases.taxAmount;
 
         const gstReturns = [
             {
                 type: 'GSTR-1',
-                status: 'Filed',
-                dueDate: '2024-01-11',
-                period: 'Dec 2023',
-                records: gstRecords.filter(r => r.status === 'Filed').length
+                period,
+                dueDate: `${dueMonth}-11`,
+                records: outwardRecords,
+                taxableValue: outwardTaxableValue,
+                taxAmount: outputTax
             },
             {
                 type: 'GSTR-3B',
-                status: 'Pending',
-                dueDate: '2024-01-20',
-                period: 'Dec 2023',
-                records: gstRecords.filter(r => r.status === 'Pending').length
-            },
-            {
-                type: 'GSTR-9',
-                status: 'Due Soon',
-                dueDate: '2024-03-31',
-                period: 'FY 2023-24',
-                records: gstRecords.length
+                period,
+                dueDate: `${dueMonth}-20`,
+                records: outwardRecords + purchases.count,
+                outputTax,
+                inputTaxCredit,
+                netTaxPayable: outputTax - inputTaxCredit
             }
         ];
 
         res.json({
             success: true,
-            data: gstReturns
+            data: gstReturns,
+            period
         });
     } catch (error: any) {
         logger.error('Error fetching GST returns', { message: error?.message });

@@ -4,6 +4,16 @@ import { Request, Response } from 'express';
 import Task from '../models/Task';
 import mongoose from 'mongoose';
 import { logger } from '../utils/logger';
+import User from '../models/User';
+import Project from '../models/Project';
+import { escapeRegex } from '../utils/helpers';
+import { taskScopeFilter } from '../middleware/taskPermission.middleware';
+import { getAccessibleProjectIdsForUser } from '../middleware/projectAccess.middleware';
+
+// Query values arrive as strings or arrays of strings; anything else (such as an object
+// carrying Mongo operators) is dropped.
+const stringValues = (value: unknown): string[] =>
+  (Array.isArray(value) ? value : [value]).filter((v): v is string => typeof v === 'string' && v.length > 0);
 
 const SavedSearch = mongoose.model('SavedSearch', new mongoose.Schema({
   user: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
@@ -27,19 +37,22 @@ export const advancedSearch = async (req: Request, res: Response) => {
       limit = 20
     } = req.query;
 
-    const filter: any = { isTemplate: false };
+    // Only tasks the caller may see.
+    const filter: any = { isTemplate: false, ...(await taskScopeFilter(req.user)) };
 
     // Full-text search
-    if (query) {
-      filter.$text = { $search: query as string };
+    if (typeof query === 'string' && query) {
+      filter.$text = { $search: query };
     }
 
     // Filters
-    if (assignee) filter.assignedTo = assignee;
-    if (project) filter.project = project;
-    if (status) filter.status = Array.isArray(status) ? { $in: status } : status;
-    if (priority) filter.priority = Array.isArray(priority) ? { $in: priority } : priority;
-    if (tags) filter['tags.name'] = Array.isArray(tags) ? { $in: tags } : tags;
+    const assignees = stringValues(assignee).filter(id => mongoose.Types.ObjectId.isValid(id));
+    const projects = stringValues(project).filter(id => mongoose.Types.ObjectId.isValid(id));
+    if (assignees.length) filter.assignedTo = { $in: assignees };
+    if (projects.length) filter.project = { $in: projects };
+    if (stringValues(status).length) filter.status = { $in: stringValues(status) };
+    if (stringValues(priority).length) filter.priority = { $in: stringValues(priority) };
+    if (stringValues(tags).length) filter['tags.name'] = { $in: stringValues(tags) };
 
     // Date range
     if (startDate || endDate) {
@@ -48,7 +61,9 @@ export const advancedSearch = async (req: Request, res: Response) => {
       if (endDate) filter.dueDate.$lte = new Date(endDate as string);
     }
 
-    const skip = (Number(page) - 1) * Number(limit);
+    const pageNum = Math.max(1, Number(page) || 1);
+    const limitNum = Math.min(100, Math.max(1, Number(limit) || 20));
+    const skip = (pageNum - 1) * limitNum;
 
     const [tasks, total] = await Promise.all([
       Task.find(filter)
@@ -57,7 +72,7 @@ export const advancedSearch = async (req: Request, res: Response) => {
         .populate('assignedBy', 'name email')
         .sort(query ? { score: { $meta: 'textScore' } } : { createdAt: -1 })
         .skip(skip)
-        .limit(Number(limit)),
+        .limit(limitNum),
       Task.countDocuments(filter)
     ]);
 
@@ -65,9 +80,9 @@ export const advancedSearch = async (req: Request, res: Response) => {
       tasks,
       pagination: {
         total,
-        page: Number(page),
-        pages: Math.ceil(total / Number(limit)),
-        limit: Number(limit)
+        page: pageNum,
+        pages: Math.ceil(total / limitNum),
+        limit: limitNum
       }
     });
   } catch (error) {
@@ -133,35 +148,35 @@ export const getSearchSuggestions = async (req: Request, res: Response) => {
   try {
     const { field, query } = req.query;
 
-    if (!field || !query) {
+    if (!field || typeof query !== 'string' || !query) {
       return res.status(400).json({ message: 'Field and query required' });
     }
 
+    const pattern = new RegExp(escapeRegex(query.slice(0, 100)), 'i');
     let suggestions: any[] = [];
 
     switch (field) {
       case 'tags':
         suggestions = await Task.distinct('tags.name', {
-          'tags.name': { $regex: query as string, $options: 'i' }
+          ...(await taskScopeFilter(req.user)),
+          'tags.name': pattern
         });
         break;
-      case 'assignee':
-        const Employee = mongoose.model('Employee');
-        const employees = await Employee.find({
-          $or: [
-            { firstName: { $regex: query as string, $options: 'i' } },
-            { lastName: { $regex: query as string, $options: 'i' } }
-          ]
-        }).limit(10).select('firstName lastName');
-        suggestions = employees.map(e => ({ id: e._id, name: `${e.firstName} ${e.lastName}` }));
+      case 'assignee': {
+        // Task.assignedTo is a User id, so suggest Users.
+        const users = await User.find({ name: pattern }).limit(10).select('name').lean();
+        suggestions = users.map(u => ({ id: u._id, name: u.name }));
         break;
-      case 'project':
-        const Project = mongoose.model('Project');
+      }
+      case 'project': {
+        const access = await getAccessibleProjectIdsForUser(req.user as any);
         const projects = await Project.find({
-          name: { $regex: query as string, $options: 'i' }
-        }).limit(10).select('name');
+          name: pattern,
+          ...(access.all ? {} : { _id: { $in: access.ids } })
+        }).limit(10).select('name').lean();
         suggestions = projects.map(p => ({ id: p._id, name: p.name }));
         break;
+      }
     }
 
     res.json({ suggestions });

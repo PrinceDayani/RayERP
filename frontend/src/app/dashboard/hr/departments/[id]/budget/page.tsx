@@ -33,6 +33,7 @@ import { departmentApi, Department } from "@/lib/api/hr/departments";
 import { BudgetAdjustment } from "@/types/hr/department";
 import { useGlobalCurrency } from "@/hooks/useGlobalCurrency";
 import CurrencySwitcher from "@/components/budget/CurrencySwitcher";
+import api from "@/lib/api/api";
 
 export default function DepartmentBudgetPage() {
     const params = useParams();
@@ -104,32 +105,20 @@ export default function DepartmentBudgetPage() {
 
     const loadBudgetRecord = async () => {
         try {
-            const token = localStorage.getItem('auth-token');
-            const API_URL = process.env.NEXT_PUBLIC_API_URL;
-            
             // Get department budget record
-            const budgetRes = await fetch(`${API_URL}/api/department-budgets?departmentId=${params.id}`, {
-                headers: { Authorization: `Bearer ${token}` }
-            }).catch(() => null);
-            
-            if (!budgetRes || !budgetRes.ok) return;
-            
-            const budgetData = await budgetRes.json();
+            const { data: budgetData } = await api.get(`/department-budgets?departmentId=${params.id}`);
             
             if (budgetData.success && budgetData.data?.length > 0) {
                 const budget = budgetData.data[0];
                 setBudgetRecord(budget);
                 
                 // Get approval workflow status
-                const approvalRes = await fetch(`${API_URL}/api/approval-workflow/entity/DepartmentBudget/${budget._id}`, {
-                    headers: { Authorization: `Bearer ${token}` }
-                }).catch(() => null);
+                // A budget with no approval workflow yet is normal (404); any other failure propagates
+                const approvalRes = await api.get(`/approval-workflow/entity/DepartmentBudget/${budget._id}`)
+                    .catch((error: any) => { if (error?.response?.status === 404) return null; throw error; });
                 
-                if (approvalRes && approvalRes.ok) {
-                    const approvalData = await approvalRes.json();
-                    if (approvalData.success) {
-                        setApprovalStatus(approvalData.data);
-                    }
+                if (approvalRes?.data?.success) {
+                    setApprovalStatus(approvalRes.data.data);
                 }
             }
         } catch (error) {

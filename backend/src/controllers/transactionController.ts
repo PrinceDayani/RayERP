@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import Transaction from '../models/Transaction';
 import Account  from '../models/ChartOfAccount';
+import { isSelfApproval } from '../middleware/financePermission.middleware';
 
 export const createTransaction = async (req: Request, res: Response) => {
   try {
@@ -22,10 +23,13 @@ export const createTransaction = async (req: Request, res: Response) => {
       return res.status(400).json({ success: false, message: 'Debits must equal credits' });
     }
 
+    // Status and authorship are server-owned: new transactions always start as drafts
+    const { status, createdBy, _id, ...fields } = req.body;
     const transaction = new Transaction({
-      ...req.body,
+      ...fields,
+      status: 'draft',
       totalAmount: totalDebits,
-      createdBy: req.user.id
+      createdBy: req.user._id
     });
     
     await transaction.save();
@@ -37,10 +41,12 @@ export const createTransaction = async (req: Request, res: Response) => {
 
 export const getTransactions = async (req: Request, res: Response) => {
   try {
-    const { page = 1, limit = 10, status, projectId } = req.query;
+    const { status, projectId } = req.query;
+    const page = Math.max(parseInt(String(req.query.page), 10) || 1, 1);
+    const limit = Math.min(Math.max(parseInt(String(req.query.limit), 10) || 10, 1), 100);
     const filter: any = {};
-    if (status) filter.status = status;
-    if (projectId) filter.projectId = projectId;
+    if (status) filter.status = String(status);
+    if (projectId) filter.projectId = String(projectId);
 
     const transactions = await Transaction.find(filter)
       .populate('entries.accountId', 'name code')
@@ -85,12 +91,18 @@ export const postTransaction = async (req: Request, res: Response) => {
     if (!transaction) {
       return res.status(404).json({ success: false, message: 'Transaction not found' });
     }
+    if (transaction.status !== 'draft') {
+      return res.status(400).json({ success: false, message: `Only draft transactions can be posted (this one is ${transaction.status})` });
+    }
+    if (isSelfApproval(req.user, transaction.createdBy)) {
+      return res.status(403).json({ success: false, message: 'You cannot post a transaction you created' });
+    }
 
     // Update account balances
     for (const entry of transaction.entries) {
       const account = await Account.findById(entry.accountId);
       if (account) {
-        if (['asset', 'expense'].includes(account.type)) {
+        if (['ASSET', 'EXPENSE'].includes(String(account.type).toUpperCase())) {
           account.balance += entry.debit - entry.credit;
         } else {
           account.balance += entry.credit - entry.debit;

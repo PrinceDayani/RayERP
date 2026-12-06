@@ -8,7 +8,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL  || process.env.BACKEND_URL;
+import api from '@/lib/api/api';
 
 export default function TaxManagement() {
   const [taxes, setTaxes] = useState([]);
@@ -17,21 +17,23 @@ export default function TaxManagement() {
   useEffect(() => { fetchTaxes(); }, []);
 
   const fetchTaxes = async () => {
-    const token = localStorage.getItem('auth-token');
-    const res = await fetch(`${API_URL}/api/finance-advanced/taxes`, { headers: { Authorization: `Bearer ${token}` } });
-    setTaxes((await res.json()).taxes || []);
+    try {
+      const res = await api.get('/finance-advanced/taxes');
+      setTaxes(res.data.taxes || []);
+    } catch (error: any) {
+      alert(error?.response?.data?.message || 'Failed to load taxes');
+    }
   };
 
   const handleSubmit = async (e: any) => {
     e.preventDefault();
-    const token = localStorage.getItem('auth-token');
-    await fetch(`${API_URL}/api/finance-advanced/taxes`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ ...form, applicableFrom: new Date() })
-    });
-    setForm({ name: '', type: 'GST', rate: 0 });
-    fetchTaxes();
+    try {
+      await api.post('/finance-advanced/taxes', { ...form, applicableFrom: new Date() });
+      setForm({ name: '', type: 'GST', rate: 0 });
+      fetchTaxes();
+    } catch (error: any) {
+      alert(error?.response?.data?.message || 'Failed to save tax');
+    }
   };
 
   return (

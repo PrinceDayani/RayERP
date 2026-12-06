@@ -4,6 +4,7 @@ import Employee from '../modules/hr/employees/Employee';
 import ActivityLog from '../models/ActivityLog';
 import AdminSettings from '../models/AdminSettings';
 import { logger } from '../utils/logger';
+import { BackupRequestError, runManualBackup } from '../services/backupService';
 
 // Get admin stats
 export const getAdminStats = async (req: Request, res: Response) => {
@@ -211,13 +212,101 @@ export const getAdminSettings = async (req: Request, res: Response) => {
   }
 };
 
-// Update general settings
-export const updateGeneralSettings = async (req: Request, res: Response) => {
+// Settings updates take only the listed fields of a section. lastBackupDate is written by
+// backupService after a successful backup, never by a client.
+type SettingsSection = 'general' | 'security' | 'notifications' | 'backup';
+type FieldRule = (value: unknown) => { value?: unknown; error?: string };
+
+const asBoolean = (field: string): FieldRule => value =>
+  typeof value === 'boolean' ? { value } : { error: `${field} must be true or false` };
+
+const oneOf = (field: string, options: string[]): FieldRule => value =>
+  typeof value === 'string' && options.includes(value)
+    ? { value }
+    : { error: `${field} must be one of: ${options.join(', ')}` };
+
+// Stored as a string of digits, the shape the admin UI sends and reads back
+const wholeNumber = (field: string, min: number, max: number): FieldRule => value => {
+  const text = typeof value === 'number' ? String(value) : typeof value === 'string' ? value.trim() : '';
+  return /^\d+$/.test(text) && Number(text) >= min && Number(text) <= max
+    ? { value: text }
+    : { error: `${field} must be a whole number from ${min} to ${max}` };
+};
+
+const shortText = (field: string, max: number): FieldRule => value =>
+  typeof value === 'string' && value.trim().length <= max
+    ? { value: value.trim() }
+    : { error: `${field} must be text of at most ${max} characters` };
+
+const matching = (field: string, pattern: RegExp, description: string): FieldRule => value =>
+  typeof value === 'string' && pattern.test(value) ? { value } : { error: `${field} must be ${description}` };
+
+const ianaTimezone: FieldRule = value => {
+  const error = 'timezone must be an IANA timezone such as Asia/Kolkata';
+  if (typeof value !== 'string' || !value) return { error };
   try {
+    new Intl.DateTimeFormat('en-US', { timeZone: value });
+    return { value };
+  } catch {
+    return { error };
+  }
+};
+
+const SETTINGS_RULES: Record<SettingsSection, Record<string, FieldRule>> = {
+  general: {
+    companyName: shortText('companyName', 200),
+    supportEmail: matching('supportEmail', /^$|^[^\s@]+@[^\s@]+\.[^\s@]+$/, 'an email address'),
+    timezone: ianaTimezone,
+    dateFormat: shortText('dateFormat', 30),
+    currency: matching('currency', /^[A-Z]{3}$/, 'a 3-letter currency code such as INR'),
+    language: matching('language', /^[a-z]{2}(-[A-Z]{2})?$/, 'a language code such as en or en-IN')
+  },
+  security: {
+    requireMfa: asBoolean('requireMfa'),
+    passwordComplexity: oneOf('passwordComplexity', ['low', 'medium', 'high']),
+    sessionTimeout: wholeNumber('sessionTimeout (minutes)', 1, 43200),
+    maxLoginAttempts: wholeNumber('maxLoginAttempts', 1, 100),
+    allowPasswordReset: asBoolean('allowPasswordReset')
+  },
+  notifications: {
+    emailNotifications: asBoolean('emailNotifications'),
+    systemAlerts: asBoolean('systemAlerts'),
+    userActivityAlerts: asBoolean('userActivityAlerts'),
+    maintenanceAlerts: asBoolean('maintenanceAlerts')
+  },
+  backup: {
+    autoBackup: asBoolean('autoBackup'),
+    backupFrequency: oneOf('backupFrequency', ['hourly', 'daily', 'weekly', 'monthly']),
+    retentionPeriod: wholeNumber('retentionPeriod (days)', 1, 3650),
+    backupLocation: value =>
+      value === 'local'
+        ? { value }
+        : { error: 'Only local backups (the server backup volume) are available; cloud storage is not configured' }
+  }
+};
+
+const updateSettingsSection = (section: SettingsSection) => async (req: Request, res: Response) => {
+  try {
+    const body = req.body;
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+      return res.status(400).json({ success: false, message: 'Request body must be a JSON object' });
+    }
+
+    const update: Record<string, unknown> = {};
+    for (const [field, rule] of Object.entries(SETTINGS_RULES[section])) {
+      if (body[field] === undefined) continue;
+      const result = rule(body[field]);
+      if (result.error) return res.status(400).json({ success: false, message: result.error });
+      update[`${section}.${field}`] = result.value;
+    }
+    if (Object.keys(update).length === 0) {
+      return res.status(400).json({ success: false, message: `No ${section} settings fields were provided` });
+    }
+
     const settings = await AdminSettings.findOneAndUpdate(
       {},
-      { $set: { general: req.body } },
-      { new: true, upsert: true }
+      { $set: update },
+      { new: true, upsert: true, runValidators: true }
     );
 
     await ActivityLog.create({
@@ -227,110 +316,26 @@ export const updateGeneralSettings = async (req: Request, res: Response) => {
       resource: 'settings',
       resourceType: 'other',
       status: 'success',
-      details: 'Updated general settings',
+      details: `Updated ${section} settings`,
       ipAddress: req.ip || 'unknown'
     });
 
-    res.json(settings?.general);
+    res.json(settings.toObject()[section]);
   } catch (error: any) {
-    logger.error(`Update general settings error: ${error.message}`);
+    logger.error(`Update ${section} settings error: ${error.message}`);
     res.status(500).json({ success: false, message: error.message });
   }
 };
 
-// Update security settings
-export const updateSecuritySettings = async (req: Request, res: Response) => {
-  try {
-    const settings = await AdminSettings.findOneAndUpdate(
-      {},
-      { $set: { security: req.body } },
-      { new: true, upsert: true }
-    );
+export const updateGeneralSettings = updateSettingsSection('general');
+export const updateSecuritySettings = updateSettingsSection('security');
+export const updateNotificationSettings = updateSettingsSection('notifications');
+export const updateBackupSettings = updateSettingsSection('backup');
 
-    await ActivityLog.create({
-      user: req.user?._id,
-      userName: req.user?.name || 'Admin',
-      action: 'update',
-      resource: 'settings',
-      resourceType: 'other',
-      status: 'success',
-      details: 'Updated security settings',
-      ipAddress: req.ip || 'unknown'
-    });
-
-    res.json(settings?.security);
-  } catch (error: any) {
-    logger.error(`Update security settings error: ${error.message}`);
-    res.status(500).json({ success: false, message: error.message });
-  }
-};
-
-// Update notification settings
-export const updateNotificationSettings = async (req: Request, res: Response) => {
-  try {
-    const settings = await AdminSettings.findOneAndUpdate(
-      {},
-      { $set: { notifications: req.body } },
-      { new: true, upsert: true }
-    );
-
-    await ActivityLog.create({
-      user: req.user?._id,
-      userName: req.user?.name || 'Admin',
-      action: 'update',
-      resource: 'settings',
-      resourceType: 'other',
-      status: 'success',
-      details: 'Updated notification settings',
-      ipAddress: req.ip || 'unknown'
-    });
-
-    res.json(settings?.notifications);
-  } catch (error: any) {
-    logger.error(`Update notification settings error: ${error.message}`);
-    res.status(500).json({ success: false, message: error.message });
-  }
-};
-
-// Update backup settings
-export const updateBackupSettings = async (req: Request, res: Response) => {
-  try {
-    const settings = await AdminSettings.findOneAndUpdate(
-      {},
-      { $set: { backup: req.body } },
-      { new: true, upsert: true }
-    );
-
-    await ActivityLog.create({
-      user: req.user?._id,
-      userName: req.user?.name || 'Admin',
-      action: 'update',
-      resource: 'settings',
-      resourceType: 'other',
-      status: 'success',
-      details: 'Updated backup settings',
-      ipAddress: req.ip || 'unknown'
-    });
-
-    res.json(settings?.backup);
-  } catch (error: any) {
-    logger.error(`Update backup settings error: ${error.message}`);
-    res.status(500).json({ success: false, message: error.message });
-  }
-};
-
-// Trigger manual backup
+// Runs a real database backup; backupService records lastBackupDate only when it succeeds
 export const triggerManualBackup = async (req: Request, res: Response) => {
   try {
-    // Simulate backup process
-    const timestamp = new Date().toISOString();
-    
-    // Update last backup date in settings
-    await AdminSettings.findOneAndUpdate(
-      {},
-      { $set: { 'backup.lastBackupDate': timestamp } },
-      { upsert: true }
-    );
+    const backup = await runManualBackup({ id: req.user?._id, name: req.user?.name, email: req.user?.email });
 
     await ActivityLog.create({
       user: req.user?._id,
@@ -339,14 +344,27 @@ export const triggerManualBackup = async (req: Request, res: Response) => {
       resource: 'backup',
       resourceType: 'other',
       status: 'success',
-      details: 'Manual backup triggered',
+      details: `Manual backup created: ${backup.fileName}`,
       ipAddress: req.ip || 'unknown'
     });
 
-    res.json({ success: true, timestamp });
+    res.json({
+      success: true,
+      timestamp: backup.completedAt.toISOString(),
+      backup: {
+        backupId: backup.backupId,
+        fileName: backup.fileName,
+        size: backup.size,
+        durationMs: backup.durationMs,
+        collections: backup.collections.length
+      }
+    });
   } catch (error: any) {
+    if (error instanceof BackupRequestError) {
+      return res.status(error.statusCode).json({ success: false, message: error.message });
+    }
     logger.error(`Trigger manual backup error: ${error.message}`);
-    res.status(500).json({ success: false, message: error.message });
+    res.status(500).json({ success: false, message: `Backup failed: ${error.message}` });
   }
 };
 

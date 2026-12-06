@@ -5,6 +5,35 @@ import Finance, { Payment as PaymentModel, Invoice as InvoiceModel } from '../mo
 import JournalEntry from '../models/JournalEntry';
 import Account from '../models/ChartOfAccount';
 import { logger } from '../utils/logger';
+import { generateInvoiceNumber, generatePaymentNumber } from '../utils/journalNumberGenerator';
+import { hasPermission, isRoot } from '../utils/effectivePermissions';
+import { isSelfApproval } from '../middleware/financePermission.middleware';
+import { getCompanyName, getOrganizationSettings } from '../modules/organization/profile/profileService';
+import emailService from '../services/emailService';
+
+// Permission prefix per record type: payments.* for payments, invoices.* for invoices.
+const permissionFor = (type: string, action: string) => `${type === 'payment' ? 'payments' : 'invoices'}.${action}`;
+
+// Server-owned fields a client may never set through create or update.
+const PROTECTED_FIELDS = [
+  '_id', 'type', 'createdBy', 'updatedBy', 'approvedBy', 'approvedAt', 'approvalStatus', 'approvalWorkflow',
+  'journalEntryId', 'cancelledBy', 'eInvoiceIRN', 'eInvoiceAckNo', 'eInvoiceAckDate', 'eInvoiceQRCode',
+  'createdAt', 'updatedAt'
+];
+// Statuses a record may be created with; approval happens only through the approve endpoints.
+const CREATABLE_STATUSES = ['DRAFT', 'PENDING_APPROVAL'];
+
+const stripProtected = (body: any): Record<string, any> => {
+  const data: Record<string, any> = {};
+  for (const [key, value] of Object.entries(body || {})) {
+    if (!PROTECTED_FIELDS.includes(key) && !key.startsWith('$')) data[key] = value;
+  }
+  return data;
+};
+
+const escapeRegex = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+const invoiceNumberType = (invoiceType: unknown) => (invoiceType === 'PURCHASE' ? 'PURCHASE' : 'SALES');
 
 // Cache implementation
 interface CacheEntry<T> {
@@ -48,11 +77,19 @@ export const createPayment = async (req: Request, res: Response) => {
   try {
     if (!req.user) return res.status(401).json({ success: false, message: 'Authentication required' });
 
-    const paymentData = {
-      ...req.body,
+    const body = stripProtected(req.body);
+    if (body.status !== undefined && !CREATABLE_STATUSES.includes(body.status)) {
+      await session.abortTransaction();
+      return res.status(400).json({ success: false, message: `status must be one of: ${CREATABLE_STATUSES.join(', ')}` });
+    }
+
+    // Payment numbers are always issued by the server; any client value is ignored
+    const paymentData: Record<string, any> = {
+      ...body,
       type: 'payment',
-      createdBy: req.user.id,
-      paymentDate: req.body.paymentDate || new Date(),
+      paymentNumber: await generatePaymentNumber(session),
+      createdBy: req.user._id,
+      paymentDate: body.paymentDate || new Date(),
     };
 
     // Validate allocations if provided
@@ -143,12 +180,20 @@ export const createInvoice = async (req: Request, res: Response) => {
   try {
     if (!req.user) return res.status(401).json({ success: false, message: 'Authentication required' });
 
+    const body = stripProtected(req.body);
+    if (body.status !== undefined && !CREATABLE_STATUSES.includes(body.status)) {
+      await session.abortTransaction();
+      return res.status(400).json({ success: false, message: `status must be one of: ${CREATABLE_STATUSES.join(', ')}` });
+    }
+
     const invoiceData = {
-      ...req.body,
+      ...body,
       type: 'invoice',
-      createdBy: req.user.id,
-      invoiceDate: req.body.invoiceDate || new Date(),
-      balanceAmount: req.body.totalAmount,
+      invoiceNumber: body.invoiceNumber || await generateInvoiceNumber(invoiceNumberType(body.invoiceType), session),
+      createdBy: req.user._id,
+      invoiceDate: body.invoiceDate || new Date(),
+      paidAmount: 0,
+      balanceAmount: body.totalAmount,
     };
 
     const invoice = await InvoiceModel.create([invoiceData], { session });
@@ -192,7 +237,11 @@ export const getFinanceById = async (req: Request, res: Response) => {
  */
 export const getFinances = async (req: Request, res: Response) => {
   try {
-    const { page = 1, limit = 10, type, status, search } = req.query as any;
+    const page = Math.max(parseInt(String(req.query.page), 10) || 1, 1);
+    const limit = Math.min(Math.max(parseInt(String(req.query.limit), 10) || 10, 1), 100);
+    const type = req.query.type ? String(req.query.type) : '';
+    const status = req.query.status ? String(req.query.status) : '';
+    const search = req.query.search ? escapeRegex(String(req.query.search)) : '';
     const cacheKey = `finances:${page}:${limit}:${type}:${status}:${search}`;
     const cached = getFromCache(cacheKey);
     if (cached) return res.json({ success: true, ...cached as any, cached: true });
@@ -216,7 +265,7 @@ export const getFinances = async (req: Request, res: Response) => {
       .lean();
     const total = await Finance.countDocuments(filter);
     
-    const result = { success: true, data: records, pagination: { page: Number(page), limit: Number(limit), total } };
+    const result = { success: true, data: records, pagination: { page, limit, total } };
     setCache(cacheKey, result);
     res.json(result);
   } catch (error: any) {
@@ -229,9 +278,29 @@ export const getFinances = async (req: Request, res: Response) => {
  */
 export const updateFinance = async (req: Request, res: Response) => {
   try {
-    const updated = await Finance.findByIdAndUpdate(req.params.id, req.body, { new: true, runValidators: true }).lean();
+    const existing = await Finance.findById(req.params.id).select('type').lean();
+    if (!existing) return res.status(404).json({ success: false, message: 'Record not found' });
+    if (!(await hasPermission(req.user, permissionFor(existing.type, 'edit')))) {
+      return res.status(403).json({ success: false, message: `Insufficient permissions: ${permissionFor(existing.type, 'edit')} required` });
+    }
+
+    const body = stripProtected(req.body);
+    // Document numbers are fixed once issued
+    delete body.paymentNumber;
+    delete body.invoiceNumber;
+    if (body.status === 'APPROVED') {
+      return res.status(400).json({ success: false, message: 'Use the approve endpoint to approve a record' });
+    }
+
+    // Update through the discriminator model so type-specific fields (line items, payment method) apply
+    const Model: any = existing.type === 'invoice' ? InvoiceModel : PaymentModel;
+    const updated = await Model.findByIdAndUpdate(
+      req.params.id,
+      { ...body, updatedBy: req.user._id },
+      { new: true, runValidators: true }
+    ).lean();
     if (!updated) return res.status(404).json({ success: false, message: 'Record not found' });
-    
+
     clearCache('finance');
     clearCache('analytics');
     
@@ -246,6 +315,12 @@ export const updateFinance = async (req: Request, res: Response) => {
  */
 export const deleteFinance = async (req: Request, res: Response) => {
   try {
+    const existing = await Finance.findById(req.params.id).select('type').lean();
+    if (!existing) return res.status(404).json({ success: false, message: 'Record not found' });
+    if (!(await hasPermission(req.user, permissionFor(existing.type, 'delete')))) {
+      return res.status(403).json({ success: false, message: `Insufficient permissions: ${permissionFor(existing.type, 'delete')} required` });
+    }
+
     const deleted = await Finance.findByIdAndDelete(req.params.id).lean();
     if (!deleted) return res.status(404).json({ success: false, message: 'Record not found' });
     
@@ -355,8 +430,22 @@ export const approveFinance = async (req: Request, res: Response) => {
       return res.status(404).json({ success: false, message: 'Record not found' });
     }
 
+    const approvePermission = permissionFor(finance.type, 'approve');
+    if (!(await hasPermission(req.user, approvePermission))) {
+      await session.abortTransaction();
+      return res.status(403).json({ success: false, message: `Insufficient permissions: ${approvePermission} required` });
+    }
+    if (isSelfApproval(req.user, finance.createdBy)) {
+      await session.abortTransaction();
+      return res.status(403).json({ success: false, message: 'You cannot approve a record you created' });
+    }
+    if (finance.approvalStatus === 'APPROVED') {
+      await session.abortTransaction();
+      return res.status(400).json({ success: false, message: 'Record is already approved' });
+    }
+
     finance.approvalStatus = 'APPROVED';
-    finance.approvedBy = req.user.id as any;
+    finance.approvedBy = req.user._id;
     finance.approvedAt = new Date();
     finance.status = 'APPROVED';
 
@@ -627,6 +716,17 @@ export const bulkDeleteFinance = async (req: Request, res: Response) => {
     if (!ids || !Array.isArray(ids) || ids.length === 0) {
       return res.status(400).json({ success: false, message: 'Please provide record IDs to delete' });
     }
+    if (!ids.every((id: unknown) => mongoose.Types.ObjectId.isValid(String(id)))) {
+      return res.status(400).json({ success: false, message: 'Invalid record ID' });
+    }
+
+    // Every record type in the batch needs its own delete permission
+    const types: string[] = await Finance.distinct('type', { _id: { $in: ids } });
+    for (const type of types) {
+      if (!(await hasPermission(req.user, permissionFor(type, 'delete')))) {
+        return res.status(403).json({ success: false, message: `Insufficient permissions: ${permissionFor(type, 'delete')} required` });
+      }
+    }
 
     const result = await Finance.deleteMany({ _id: { $in: ids } });
     res.json({ success: true, message: `${result.deletedCount} records deleted`, deletedCount: result.deletedCount });
@@ -646,14 +746,30 @@ export const bulkApproveFinance = async (req: Request, res: Response) => {
     if (!ids || !Array.isArray(ids) || ids.length === 0) {
       return res.status(400).json({ success: false, message: 'Please provide record IDs to approve' });
     }
+    if (!ids.every((id: unknown) => mongoose.Types.ObjectId.isValid(String(id)))) {
+      return res.status(400).json({ success: false, message: 'Invalid record ID' });
+    }
+
+    const types: string[] = await Finance.distinct('type', { _id: { $in: ids } });
+    for (const type of types) {
+      if (!(await hasPermission(req.user, permissionFor(type, 'approve')))) {
+        return res.status(403).json({ success: false, message: `Insufficient permissions: ${permissionFor(type, 'approve')} required` });
+      }
+    }
+    if (!isRoot(req.user)) {
+      const ownCount = await Finance.countDocuments({ _id: { $in: ids }, createdBy: req.user._id });
+      if (ownCount > 0) {
+        return res.status(403).json({ success: false, message: `You cannot approve records you created (${ownCount} in this batch)` });
+      }
+    }
 
     const result = await Finance.updateMany(
-      { _id: { $in: ids } },
+      { _id: { $in: ids }, approvalStatus: { $ne: 'APPROVED' } },
       {
         $set: {
           approvalStatus: 'APPROVED',
           status: 'APPROVED',
-          approvedBy: req.user.id,
+          approvedBy: req.user._id,
           approvedAt: new Date(),
         },
       }
@@ -677,6 +793,18 @@ export const downloadFinancePDF = async (req: Request, res: Response) => {
 
     if (!record) return res.status(404).json({ success: false, message: 'Record not found' });
 
+    // Company block from the organisation profile; empty lines are skipped rather than invented
+    const org = await getOrganizationSettings();
+    const companyName = await getCompanyName();
+    const address = org.address || {};
+    const companyLines = [
+      companyName,
+      [address.line1, address.line2].filter(Boolean).join(', '),
+      [address.city, address.state, address.postalCode].filter(Boolean).join(', '),
+      org.email,
+      org.gstin ? `GSTIN: ${org.gstin}` : ''
+    ].filter(Boolean) as string[];
+
     const PDFDocument = require('pdfkit');
     const doc = new PDFDocument({ margin: 50 });
 
@@ -693,10 +821,7 @@ export const downloadFinancePDF = async (req: Request, res: Response) => {
 
     // Company Info (left side)
     doc.fontSize(10);
-    doc.text('Your Company Name', 50, 100);
-    doc.text('123 Business Street', 50, 115);
-    doc.text('City, State 12345', 50, 130);
-    doc.text('contact@company.com', 50, 145);
+    companyLines.forEach((line, index) => doc.text(line, 50, 100 + index * 15));
 
     // Invoice/Payment Info (right side)
     const isInvoice = record.type === 'invoice';
@@ -813,18 +938,24 @@ export const downloadFinancePDF = async (req: Request, res: Response) => {
 export const sendFinanceEmail = async (req: Request, res: Response) => {
   try {
     if (!req.user) return res.status(401).json({ success: false, message: 'Authentication required' });
-    const { to, subject, message } = req.body;
-    const record = await Finance.findById(req.params.id).lean();
+    const record = await Finance.findById(req.params.id).lean() as any;
 
     if (!record) return res.status(404).json({ success: false, message: 'Record not found' });
 
-    // Email sending logic (implement with nodemailer)
-    // For now, just return success
-    res.json({
-      success: true,
-      message: `Email sent to ${to}`,
-      emailData: { to, subject, message, recordId: req.params.id }
-    });
+    if (record.type !== 'invoice') {
+      return res.status(501).json({ success: false, code: 'EMAIL_NOT_SUPPORTED', message: 'Emailing payment receipts is not available' });
+    }
+    if (!process.env.SMTP_USER || !process.env.SMTP_PASS) {
+      return res.status(501).json({ success: false, code: 'EMAIL_NOT_CONFIGURED', message: 'Email is not configured on this server' });
+    }
+
+    const recipient = String(req.body.to || req.body.email || record.partyEmail || '').trim();
+    if (!recipient) {
+      return res.status(400).json({ success: false, message: 'Recipient email is required' });
+    }
+
+    await emailService.sendInvoice({ ...record, partyEmail: recipient });
+    res.json({ success: true, message: `Email sent to ${recipient}` });
   } catch (error: any) {
     res.status(500).json({ success: false, message: error.message });
   }
@@ -842,19 +973,24 @@ export const duplicateInvoice = async (req: Request, res: Response) => {
       return res.status(404).json({ success: false, message: 'Invoice not found' });
     }
 
-    // Create duplicate with new invoice number and dates
-    const { _id, invoiceNumber, createdAt, updatedAt, ...invoiceData } = original as any;
+    // Copy the commercial content only: payment, approval, posting and e-invoice state start fresh
+    const {
+      _id, invoiceNumber, createdAt, updatedAt, approvedBy, approvedAt, approvalWorkflow, journalEntryId,
+      payments, paidDate, sentDate, viewedDate, eInvoiceIRN, eInvoiceAckNo, eInvoiceAckDate, eInvoiceQRCode,
+      cancelledBy, cancellationReason, cancellationDate, remindersSent, lastReminderDate, dunningLevel,
+      ...invoiceData
+    } = original as any;
     const now = new Date();
-    const timestamp = now.toISOString().replace(/[-:]/g, '').split('.')[0];
-    const serial = Math.floor(Math.random() * 1000).toString().padStart(3, '0');
 
-    const duplicate = await Finance.create({
+    const duplicate = await InvoiceModel.create({
       ...invoiceData,
-      invoiceNumber: `INV-${timestamp}-${serial}`,
+      invoiceNumber: await generateInvoiceNumber(invoiceNumberType(invoiceData.invoiceType)),
       status: 'DRAFT',
       approvalStatus: 'PENDING',
       invoiceDate: now,
-      createdBy: req.user.id,
+      paidAmount: 0,
+      balanceAmount: invoiceData.totalAmount,
+      createdBy: req.user._id,
     });
 
     res.json({ success: true, data: duplicate, message: 'Invoice duplicated successfully' });

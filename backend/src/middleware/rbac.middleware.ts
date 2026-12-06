@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import { logger } from '../utils/logger';
-import { ADMIN_LEVEL, hasAnyPermission, hasPermission, isRoot, roleLevel } from '../utils/effectivePermissions';
+import { ADMIN_LEVEL, hasAnyPermission, hasPermission, isRoot, peekEffectivePermissions, roleLevel } from '../utils/effectivePermissions';
 
 interface AuthenticatedRequest extends Request {
   user?: any;
@@ -25,14 +25,15 @@ export const requirePermission = (permission: string) => {
 
 /**
  * True when the user can administer workflows (templates, skipping steps,
- * viewing all instances): Root, wildcard or workflows.manage role permission,
- * or an administrator-level role.
+ * viewing all instances): Root, wildcard or workflows.manage (from the role or a department),
+ * or an administrator-level role. protect resolves the department grants for each request.
  */
 export function canManageWorkflows(user: any): boolean {
   if (!user) return false;
   if (isRoot(user)) return true;
-  const permissions: string[] = Array.isArray(user.role?.permissions) ? user.role.permissions : [];
-  if (permissions.includes('*') || permissions.includes('workflows.manage')) return true;
+  const permissions = peekEffectivePermissions(user)
+    ?? new Set<string>(Array.isArray(user.role?.permissions) ? user.role.permissions : []);
+  if (permissions.has('*') || permissions.has('workflows.manage')) return true;
   return roleLevel(user) >= ADMIN_LEVEL;
 }
 

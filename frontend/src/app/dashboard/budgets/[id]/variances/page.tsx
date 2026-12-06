@@ -9,7 +9,7 @@ import GenerateVarianceDialog from '@/components/budget/GenerateVarianceDialog';
 import VarianceChart from '@/components/budget/VarianceChart';
 import VarianceInsightsPanel from '@/components/budget/VarianceInsightsPanel';
 import { TrendingDown, TrendingUp, Minus, FileText } from 'lucide-react';
-import api from '@/lib/api/axios';
+import api from '@/lib/api/api';
 
 export default function BudgetVariancesPage() {
   const [budgetId, setBudgetId] = useState('');

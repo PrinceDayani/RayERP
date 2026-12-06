@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Trash2, UserPlus, Tag, Calendar, Copy, Archive, AlertCircle } from 'lucide-react';
+import { Trash2, UserPlus, Tag, Calendar, Copy, AlertCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Input } from '@/components/ui/input';
@@ -41,7 +41,6 @@ export const BulkActionsToolbar: React.FC<BulkActionsToolbarProps> = ({
     bulkAddTags,
     bulkSetDueDate,
     bulkClone,
-    bulkArchive,
     isDeleting,
     isAssigning,
     isUpdatingStatus,
@@ -95,11 +94,6 @@ export const BulkActionsToolbar: React.FC<BulkActionsToolbarProps> = ({
     onClearSelection();
   };
 
-  const handleBulkArchive = async () => {
-    await bulkArchive(selectedTaskIds);
-    onClearSelection();
-  };
-
   if (selectedTaskIds.length === 0) return null;
 
   return (
@@ -140,11 +134,6 @@ export const BulkActionsToolbar: React.FC<BulkActionsToolbarProps> = ({
         <Button size="sm" variant="outline" onClick={handleBulkClone}>
           <Copy className="h-4 w-4 mr-1" />
           Clone
-        </Button>
-
-        <Button size="sm" variant="outline" onClick={handleBulkArchive}>
-          <Archive className="h-4 w-4 mr-1" />
-          Archive
         </Button>
 
         <div className="h-6 w-px bg-gray-300 dark:bg-gray-600" />

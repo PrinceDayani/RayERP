@@ -9,6 +9,7 @@ import { Badge } from '@/components/ui/badge';
 import { BookOpen, Download, RefreshCw, Search } from 'lucide-react';
 import { format } from 'date-fns';
 import { useCurrencyFormat } from '@/hooks/useCurrencyFormat';
+import api from '@/lib/api/api';
 
 interface JournalEntry {
   _id: string;
@@ -47,26 +48,12 @@ export default function MasterLedgerPage() {
     try {
       setLoading(true);
       setError(null);
-      const token = localStorage.getItem('auth-token');
       const params = new URLSearchParams();
       if (filters.startDate) params.append('startDate', filters.startDate);
       if (filters.endDate) params.append('endDate', filters.endDate);
       params.append('limit', '1000');
       
-      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/general-ledger/journal-entries?${params}`, {
-        headers: { Authorization: `Bearer ${token}` },
-        credentials: 'include'
-      });
-      
-      if (!res.ok) {
-        const errorData = await res.json().catch(() => ({ message: res.statusText }));
-        console.error('API Error:', res.status, res.statusText, errorData);
-        setError(`Failed to load entries: ${errorData.message || res.statusText}`);
-        setEntries([]);
-        return;
-      }
-      
-      const data = await res.json();
+      const { data } = await api.get(`/general-ledger/journal-entries?${params}`);
       
       // Handle different response formats
       const entriesData = data.journalEntries || data.data || data || [];
@@ -79,9 +66,11 @@ export default function MasterLedgerPage() {
         }))
       })) : [];
       setEntries(validEntries);
-    } catch (error) {
+    } catch (error: any) {
       console.error('Error fetching entries:', error);
-      setError('Failed to connect to server. Please try again.');
+      setError(error?.response
+        ? `Failed to load entries: ${error.response.data?.message || error.response.statusText}`
+        : 'Failed to connect to server. Please try again.');
       setEntries([]);
     } finally {
       setLoading(false);

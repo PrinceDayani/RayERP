@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect } from 'react';
 import { Skeleton } from '@/components/ui/skeleton';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
+import { canViewCompanyOverview } from '@/lib/permissions';
 
 const OverviewDashboard = lazy(() => import('@/components/Dashboard/OverviewDashboard'));
 const PersonalizedDashboard = lazy(() => import('@/components/Dashboard/PersonalizedDashboard'));
@@ -50,10 +51,8 @@ export default function Dashboard() {
   if (loading) return <DashboardLoader />;
   if (!isAuthenticated || !user) return null;
 
-  const roleName = (user.role && typeof user.role === 'object' && 'name' in user.role) 
-    ? user.role.name?.toLowerCase() 
-    : (typeof user.role === 'string' ? (user.role as string).toLowerCase() : '');
-  const isAdminView = roleName === 'root' || roleName === 'super admin' || roleName === 'superadmin';
+  // Matches the API gate on /dashboard/overview: admin (Root, '*', level >= 80) or dashboard.overview
+  const isAdminView = canViewCompanyOverview(user);
 
   return (
     <ErrorBoundary fallback={<DashboardError />}>

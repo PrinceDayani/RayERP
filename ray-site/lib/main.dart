@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart' show Intl;
 
@@ -22,10 +25,22 @@ import 'services/team_service.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // No crash-reporting service: uncaught errors are printed in debug builds and otherwise kept
+  // from closing the app.
+  FlutterError.onError = (details) {
+    if (kDebugMode) FlutterError.dumpErrorToConsole(details);
+  };
+  PlatformDispatcher.instance.onError = (error, stack) {
+    if (kDebugMode) debugPrint('Uncaught error: $error\n$stack');
+    return true;
+  };
+
   final session = Session();
   final settings = Settings();
   final reminders = ReminderService();
   await Future.wait([session.restore(), settings.load(), reminders.init()]);
+  // Also covers a sign-out whose clean-up was cut short by the app closing.
+  if (!session.isSignedIn) unawaited(deleteSessionFiles());
   final api = ApiClient(session);
   runApp(
     AppScope(
@@ -99,7 +114,10 @@ class _AuthGateState extends State<_AuthGate> {
   }
 
   void _onSessionChanged() {
-    if (!_session.isSignedIn) Navigator.of(context).popUntil((route) => route.isFirst);
+    if (!_session.isSignedIn) {
+      Navigator.of(context).popUntil((route) => route.isFirst);
+      unawaited(deleteSessionFiles());
+    }
     setState(() {});
   }
 

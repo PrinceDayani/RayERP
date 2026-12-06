@@ -158,14 +158,14 @@ class AppLocalizationsHi extends AppLocalizations {
 
   @override
   String get privacyNote =>
-      'आपकी लोकेशन हाज़िरी के साथ सेव होती है। फ़ोटो इसी फ़ोन पर रहती हैं: हाज़िरी लगाने के बाद मुहर लगी फ़ोटो अपनी साइट के WhatsApp ग्रुप में भेजें।';
+      'आपकी लोकेशन और मुहर लगी फ़ोटो मंज़ूरी देने वाले के लिए आपकी हाज़िरी के साथ सेव होती हैं। आप फ़ोटो अपनी साइट के WhatsApp ग्रुप में भी भेज सकते हैं।';
 
   @override
   String get addPhotoProof => 'फ़ोटो प्रमाण जोड़ें';
 
   @override
   String get photoProofHint =>
-      'फ़ोटो पर समय और लोकेशन की मुहर लगती है ताकि आप उसे भेज सकें। यह अपलोड नहीं होती।';
+      'फ़ोटो पर समय और लोकेशन की मुहर लगती है और यह आपकी हाज़िरी के साथ भेजी जाती है।';
 
   @override
   String get photoOfSite => 'साइट की फ़ोटो';
@@ -229,6 +229,37 @@ class AppLocalizationsHi extends AppLocalizations {
   @override
   String syncRejected(String message) {
     return 'सर्वर ने स्वीकार नहीं किया: $message';
+  }
+
+  @override
+  String pendingPhotos(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count फ़ोटो अपलोड होनी बाकी हैं',
+      one: '1 फ़ोटो अपलोड होनी बाकी है',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get sharePromptAttendance =>
+      'यह फ़ोटो मंज़ूरी के लिए आपकी हाज़िरी के साथ भेजी जाती है। आप इसे अपनी साइट के WhatsApp ग्रुप में भी भेज सकते हैं।';
+
+  @override
+  String get checkInPhoto => 'चेक इन फ़ोटो';
+
+  @override
+  String get checkOutPhoto => 'चेक आउट फ़ोटो';
+
+  @override
+  String distanceFromSite(int meters) {
+    return 'कार्यस्थल से $meters मीटर';
+  }
+
+  @override
+  String outsideSiteArea(int meters) {
+    return 'कार्यस्थल के क्षेत्र से बाहर ($meters मीटर दूर)';
   }
 
   @override

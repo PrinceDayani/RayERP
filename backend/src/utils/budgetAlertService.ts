@@ -1,7 +1,11 @@
+import mongoose from 'mongoose';
 import Budget from '../models/Budget';
 import BudgetAlert from '../models/BudgetAlert';
 import Notification from '../models/Notification';
 import { logger } from './logger';
+import Employee from '../modules/hr/employees/Employee';
+import Department from '../modules/hr/departments/Department';
+import { emitToBudgetAudience, findBudgetApproverIds } from './budgetSocketEvents';
 
 export const checkBudgetAlerts = async (budgetId: string) => {
   try {
@@ -58,43 +62,42 @@ const createAlert = async (budget: any, type: string, threshold: number, utiliza
 
   await alert.save();
 
-  // Create notifications
-  const User = require('../models/User').default;
-  const Department = require('../modules/hr/departments/Department').default;
-
-  // Notify department members
+  // Notify department members: Employees of the department, reached through their User accounts
   if (budget.createdByDepartment) {
-    const dept = await Department.findById(budget.createdByDepartment);
+    const dept = await Department.findById(budget.createdByDepartment).select('name').lean();
     if (dept) {
-      const deptUsers = await User.find({ department: dept._id });
-      for (const user of deptUsers) {
+      const members = await Employee.find({
+        user: { $ne: null },
+        $or: [{ department: dept.name }, { departments: dept.name }]
+      }).select('user').lean();
+      for (const member of members) {
+        const user = { _id: member.user };
         await Notification.create({
           userId: user._id,
-          type: 'budget_alert',
+          type: 'budget',
           title: `Budget Alert: ${type.toUpperCase()}`,
           message: alert.message,
           priority: type === 'critical' ? 'high' : type === 'alert' ? 'medium' : 'low',
-          relatedId: budget._id,
-          relatedModel: 'Budget'
+          metadata: { budgetId: budget._id },
         });
         alert.notifiedUsers.push(user._id);
       }
     }
   }
 
-  // Notify managers and directors for critical alerts
+  // Notify budget approvers (administrators and budgets.approve holders) for critical alerts
   if (type === 'critical' || type === 'alert') {
-    const managers = await User.find({ 'role.name': { $in: ['Manager', 'Director', 'CFO'] } });
-    for (const manager of managers) {
-      if (!alert.notifiedUsers.includes(manager._id)) {
+    const approverIds = await findBudgetApproverIds();
+    for (const approverId of approverIds) {
+      const manager = { _id: new mongoose.Types.ObjectId(approverId) };
+      if (!alert.notifiedUsers.some((id: any) => String(id) === approverId)) {
         await Notification.create({
           userId: manager._id,
-          type: 'budget_alert',
+          type: 'budget',
           title: `Budget Alert: ${type.toUpperCase()}`,
           message: alert.message,
           priority: 'high',
-          relatedId: budget._id,
-          relatedModel: 'Budget'
+          metadata: { budgetId: budget._id },
         });
         alert.notifiedUsers.push(manager._id);
       }
@@ -103,13 +106,8 @@ const createAlert = async (budget: any, type: string, threshold: number, utiliza
 
   await alert.save();
 
-  // Emit socket event
-  try {
-    const { io } = await import('../server');
-    io.emit('budget:alert', { budgetId: budget._id, alert });
-  } catch (error: any) {
-    logger.error('Socket emit error', { message: error?.message });
-  }
+  // Emit to administrators, the budget's creator and budget approvers only
+  await emitToBudgetAudience(budget, 'budget:alert', { budgetId: budget._id, alert });
 };
 
 export const checkAllBudgets = async () => {

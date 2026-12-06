@@ -14,6 +14,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useToast } from '@/hooks/use-toast';
 import { Plus, Play, Pause, Trash2, RefreshCw, CheckCircle, XCircle, Clock, AlertTriangle, Edit, History, Download, Search, Copy, Save, ArrowUpDown, ChevronLeft, ChevronRight } from 'lucide-react';
 import { recurringEntriesAPI, accountsAPI } from '@/lib/api/financeAPI';
+import journalTemplateAPI from '@/lib/api/journalTemplateAPI';
 
 export default function RecurringEntriesPage() {
   const [entries, setEntries] = useState<any[]>([]);
@@ -143,8 +144,21 @@ export default function RecurringEntriesPage() {
   };
 
   const handleSaveAsTemplate = async (entry: any) => {
-    localStorage.setItem(`template-${entry.name}`, JSON.stringify(entry));
-    toast({ title: 'Success', description: 'Template saved' });
+    try {
+      await journalTemplateAPI.create({
+        name: entry.name,
+        description: entry.description,
+        lines: (entry.entries || []).map((line: any) => ({
+          accountId: line.accountId?._id || line.accountId,
+          debitFormula: String(line.debit || 0),
+          creditFormula: String(line.credit || 0),
+          description: line.description || entry.name
+        }))
+      });
+      toast({ title: 'Success', description: 'Template saved' });
+    } catch (error: any) {
+      toast({ title: 'Error', description: error?.response?.data?.message || 'Failed to save template', variant: 'destructive' });
+    }
   };
 
   const handleBulkDelete = async () => {

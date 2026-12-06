@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
@@ -12,7 +13,10 @@ class ApiException implements Exception {
   final int statusCode;
   final String message;
 
-  const ApiException(this.statusCode, this.message);
+  /// How long the server asked the client to wait (Retry-After), e.g. on 429 or 503.
+  final Duration? retryAfter;
+
+  const ApiException(this.statusCode, this.message, {this.retryAfter});
 
   @override
   String toString() => message;
@@ -23,13 +27,42 @@ class ApiException implements Exception {
 class ApiClient {
   ApiClient(this._session, {http.Client? httpClient}) : _http = httpClient ?? http.Client();
 
+  /// A photo upload on a slow site connection takes longer than a JSON call.
+  static const Duration uploadTimeout = Duration(minutes: 2);
+
   final Session _session;
   final http.Client _http;
   Future<bool>? _refreshing;
 
   Future<dynamic> get(String path, {Map<String, String>? query}) => _send('GET', path, query: query);
 
-  Future<dynamic> post(String path, Map<String, dynamic> body) => _send('POST', path, body: body);
+  /// The raw response body, e.g. an image.
+  Future<Uint8List> getBytes(String path) async => (await _authorized(() => _jsonRequest('GET', path))).bodyBytes;
+
+  Future<dynamic> post(String path, Map<String, dynamic> body, {Map<String, String>? headers}) =>
+      _send('POST', path, body: body, headers: headers);
+
+  /// Multipart POST of the file at [filePath] as form field [field].
+  Future<dynamic> postFile(
+    String path, {
+    required String field,
+    required String filePath,
+    Map<String, String>? headers,
+  }) async {
+    final res = await _authorized(
+      () async => http.MultipartRequest('POST', _uri(path))
+        // No JSON content type: the multipart request sets its own.
+        ..headers.addAll({
+          'Accept': 'application/json',
+          'x-fingerprint': DeviceFingerprint.generate(),
+          'Authorization': 'Bearer ${_session.token ?? ''}',
+          ...?headers,
+        })
+        ..files.add(await http.MultipartFile.fromPath(field, filePath)),
+      timeout: uploadTimeout,
+    );
+    return _decode(res);
+  }
 
   Future<dynamic> put(String path, Map<String, dynamic> body, {Map<String, String>? headers}) =>
       _send('PUT', path, body: body, headers: headers);
@@ -103,41 +136,68 @@ class ApiClient {
     Map<String, String>? query,
     Map<String, dynamic>? body,
     Map<String, String>? headers,
-    bool isRetry = false,
-  }) async {
+  }) async =>
+      _decode(await _authorized(() => _jsonRequest(method, path, query: query, body: body, headers: headers)));
+
+  http.Request _jsonRequest(
+    String method,
+    String path, {
+    Map<String, String>? query,
+    Map<String, dynamic>? body,
+    Map<String, String>? headers,
+  }) {
     final request = http.Request(method, _uri(path, query))
       ..headers.addAll({..._baseHeaders(), 'Authorization': 'Bearer ${_session.token ?? ''}', ...?headers});
     if (body != null) request.body = jsonEncode(body);
+    return request;
+  }
 
-    final res = await http.Response.fromStream(await _http.send(request).timeout(ApiConfig.timeout));
+  /// Sends a request from [build], which reads the current access token. On a 401 the token is
+  /// refreshed once and a fresh request is built (a request body can only be sent once).
+  Future<http.Response> _authorized(
+    FutureOr<http.BaseRequest> Function() build, {
+    Duration timeout = ApiConfig.timeout,
+    bool isRetry = false,
+  }) async {
+    final streamed = await _http.send(await build()).timeout(timeout);
+    // The timeout above ends once the headers arrive; a stalled body must not hang the call.
+    final res = await http.Response.fromStream(streamed).timeout(timeout);
 
     if (res.statusCode == 401) {
       if (!isRetry && await _refreshOnce()) {
-        return _send(method, path, query: query, body: body, headers: headers, isRetry: true);
+        return _authorized(build, timeout: timeout, isRetry: true);
       }
       await _session.clear();
       throw const ApiException(401, 'Your session has expired. Please sign in again.');
     }
 
-    final data = _decode(res);
-    if (res.statusCode >= 200 && res.statusCode < 300) return data;
-    throw ApiException(res.statusCode, _messageOf(data, res.statusCode));
+    if (res.statusCode >= 200 && res.statusCode < 300) return res;
+    throw _errorOf(res);
   }
 
   Future<bool> _refreshOnce() => _refreshing ??= _refresh().whenComplete(() => _refreshing = null);
 
-  /// Network errors propagate (a flaky connection must not sign the user out);
-  /// only an explicit rejection from the server returns false.
+  /// Returns false only when the server rejects the refresh token (401 or 403), which signs the user
+  /// out. Anything else (no network, a timeout, 429, a 5xx during a deploy, a garbled reply) throws
+  /// and keeps the session, so the next call can try again.
   Future<bool> _refresh() async {
     final refreshToken = _session.refreshToken;
     if (refreshToken == null) return false;
     final res = await _http
         .post(_uri('/auth/refresh'), headers: {..._baseHeaders(), 'Cookie': 'refreshToken=$refreshToken'})
         .timeout(ApiConfig.timeout);
-    if (res.statusCode != 200) return false;
+    if (res.statusCode == 401 || res.statusCode == 403) return false;
+    if (res.statusCode != 200) throw _errorOf(res);
     final data = _decode(res);
-    if (data is! Map<String, dynamic> || data['token'] is! String) return false;
-    await _session.updateToken(data['token'] as String);
+    if (data is! Map<String, dynamic> || data['token'] is! String) {
+      throw ApiException(res.statusCode, 'Unexpected response from server (${res.statusCode}).');
+    }
+    // A server that rotates refresh tokens sends a new one and stops accepting the old one.
+    final rotated = data['refreshToken'];
+    await _session.updateTokens(
+      data['token'] as String,
+      refreshToken: rotated is String && rotated.isNotEmpty ? rotated : null,
+    );
     return true;
   }
 
@@ -158,6 +218,16 @@ class ApiClient {
       return jsonDecode(res.body);
     } on FormatException {
       throw ApiException(res.statusCode, 'Unexpected response from server (${res.statusCode}).');
+    }
+  }
+
+  static ApiException _errorOf(http.Response res) {
+    final seconds = int.tryParse(res.headers['retry-after'] ?? '');
+    final retryAfter = seconds == null || seconds < 0 ? null : Duration(seconds: seconds);
+    try {
+      return ApiException(res.statusCode, _messageOf(_decode(res), res.statusCode), retryAfter: retryAfter);
+    } on ApiException catch (notJson) {
+      return ApiException(notJson.statusCode, notJson.message, retryAfter: retryAfter);
     }
   }
 

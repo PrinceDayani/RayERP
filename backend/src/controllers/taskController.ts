@@ -9,8 +9,11 @@ import mongoose from 'mongoose';
 import { parseListParams, escapeRegex } from '../utils/helpers';
 import * as taskService from '../services/taskService';
 import { TaskServiceError } from '../services/taskService';
-import { resolveProjectAccess } from '../middleware/projectAccess.middleware';
+import { emitToTaskAudience, resolveProjectAccess } from '../middleware/projectAccess.middleware';
+import { resolveBulkTaskAccess, taskScopeFilter } from '../middleware/taskPermission.middleware';
+import { hasAnyPermission, hasPermission, isAdmin } from '../utils/effectivePermissions';
 import NotificationEmitter from '../utils/notificationEmitter';
+import { UPLOADS_DIR, resolveUploadUrl } from '../middleware/upload.middleware';
 import { parseAccessRequestBody } from './projectController';
 
 const actorOf = (req: Request) => ({
@@ -36,6 +39,9 @@ const TASK_SORT_MAP: Record<string, Record<string, 1 | -1>> = {
   title: { title: 1 },
   order: { order: 1 }
 };
+
+// Unpaginated list calls return at most this many rows.
+const UNPAGINATED_LIST_CAP = 500;
 
 const TASK_LIST_POPULATE = [
   { path: 'project', select: 'name' },
@@ -109,7 +115,6 @@ export const getAllTasks = async (req: Request, res: Response) => {
       return res.status(401).json({ success: false, message: 'Authentication required' });
     }
 
-    const userRole = user.role as any;
     const { page, limit, skip, paginate, search, sort } = parseListParams(req.query, {
       sortMap: TASK_SORT_MAP,
       defaultSort: 'dueDate'
@@ -124,32 +129,16 @@ export const getAllTasks = async (req: Request, res: Response) => {
         : { $nin: deletedProjectIds };
     }
 
-    // Root/Director see every task; everyone else sees their own plus the
-    // tasks of projects they are attached to.
-    if (!(userRole?.level >= 80)) {
-      const ProjectModel = (await import('../models/Project')).default;
-      const assignedProjects = await ProjectModel.find({
-        $or: [{ owner: user._id }, { team: user._id }, { managers: user._id }]
-      })
-        .select('_id')
-        .lean();
-
-      const assignedProjectIds = assignedProjects.map(p => p._id);
-
-      filter.$and = [
-        ...(filter.$and || []),
-        {
-          $or: [
-            { assignedTo: user._id },
-            { assignedBy: user._id },
-            { taskType: 'project', project: { $in: assignedProjectIds } }
-          ]
-        }
-      ];
+    // Administrators and tasks.view_all holders see every task; everyone else sees
+    // their own plus the tasks of projects they can access.
+    const scope = await taskScopeFilter(user);
+    if (scope.$or) {
+      filter.$and = [...(filter.$and || []), scope];
     }
 
     const query = Task.find(filter).sort(sort).populate(TASK_LIST_POPULATE).lean();
     if (paginate) query.skip(skip).limit(limit);
+    else query.limit(UNPAGINATED_LIST_CAP);
 
     const [tasks, total] = await Promise.all([
       query.exec(),
@@ -180,15 +169,10 @@ export const getTasksMinimal = async (req: Request, res: Response) => {
       return res.status(401).json({ success: false, message: 'Authentication required' });
     }
 
-    const userRole = user.role as any;
-    const filter: any = { isTemplate: { $ne: true } };
+    const filter: any = { isTemplate: { $ne: true }, ...(await taskScopeFilter(user)) };
 
     if (typeof req.query.project === 'string' && mongoose.Types.ObjectId.isValid(req.query.project)) {
       filter.project = new mongoose.Types.ObjectId(req.query.project);
-    }
-
-    if (!(userRole?.level >= 80)) {
-      filter.$or = [{ assignedTo: user._id }, { assignedBy: user._id }];
     }
 
     const tasks = await Task.find(filter)
@@ -210,10 +194,8 @@ export const getTaskById = async (req: Request, res: Response) => {
       return res.status(401).json({ success: false, message: 'Authentication required' });
     }
 
-    const userRole = user.role as any;
-    
-    // Root/Director get full access
-    if (userRole?.level >= 80) {
+    // Administrators and tasks.view_all holders get full access
+    if ((await isAdmin(user)) || (await hasPermission(user, 'tasks.view_all'))) {
       const task = await Task.findById(req.params.id)
         .populate('project', 'name')
         .populate('assignedTo', 'name email')
@@ -378,10 +360,12 @@ export const getTaskTimeline = async (req: Request, res: Response) => {
 
 export const addTimelineEntry = async (req: Request, res: Response) => {
   try {
-    const { type, description, user } = req.body;
+    const { type, description } = req.body;
+    // The actor is always the authenticated user, never a client-supplied id.
+    const user = req.user!._id.toString();
     
-    if (!type || !description || !user) {
-      return res.status(400).json({ message: 'Type, description, and user are required' });
+    if (!type || !description) {
+      return res.status(400).json({ message: 'Type and description are required' });
     }
     
     // Validate that the task exists
@@ -400,7 +384,7 @@ export const addTimelineEntry = async (req: Request, res: Response) => {
     );
     
     const { io } = await import('../server');
-    io.emit('task:timeline:added', { 
+    await emitToTaskAudience(io, task, 'task:timeline:added', { 
       taskId: req.params.id, 
       entry: { type, description, user, timestamp: new Date() }
     });
@@ -445,16 +429,42 @@ export const cloneTask = async (req: Request, res: Response) => {
   }
 };
 
+// Fields PATCH /tasks/bulk may set, and the permission each needs.
+const BULK_UPDATE_FIELDS: Record<string, string[]> = {
+  status: ['tasks.change_status', 'tasks.edit'],
+  assignedTo: ['tasks.assign'],
+  priority: ['tasks.edit'],
+  dueDate: ['tasks.edit'],
+  order: ['tasks.edit'],
+  column: ['tasks.change_status', 'tasks.edit']
+};
+
 export const bulkUpdateTasks = async (req: Request, res: Response) => {
   try {
-    const { taskIds, updates } = req.body;
-    if (!taskIds?.length) return res.status(400).json({ message: 'Task IDs required' });
+    const updates = req.body?.updates;
+    if (!updates || typeof updates !== 'object' || Array.isArray(updates)) {
+      return res.status(400).json({ message: 'updates must be an object' });
+    }
+    const fields = Object.keys(updates);
+    const unknown = fields.filter(field => !BULK_UPDATE_FIELDS[field]);
+    if (fields.length === 0 || unknown.length > 0) {
+      return res.status(400).json({ message: `Updatable fields: ${Object.keys(BULK_UPDATE_FIELDS).join(', ')}` });
+    }
+    for (const field of fields) {
+      if (!(await hasAnyPermission(req.user, BULK_UPDATE_FIELDS[field]))) {
+        return res.status(403).json({ message: 'Insufficient permissions', required: BULK_UPDATE_FIELDS[field] });
+      }
+    }
+
+    const access = await resolveBulkTaskAccess(req.user, req.body?.taskIds);
+    if ('status' in access) return res.status(access.status).json({ message: access.message });
+    const taskIds = access.ids;
     
-    await Task.updateMany({ _id: { $in: taskIds } }, updates);
+    await Task.updateMany({ _id: { $in: taskIds } }, { $set: updates }, { runValidators: true });
     const tasks = await Task.find({ _id: { $in: taskIds } }).populate('project assignedTo assignedBy');
     
     const { io } = await import('../server');
-    io.emit('tasks:bulk:updated', tasks);
+    await emitToTaskAudience(io, tasks, 'tasks:bulk:updated', tasks);
     res.json(tasks);
   } catch (error) {
     res.status(400).json({ message: 'Error bulk updating tasks', error });
@@ -569,10 +579,10 @@ export const stopTimeTracking = async (req: Request, res: Response) => {
 export const addAttachment = async (req: Request, res: Response) => {
   try {
     const file = req.file;
-    const { uploadedBy } = req.body;
+    // The uploader is the authenticated user, never a client-supplied id.
+    const uploadedBy = req.user!._id;
     
     if (!file) return res.status(400).json({ message: 'No file uploaded' });
-    if (!uploadedBy) return res.status(400).json({ message: 'Uploader ID is required' });
     
     const task = await Task.findById(req.params.id);
     if (!task) {
@@ -599,7 +609,7 @@ export const addAttachment = async (req: Request, res: Response) => {
     
     const { io } = await import('../server');
     const addedAttachment = task.attachments[task.attachments.length - 1] as any;
-    io.emit('task:attachment:added', { taskId: task._id, attachment: addedAttachment });
+    await emitToTaskAudience(io, task, 'task:attachment:added', { taskId: task._id, attachment: addedAttachment });
     
     const responseAttachment = task.attachments[task.attachments.length - 1] as any;
     res.json({ success: true, attachment: responseAttachment });
@@ -620,6 +630,50 @@ export const addAttachment = async (req: Request, res: Response) => {
   }
 };
 
+// A MIME type safe to echo in a header; anything else is sent as a generic binary.
+const MIME_PATTERN = /^[\w.+-]+\/[\w.+-]+$/;
+
+/**
+ * Sends a task attachment from the private uploads root as a download. The route checks task
+ * access. Attachments hold the stored filename and an "/uploads/<name>" url; both are resolved
+ * under UPLOADS_DIR only, so a stored value cannot reach outside it.
+ */
+export const downloadAttachment = async (req: Request, res: Response) => {
+  try {
+    const task = await Task.findById(req.params.id).select('attachments').lean();
+    if (!task) return res.status(404).json({ success: false, message: 'Task not found' });
+
+    const attachment: any = (task.attachments || []).find(
+      (a: any) => a._id?.toString() === req.params.attachmentId
+    );
+    if (!attachment) return res.status(404).json({ success: false, message: 'Attachment not found' });
+
+    const pathModule = await import('path');
+    const fs = await import('fs');
+    const candidates = [
+      typeof attachment.filename === 'string' && attachment.filename
+        ? resolveUploadUrl(`/uploads/${pathModule.basename(attachment.filename)}`, UPLOADS_DIR)
+        : null,
+      resolveUploadUrl(attachment.url, UPLOADS_DIR)
+    ];
+    const filePath = candidates.find((c): c is string => !!c && fs.existsSync(c));
+    if (!filePath) return res.status(404).json({ success: false, message: 'File not found' });
+
+    res.attachment(attachment.originalName || pathModule.basename(filePath));
+    res.setHeader('Content-Type', MIME_PATTERN.test(attachment.mimetype || '') ? attachment.mimetype : 'application/octet-stream');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.sendFile(filePath, err => {
+      if (err && !res.headersSent) {
+        logger.error('Error sending task attachment', { taskId: req.params.id, message: err.message });
+        res.status(500).json({ success: false, message: 'Error downloading attachment' });
+      }
+    });
+  } catch (error) {
+    logger.error('Error downloading attachment', { message: (error as any)?.message });
+    res.status(500).json({ success: false, message: 'Error downloading attachment' });
+  }
+};
+
 export const removeAttachment = async (req: Request, res: Response) => {
   try {
     const task = await Task.findById(req.params.id);
@@ -637,7 +691,7 @@ export const removeAttachment = async (req: Request, res: Response) => {
     try {
       const fs = await import('fs');
       const path = await import('path');
-      const filePath = path.join(__dirname, '../../uploads', attachment.filename);
+      const filePath = path.join(UPLOADS_DIR, path.basename(attachment.filename));
       if (fs.existsSync(filePath)) {
         fs.unlinkSync(filePath);
       }
@@ -647,7 +701,7 @@ export const removeAttachment = async (req: Request, res: Response) => {
     }
     
     const { io } = await import('../server');
-    io.emit('task:attachment:removed', { taskId: task._id, attachmentId: req.params.attachmentId });
+    await emitToTaskAudience(io, task, 'task:attachment:removed', { taskId: task._id, attachmentId: req.params.attachmentId });
     
     res.json({ success: true, message: 'Attachment removed successfully' });
   } catch (error) {
@@ -702,7 +756,7 @@ export const addCustomField = async (req: Request, res: Response) => {
     await task.save();
     
     const { io } = await import('../server');
-    io.emit('task:customField:added', { taskId: task._id, field: task.customFields[task.customFields.length - 1] });
+    await emitToTaskAudience(io, task, 'task:customField:added', { taskId: task._id, field: task.customFields[task.customFields.length - 1] });
     
     res.json({ success: true, field: task.customFields[task.customFields.length - 1] });
   } catch (error) {
@@ -730,7 +784,7 @@ export const removeCustomField = async (req: Request, res: Response) => {
     await task.save();
     
     const { io } = await import('../server');
-    io.emit('task:customField:removed', { taskId: task._id, fieldName });
+    await emitToTaskAudience(io, task, 'task:customField:removed', { taskId: task._id, fieldName });
     
     res.json({ success: true, message: 'Custom field removed successfully' });
   } catch (error) {
@@ -756,7 +810,7 @@ export const updateCustomField = async (req: Request, res: Response) => {
     await task.save();
     
     const { io } = await import('../server');
-    io.emit('task:customField:updated', { taskId: task._id, fieldName, value });
+    await emitToTaskAudience(io, task, 'task:customField:updated', { taskId: task._id, fieldName, value });
     
     res.json({ success: true, field });
   } catch (error) {

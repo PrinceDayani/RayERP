@@ -13,24 +13,23 @@ import {
   requestBudgetDeletion,
   approveBudgetDeletion
 } from '../controllers/budgetController';
+import { sendToReview, returnToReview } from '../controllers/budgetReviewController';
+
+// List endpoints return at most `limit` budgets (default 50, max 100), newest first, from `page`.
+const listWindow = (req: any) => {
+  const limit = Math.min(Math.max(parseInt(String(req.query.limit), 10) || 50, 1), 100);
+  const page = Math.max(parseInt(String(req.query.page), 10) || 1, 1);
+  return { limit, skip: (page - 1) * limit };
+};
 
 // Alias existing functions for route compatibility
 const getAllBudgets = getBudgets;
-const submitForApproval = async (req: any, res: any) => {
-  try {
-    const budget = await require('../models/Budget').default.findByIdAndUpdate(
-      req.params.id,
-      { status: 'pending' },
-      { new: true }
-    );
-    res.json({ success: true, data: budget, message: 'Budget submitted for approval' });
-  } catch (error: any) {
-    res.status(400).json({ success: false, message: error.message });
-  }
-};
+const submitForApproval = sendToReview;
 const getPendingApprovals = async (req: any, res: any) => {
   try {
-    const budgets = await require('../models/Budget').default.find({ status: 'pending' });
+    const { limit, skip } = listWindow(req);
+    const budgets = await require('../models/Budget').default.find({ status: 'pending' })
+      .sort({ createdAt: -1 }).skip(skip).limit(limit);
     res.json({ success: true, data: budgets });
   } catch (error: any) {
     res.status(500).json({ success: false, message: error.message });
@@ -39,7 +38,9 @@ const getPendingApprovals = async (req: any, res: any) => {
 const getBudgetAnalytics = getBudgetSummary;
 const getBudgetsByProject = async (req: any, res: any) => {
   try {
-    const budgets = await require('../models/Budget').default.find({ projectId: req.params.projectId });
+    const { limit, skip } = listWindow(req);
+    const budgets = await require('../models/Budget').default.find({ projectId: req.params.projectId })
+      .sort({ createdAt: -1 }).skip(skip).limit(limit);
     res.json({ success: true, data: budgets });
   } catch (error: any) {
     res.status(500).json({ success: false, message: error.message });
@@ -47,7 +48,9 @@ const getBudgetsByProject = async (req: any, res: any) => {
 };
 const getBudgetsByStatus = async (req: any, res: any) => {
   try {
-    const budgets = await require('../models/Budget').default.find({ status: req.params.status });
+    const { limit, skip } = listWindow(req);
+    const budgets = await require('../models/Budget').default.find({ status: String(req.params.status) })
+      .sort({ createdAt: -1 }).skip(skip).limit(limit);
     res.json({ success: true, data: budgets });
   } catch (error: any) {
     res.status(500).json({ success: false, message: error.message });
@@ -79,16 +82,15 @@ const getProjectBudgetsWithApprovals = async (req: any, res: any) => {
 const createMasterBudget = createBudget;
 const getMasterBudgets = async (req: any, res: any) => {
   try {
-    const budgets = await require('../models/Budget').default.find({ budgetType: 'master' });
+    const { limit, skip } = listWindow(req);
+    const budgets = await require('../models/Budget').default.find({ budgetType: 'master' })
+      .sort({ createdAt: -1 }).skip(skip).limit(limit);
     res.json({ success: true, data: budgets });
   } catch (error: any) {
     res.status(500).json({ success: false, message: error.message });
   }
 };
 const getBudgetHierarchy = getBudgets;
-const syncProjectBudgets = async (req: any, res: any) => {
-  res.json({ success: true, message: 'Budget sync functionality not implemented yet' });
-};
 const checkBudgets = getBudgetSummary;
 const unapproveBudget = async (req: any, res: any) => {
   try {
@@ -97,6 +99,7 @@ const unapproveBudget = async (req: any, res: any) => {
       { status: 'draft' },
       { new: true }
     );
+    if (!budget) return res.status(404).json({ success: false, message: 'Budget not found' });
     res.json({ success: true, data: budget, message: 'Budget unapproved' });
   } catch (error: any) {
     res.status(400).json({ success: false, message: error.message });
@@ -109,6 +112,7 @@ const unrejectBudget = async (req: any, res: any) => {
       { status: 'draft' },
       { new: true }
     );
+    if (!budget) return res.status(404).json({ success: false, message: 'Budget not found' });
     res.json({ success: true, data: budget, message: 'Budget rejection removed' });
   } catch (error: any) {
     res.status(400).json({ success: false, message: error.message });
@@ -146,7 +150,10 @@ router.post('/compare-period', canViewBudgets, compareByPeriod);
 router.get('/project/:projectId', canViewBudgets, getBudgetsByProject);
 router.get('/status/:status', canViewBudgets, getBudgetsByStatus);
 router.post('/create', canCreateBudgets, createBudget);
-router.post('/sync-projects', canApproveBudgets, syncProjectBudgets);
+// Master budget routes (before the dynamic /:id routes that would otherwise capture them)
+router.post('/master', canCreateBudgets, createMasterBudget);
+router.get('/master', canViewBudgets, getMasterBudgets);
+router.get('/hierarchy', canViewBudgets, getBudgetHierarchy);
 router.get('/:id', canViewBudgets, getBudgetById);
 router.get('/:id/track', canTrackBudgets, trackBudgetUtilization);
 router.put('/:id', canEditBudgets, updateBudget);
@@ -159,6 +166,8 @@ router.post('/:id/reject', canApproveBudgets, rejectBudget);
 router.post('/:id/unapprove', canApproveBudgets, unapproveBudget);
 router.post('/:id/unreject', canApproveBudgets, unrejectBudget);
 router.post('/:id/submit', canEditBudgets, submitForApproval);
+// Put a pending or rejected budget back into review
+router.post('/:id/return-to-review', canEditBudgets, returnToReview);
 router.post('/:id/allocate', canAllocateBudgets, allocateBudget);
 
 // Project budget routes - nested under projects/:id/budget
@@ -213,10 +222,5 @@ router.get('/:budgetId/track', canTrackBudgets, (req, res, next) => {
   req.params.id = req.params.budgetId;
   next();
 }, trackBudgetUtilization);
-
-// Master budget routes
-router.post('/master', canCreateBudgets, createMasterBudget);
-router.get('/master', canViewBudgets, getMasterBudgets);
-router.get('/hierarchy', canViewBudgets, getBudgetHierarchy);
 
 export default router;

@@ -3,10 +3,10 @@ import api from './api';
 export interface ProjectPermission {
   _id: string;
   project: string;
-  employee: {
+  // ProjectPermission.user refs User, populated with 'name email'
+  user: {
     _id: string;
-    firstName: string;
-    lastName: string;
+    name: string;
     email: string;
   };
   permissions: string[];

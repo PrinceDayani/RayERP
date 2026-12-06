@@ -3,6 +3,7 @@ import Project from '../../../models/Project';
 import Task from '../../../models/Task';
 import { getEntityTimeline } from '../../../utils/timelineHelper';
 import { logger } from '../../../utils/logger';
+import { canViewAllProjects } from '../../../middleware/projectAccess.middleware';
 
 export const getProjectTimeline = async (req: Request, res: Response) => {
   try {
@@ -68,10 +69,7 @@ export const getAllProjectsTimelineData = async (req: Request, res: Response) =>
 
     let query: any = {};
 
-    const roleName = typeof user.role === 'object' && 'name' in user.role ? user.role.name : null;
-    const rolePermissions = (typeof user.role === 'object' && 'permissions' in user.role ? user.role.permissions : []) as string[];
-
-    if (roleName === 'Root' || rolePermissions.includes('projects.view_all') || rolePermissions.includes('*')) {
+    if (await canViewAllProjects(user)) {
       query = {};
     } else {
       query = { $or: [

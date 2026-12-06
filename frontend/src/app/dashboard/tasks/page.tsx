@@ -2,11 +2,13 @@
 
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent } from '@/components/ui/card';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
-import { Plus, Download, LayoutGrid, Calendar, BarChart3, Search } from 'lucide-react';
+import { Plus, Download, LayoutGrid, Calendar, BarChart3, Search, X, Loader2 } from 'lucide-react';
+import { toast } from '@/components/ui/use-toast';
 import { useTaskContext } from '@/contexts/TaskContext';
-import { Task } from '@/lib/api/tasksAPI';
+import { tasksAPI, Task, TaskSearchFilters, TaskSearchResult } from '@/lib/api/tasksAPI';
 import TaskStats from '@/components/tasks/TaskStats';
 import TaskFilters from '@/components/tasks/TaskFilters';
 import TaskBoard from '@/components/tasks/TaskBoard';
@@ -18,7 +20,6 @@ import { TaskTimelineView } from '@/components/tasks/TaskTimelineView';
 import { TaskGanttChart } from '@/components/tasks/TaskGanttChart';
 import { DraggableTaskBoard } from '@/components/tasks/DraggableTaskBoard';
 import { TaskCalendarExport } from '@/components/tasks/TaskCalendarExport';
-import { TaskGoogleCalendarSync } from '@/components/tasks/TaskGoogleCalendarSync';
 import { TaskStatsDashboard } from '@/components/tasks/TaskStatsDashboard';
 import { TaskTypeSelector } from '@/components/tasks/TaskTypeSelector';
 import { SavedSearchesManager } from '@/components/tasks/SavedSearchesManager';
@@ -33,6 +34,23 @@ export default function TaskManagementPage() {
   const [isViewDialogOpen, setIsViewDialogOpen] = useState(false);
   const [commentingTask, setCommentingTask] = useState<Task | null>(null);
   const [isCommentDialogOpen, setIsCommentDialogOpen] = useState(false);
+  const [searchResult, setSearchResult] = useState<TaskSearchResult | null>(null);
+  const [searching, setSearching] = useState(false);
+
+  const runAdvancedSearch = async (filters: TaskSearchFilters) => {
+    setSearching(true);
+    try {
+      setSearchResult(await tasksAPI.advancedSearch(filters));
+    } catch (error: any) {
+      toast({
+        title: 'Search failed',
+        description: error?.response?.data?.message || 'Could not search tasks',
+        variant: 'destructive'
+      });
+    } finally {
+      setSearching(false);
+    }
+  };
 
   const openEditDialog = (task: Task) => {
     setEditingTask(task);
@@ -146,10 +164,9 @@ export default function TaskManagementPage() {
                     currentFilters={state.filters}
                     onApplySearch={(filters) => actions.setFilters(filters)}
                   />
-                  <TaskAdvancedSearch onSearch={(filters) => {}} />
+                  <TaskAdvancedSearch onSearch={runAdvancedSearch} />
                   <TaskTemplates />
                   <TaskCalendarExport />
-                  <TaskGoogleCalendarSync />
                   <Button variant="outline" size="sm" onClick={exportTasks}>
                     <Download className="w-4 h-4 mr-2" />
                     Export
@@ -158,6 +175,57 @@ export default function TaskManagementPage() {
               </div>
             </CardContent>
           </Card>
+
+          {(searching || searchResult) && (
+            <Card>
+              <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3">
+                <CardTitle className="text-base">
+                  {searching
+                    ? 'Searching...'
+                    : `Search results (${searchResult?.pagination?.total ?? searchResult?.tasks.length ?? 0})`}
+                </CardTitle>
+                <Button variant="ghost" size="sm" onClick={() => setSearchResult(null)} disabled={searching}>
+                  <X className="h-4 w-4 mr-1" />
+                  Clear
+                </Button>
+              </CardHeader>
+              <CardContent className="pt-0">
+                {searching ? (
+                  <div className="flex items-center gap-2 py-4 text-sm text-muted-foreground">
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    Searching tasks
+                  </div>
+                ) : searchResult && searchResult.tasks.length === 0 ? (
+                  <p className="py-4 text-sm text-muted-foreground">No tasks match this search.</p>
+                ) : (
+                  <div className="divide-y">
+                    {searchResult?.tasks.map(task => (
+                      <button
+                        key={task._id}
+                        type="button"
+                        className="flex w-full flex-wrap items-center gap-3 py-2 text-left hover:bg-muted/50"
+                        onClick={() => openViewDialog(task)}
+                      >
+                        <span className="flex-1 min-w-[12rem] font-medium">{task.title}</span>
+                        <Badge variant="outline">{task.status}</Badge>
+                        <Badge variant="secondary">{task.priority}</Badge>
+                        <span className="text-xs text-muted-foreground">{task.project?.name || 'No project'}</span>
+                        <span className="text-xs text-muted-foreground">{(task.assignedTo as any)?.name || 'Unassigned'}</span>
+                        {task.dueDate && (
+                          <span className="text-xs text-muted-foreground">Due {new Date(task.dueDate).toLocaleDateString()}</span>
+                        )}
+                      </button>
+                    ))}
+                    {searchResult && searchResult.pagination && searchResult.pagination.total > searchResult.tasks.length && (
+                      <p className="pt-2 text-xs text-muted-foreground">
+                        Showing the first {searchResult.tasks.length} of {searchResult.pagination.total}. Narrow the search to see the rest.
+                      </p>
+                    )}
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          )}
 
           {/* Filters */}
           <Card>

@@ -8,6 +8,7 @@ import { Request, Response } from 'express';
 import mongoose from 'mongoose';
 import Task from '../../../models/Task';
 import { logger } from '../../../utils/logger';
+import { UPLOADS_DIR } from '../../../middleware/upload.middleware';
 import * as taskService from '../../../services/taskService';
 import { TaskServiceError, findTask, shapeTask } from '../../../services/taskService';
 
@@ -188,7 +189,8 @@ export const removeProjectTaskAttachment = async (req: Request, res: Response) =
     try {
       const fs = await import('fs');
       const path = await import('path');
-      const filePath = path.join(__dirname, '../../../uploads', attachment.filename);
+      // Task attachments are written to UPLOADS_DIR by the upload middleware.
+      const filePath = path.join(UPLOADS_DIR, path.basename(attachment.filename));
       if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
     } catch (fileError) {
       logger.error('Error deleting attachment file', { message: (fileError as any)?.message });

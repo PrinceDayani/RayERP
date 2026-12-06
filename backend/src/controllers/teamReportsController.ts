@@ -113,7 +113,8 @@ export const getManagementDashboard = async (req: Request, res: Response) => {
         Attendance.countDocuments({ approvalStatus: 'pending', ...reviewFilter(scope) }),
         Leave.countDocuments({ status: 'pending', ...reviewFilter(scope) }),
         MaterialRequest.countDocuments({ status: 'pending', requestedBy: users === 'all' ? { $ne: viewer.userId } : usersFilter }),
-        SafetyIncident.countDocuments({ status: { $in: ['open', 'acknowledged'] }, reportedBy: usersFilter })
+        // Full scope (Root, management) has no reporter filter: `reportedBy: {}` would fail the ObjectId cast.
+        SafetyIncident.countDocuments({ status: { $in: ['open', 'acknowledged'] }, ...(users === 'all' ? {} : { reportedBy: usersFilter }) })
       ]);
 
     const counted = (r: { approvalStatus?: string }) => r.approvalStatus !== 'rejected';

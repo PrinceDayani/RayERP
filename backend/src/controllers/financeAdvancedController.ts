@@ -10,6 +10,7 @@ import Account from '../models/ChartOfAccount';
 import ChartOfAccount from '../models/ChartOfAccount';
 import FiscalYear from '../models/FiscalYear';
 import { logger } from '../utils/logger';
+import { isSelfApproval } from '../middleware/financePermission.middleware';
 
 // Multi-Currency
 export const getCurrencies = async (req: Request, res: Response) => {
@@ -202,10 +203,12 @@ export const getAuditLogs = async (req: Request, res: Response) => {
 // Approval Workflows
 export const getApprovals = async (req: Request, res: Response) => {
   try {
+    const limit = Math.min(Math.max(parseInt(String(req.query.limit), 10) || 50, 1), 100);
     const approvals = await ApprovalWorkflow.find()
       .populate('requestedBy', 'name email')
       .populate('approvers.userId', 'name email')
-      .sort({ requestedAt: -1 });
+      .sort({ requestedAt: -1 })
+      .limit(limit);
     
     res.json({ approvals });
   } catch (error: any) {
@@ -215,7 +218,15 @@ export const getApprovals = async (req: Request, res: Response) => {
 
 export const createApproval = async (req: Request, res: Response) => {
   try {
-    const approval = await ApprovalWorkflow.create({ ...req.body, requestedBy: (req as any).user.id });
+    const { entryId, entryType, approvers } = req.body;
+    const approval = await ApprovalWorkflow.create({
+      entryId,
+      entryType,
+      approvers: Array.isArray(approvers)
+        ? approvers.map((a: any) => ({ userId: a.userId, level: a.level, status: 'PENDING' }))
+        : [],
+      requestedBy: req.user._id
+    });
     res.status(201).json({ approval });
   } catch (error: any) {
     res.status(400).json({ message: error.message });
@@ -226,17 +237,25 @@ export const updateApprovalStatus = async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
     const { status } = req.body;
-    const userId = (req as any).user.id;
+    if (!['APPROVED', 'REJECTED'].includes(status)) {
+      return res.status(400).json({ message: 'status must be APPROVED or REJECTED' });
+    }
     
     const approval = await ApprovalWorkflow.findById(id);
     if (!approval) return res.status(404).json({ message: 'Approval not found' });
-    
-    const approver = approval.approvers.find(a => a.userId.toString() === userId);
-    if (approver) {
-      approver.status = status;
-      approver.approvedAt = new Date();
+    if (isSelfApproval(req.user, approval.requestedBy)) {
+      return res.status(403).json({ message: 'You cannot decide an approval you requested' });
     }
     
+    const approver = approval.approvers.find(a => a.userId.toString() === String(req.user._id));
+    if (!approver) {
+      return res.status(403).json({ message: 'You are not an approver on this request' });
+    }
+    approver.status = status;
+    approver.approvedAt = new Date();
+    if (status === 'REJECTED') approval.status = 'REJECTED';
+    else if (approval.approvers.every(a => a.status === 'APPROVED')) approval.status = 'APPROVED';
+
     await approval.save();
     res.json({ approval });
   } catch (error: any) {
@@ -275,9 +294,8 @@ export const uploadDocument = async (req: Request, res: Response) => {
       return res.status(400).json({ message: 'No file uploaded' });
     }
     
-    const fs = require('fs');
-    const fileBuffer = fs.readFileSync(file.path);
-    const fileBase64 = fileBuffer.toString('base64');
+    // Held in memory by the route's multer and stored in the database; nothing is written to disk
+    const fileBase64 = file.buffer.toString('base64');
     
     const document = await FinancialDocument.create({
       name: name || file.originalname || 'Untitled',
@@ -287,11 +305,9 @@ export const uploadDocument = async (req: Request, res: Response) => {
       mimeType: file.mimetype,
       fileSize: file.size,
       linkedTo: { entityType: entityType || 'GENERAL', entityId: entityId || 'none' },
-      uploadedBy: (req as any).user.id,
+      uploadedBy: req.user._id,
       status: 'ACTIVE'
     });
-    
-    fs.unlinkSync(file.path);
     
     const populated = await FinancialDocument.findById(document._id).populate('uploadedBy', 'name email');
     
@@ -313,7 +329,8 @@ export const downloadDocument = async (req: Request, res: Response) => {
     if (download === 'true' && document.fileData) {
       const buffer = Buffer.from(document.fileData, 'base64');
       res.setHeader('Content-Type', document.mimeType || 'application/octet-stream');
-      res.setHeader('Content-Disposition', `attachment; filename="${document.name}"`);
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(document.name)}`);
       res.send(buffer);
     } else {
       res.json({ document });

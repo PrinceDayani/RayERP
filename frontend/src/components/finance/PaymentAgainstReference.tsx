@@ -12,6 +12,7 @@ import { Search, CheckCircle, AlertCircle } from 'lucide-react';
 import { format } from 'date-fns';
 import { useCurrency } from '@/contexts/CurrencyContext';
 import { useToast } from '@/hooks/use-toast';
+import api from '@/lib/api/api';
 
 interface Reference {
   _id: string;
@@ -61,17 +62,10 @@ export default function PaymentAgainstReference({
   const fetchReferences = async () => {
     try {
       setLoading(true);
-      const token = localStorage.getItem('auth-token');
       const params = new URLSearchParams();
       if (accountId) params.append('accountId', accountId);
 
-      const response = await fetch(
-        `${process.env.NEXT_PUBLIC_API_URL}/api/reference-payments/outstanding-references?${params}`,
-        { headers: { Authorization: `Bearer ${token}` } }
-      );
-
-      if (!response.ok) throw new Error('Failed to fetch references');
-      const data = await response.json();
+      const { data } = await api.get(`/reference-payments/outstanding-references?${params}`);
       setReferences(data.references || []);
     } catch (error) {
       toast({
@@ -108,27 +102,11 @@ export default function PaymentAgainstReference({
 
     try {
       setProcessing(true);
-      const token = localStorage.getItem('auth-token');
-      const response = await fetch(
-        `${process.env.NEXT_PUBLIC_API_URL}/api/reference-payments/pay-reference`,
-        {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${token}`
-          },
-          body: JSON.stringify({
-            paymentId,
-            referenceId: selectedRef._id,
-            amount: amountNum
-          })
-        }
-      );
-
-      if (!response.ok) {
-        const error = await response.json();
-        throw new Error(error.message || 'Failed to process payment');
-      }
+      await api.post('/reference-payments/pay-reference', {
+        paymentId,
+        referenceId: selectedRef._id,
+        amount: amountNum
+      });
 
       toast({
         title: 'Success',
@@ -143,7 +121,7 @@ export default function PaymentAgainstReference({
     } catch (error: any) {
       toast({
         title: 'Error',
-        description: error.message || 'Failed to process payment',
+        description: error?.response?.data?.message || error.message || 'Failed to process payment',
         variant: 'destructive'
       });
     } finally {

@@ -16,7 +16,7 @@ export interface IBillDetail extends Document {
 const BillDetailSchema = new Schema<IBillDetail>({
   accountId: {
     type: Schema.Types.ObjectId,
-    ref: 'Account',
+    ref: 'ChartOfAccount',
     required: true
   },
   billReference: {

@@ -8,9 +8,9 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useToast } from '@/hooks/use-toast';
-import { Download, TrendingUp, TrendingDown, RefreshCw, BarChart3 } from 'lucide-react';
+import { TrendingUp, TrendingDown, RefreshCw, BarChart3 } from 'lucide-react';
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL  || process.env.BACKEND_URL;
+import api from '@/lib/api/api';
 
 export default function EnhancedReportsPage() {
   const [reportType, setReportType] = useState('profit-loss');
@@ -31,20 +31,12 @@ export default function EnhancedReportsPage() {
   const generateReport = async () => {
     setLoading(true);
     try {
-      const token = localStorage.getItem('auth-token');
       const [reportRes, varianceRes] = await Promise.all([
-        fetch(`${API_URL}/api/financial-reports-enhanced/profit-loss-budget?startDate=${startDate}&endDate=${endDate}`, {
-          headers: { Authorization: `Bearer ${token}` }
-        }),
-        fetch(`${API_URL}/api/financial-reports-enhanced/variance-analysis?startDate=${startDate}&endDate=${endDate}&compareWith=2023-01-01`, {
-          headers: { Authorization: `Bearer ${token}` }
-        })
+        api.get(`/financial-reports-enhanced/profit-loss-budget?startDate=${startDate}&endDate=${endDate}`),
+        api.get(`/financial-reports-enhanced/variance-analysis?startDate=${startDate}&endDate=${endDate}&compareWith=2023-01-01`)
       ]);
-
-      const [reportData, varianceData] = await Promise.all([
-        reportRes.json(),
-        varianceRes.json()
-      ]);
+      const reportData = reportRes.data;
+      const varianceData = varianceRes.data;
 
       if (reportData.success) setReportData(reportData.data);
       if (varianceData.success) setVariance(varianceData.data);
@@ -55,64 +47,12 @@ export default function EnhancedReportsPage() {
     }
   };
 
-  const exportReport = async (format: string) => {
-    try {
-      const token = localStorage.getItem('auth-token');
-      const res = await fetch(
-        `${API_URL}/api/financial-reports-enhanced/export?reportType=${reportType}&format=${format}&startDate=${startDate}&endDate=${endDate}`,
-        { headers: { Authorization: `Bearer ${token}` } }
-      );
-      const data = await res.json();
-      if (data.success) {
-        toast({ title: 'Success', description: `Report exported as ${format.toUpperCase()}` });
-      }
-    } catch (error) {
-      toast({ title: 'Error', description: 'Failed to export', variant: 'destructive' });
-    }
-  };
-
-  const scheduleEmail = async () => {
-    try {
-      const token = localStorage.getItem('auth-token');
-      const res = await fetch(`${API_URL}/api/financial-reports-enhanced/schedule-email`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`
-        },
-        body: JSON.stringify({
-          reportType,
-          frequency: 'monthly',
-          recipients: ['finance@company.com'],
-          format: 'pdf'
-        })
-      });
-      const data = await res.json();
-      if (data.success) {
-        toast({ title: 'Success', description: 'Email scheduled successfully' });
-      }
-    } catch (error) {
-      toast({ title: 'Error', description: 'Failed to schedule email', variant: 'destructive' });
-    }
-  };
-
   return (
     <div className="p-6 space-y-6">
       <div className="flex justify-between items-center">
         <div>
           <h1 className="text-3xl font-bold">Enhanced Financial Reports</h1>
           <p className="text-gray-600 mt-1">Comprehensive financial analysis and reporting</p>
-        </div>
-        <div className="flex gap-2">
-          <Button onClick={() => exportReport('pdf')} variant="outline">
-            <Download className="w-4 h-4 mr-2" />PDF
-          </Button>
-          <Button onClick={() => exportReport('excel')} variant="outline">
-            <Download className="w-4 h-4 mr-2" />Excel
-          </Button>
-          <Button onClick={scheduleEmail} variant="outline">
-            Schedule Email
-          </Button>
         </div>
       </div>
 

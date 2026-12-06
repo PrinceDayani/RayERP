@@ -9,6 +9,7 @@ import { useSocket } from '@/hooks/useSocket';
 import { useAuth } from '@/contexts/AuthContext';
 import { FileText, Check, CheckCheck, Clock, AlertCircle, Copy, Reply, Forward, Trash2 } from 'lucide-react';
 import { format } from 'date-fns';
+import { downloadAttachment, safeAttachmentUrl } from '@/lib/utils';
 import ChatInput from './ChatInput';
 import TypingIndicator from './TypingIndicator';
 
@@ -52,9 +53,11 @@ interface Chat {
 interface ChatWindowProps {
   chat: Chat;
   onSendMessage: (content: string, type?: string, fileData?: string, fileName?: string, fileSize?: number, mimeType?: string) => void;
+  onDeleteMessage: (message: Message) => void;
+  onForwardMessage: (message: Message) => void;
 }
 
-export default function ChatWindow({ chat, onSendMessage }: ChatWindowProps) {
+export default function ChatWindow({ chat, onSendMessage, onDeleteMessage, onForwardMessage }: ChatWindowProps) {
   const { user } = useAuth();
   const [typingUsers, setTypingUsers] = useState<Array<{ _id: string; name: string; email: string }>>([]);
   const [replyingTo, setReplyingTo] = useState<Message | null>(null);
@@ -127,16 +130,17 @@ export default function ChatWindow({ chat, onSendMessage }: ChatWindowProps) {
     setReplyingTo(null);
   };
 
-  const handleDeleteMessage = async (message: Message) => {
-    if (confirm('Are you sure you want to delete this message?')) {
-      // TODO: Implement delete functionality
+  const handleDeleteMessage = (message: Message) => {
+    if (message._id && confirm('Are you sure you want to delete this message?')) {
+      onDeleteMessage(message);
     }
   };
 
   const handleForwardMessage = (message: Message) => {
-    // TODO: Implement forward functionality
-    alert('Forward functionality will be implemented soon!');
+    if (message._id) onForwardMessage(message);
   };
+
+  const isRootViewer = (user as any)?.role?.name?.toLowerCase() === 'root';
 
   const formatMessageTime = (timestamp: string) => {
     try {
@@ -274,29 +278,19 @@ export default function ChatWindow({ chat, onSendMessage }: ChatWindowProps) {
                           : 'bg-white dark:bg-gray-800 text-gray-900 dark:text-white border border-gray-200 dark:border-gray-700 rounded-bl-sm shadow-sm'
                       }`}
                     >
-                      {msg.type === 'image' && msg.fileData ? (
+                      {msg.type === 'image' && safeAttachmentUrl(msg.fileData) ? (
                         <div className="space-y-2">
-                          <img 
-                            src={msg.fileData} 
+                          <img
+                            src={safeAttachmentUrl(msg.fileData)!}
                             alt={msg.content}
                             className="max-w-xs rounded-lg cursor-pointer hover:opacity-90 transition-opacity"
-                            onClick={() => {
-                              const link = document.createElement('a');
-                              link.href = msg.fileData!;
-                              link.download = msg.fileName || 'image';
-                              link.click();
-                            }}
+                            onClick={() => downloadAttachment(msg.fileData, msg.fileName || 'image')}
                           />
                           {msg.content && <p className="text-sm break-words">{msg.content}</p>}
                         </div>
-                      ) : msg.type === 'file' && msg.fileData ? (
+                      ) : msg.type === 'file' && safeAttachmentUrl(msg.fileData) ? (
                         <button
-                          onClick={() => {
-                            const link = document.createElement('a');
-                            link.href = msg.fileData!;
-                            link.download = msg.fileName || 'file';
-                            link.click();
-                          }}
+                          onClick={() => downloadAttachment(msg.fileData, msg.fileName || 'file')}
                           className="flex items-center gap-3 hover:bg-opacity-80 p-2 rounded-lg transition-all w-full text-left"
                         >
                           <div className="p-2 bg-blue-100 dark:bg-blue-900 rounded-lg">
@@ -336,15 +330,17 @@ export default function ChatWindow({ chat, onSendMessage }: ChatWindowProps) {
                       >
                         <Copy className="h-3 w-3" />
                       </Button>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="h-6 w-6 hover:bg-gray-100"
-                        onClick={() => handleForwardMessage(msg)}
-                        title="Forward"
-                      >
-                        <Forward className="h-3 w-3" />
-                      </Button>
+                      {!isRootViewer && (
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="h-6 w-6 hover:bg-gray-100"
+                          onClick={() => handleForwardMessage(msg)}
+                          title="Forward"
+                        >
+                          <Forward className="h-3 w-3" />
+                        </Button>
+                      )}
                       {isOwn && (
                         <Button
                           variant="ghost"

@@ -120,6 +120,26 @@ function validateEnvironment() {
     }
   }
 
+  // Optional: days of backup files to keep; defaults to 14.
+  const retentionDays = process.env.BACKUP_RETENTION_DAYS;
+  if (retentionDays && !/^[1-9]\d*$/.test(retentionDays)) {
+    console.error(`❌ BACKUP_RETENTION_DAYS "${retentionDays}" must be a positive whole number of days.`);
+    process.exit(1);
+  }
+
+  // Backups are written to BACKUP_DIR (default: the /app/storage volume). Warn only: the API runs
+  // without it, but the nightly backup will fail until the directory can be written.
+  const backupDir = path.resolve(process.env.BACKUP_DIR || '/app/storage/backups');
+  let existingDir = backupDir;
+  while (!fs.existsSync(existingDir) && path.dirname(existingDir) !== existingDir) {
+    existingDir = path.dirname(existingDir);
+  }
+  try {
+    fs.accessSync(existingDir, fs.constants.W_OK);
+  } catch {
+    console.warn(`⚠️  BACKUP_DIR ${backupDir} is not writable by this process: database backups will fail.\n`);
+  }
+
   console.log('✅ All environment variables are properly configured!');
   console.log(`📊 Environment: ${process.env.NODE_ENV}`);
   console.log(`🚀 Port: ${process.env.PORT}`);

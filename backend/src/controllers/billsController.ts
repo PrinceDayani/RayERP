@@ -57,16 +57,19 @@ export const createBill = async (req: Request, res: Response) => {
 
 export const getBills = async (req: Request, res: Response) => {
   try {
-    const { accountId, status, limit = 100 } = req.query;
+    const { accountId, status } = req.query;
+    const limit = Math.min(Math.max(parseInt(String(req.query.limit), 10) || 50, 1), 100);
+    const page = Math.max(parseInt(String(req.query.page), 10) || 1, 1);
     const query: any = {};
-    if (accountId) query.accountId = accountId;
-    if (status) query.status = status;
+    if (accountId) query.accountId = String(accountId);
+    if (status) query.status = String(status);
 
     const bills = await Bill.find(query)
       .populate('accountId', 'name code')
       .populate('createdBy', 'name email')
       .sort({ billDate: -1 })
-      .limit(Number(limit));
+      .skip((page - 1) * limit)
+      .limit(limit);
 
     res.json({ success: true, data: bills, count: bills.length });
   } catch (error: any) {

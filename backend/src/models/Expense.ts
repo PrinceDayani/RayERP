@@ -127,11 +127,8 @@ expenseSchema.index({ category: 1, projectId: 1 });
 expenseSchema.index({ expenseDate: -1, projectId: 1 });
 expenseSchema.index({ expenseNumber: 1 }, { unique: true });
 
-// Pre-save middleware
-expenseSchema.pre('save', function(next) {
-  this.updatedAt = new Date();
-  
-  // Auto-generate expense number if not provided
+// Auto-generate expense number if not provided; runs before validation so the required check passes
+expenseSchema.pre('validate', function(next) {
   if (!this.expenseNumber) {
     const date = new Date();
     const year = date.getFullYear();
@@ -139,7 +136,13 @@ expenseSchema.pre('save', function(next) {
     const random = Math.random().toString(36).substr(2, 4).toUpperCase();
     this.expenseNumber = `EXP-${year}${month}-${random}`;
   }
-  
+  next();
+});
+
+// Pre-save middleware
+expenseSchema.pre('save', function(next) {
+  this.updatedAt = new Date();
+
   // Set approval timestamp when status changes to approved
   if (this.isModified('status') && this.status === 'approved' && !this.approvedAt) {
     this.approvedAt = new Date();

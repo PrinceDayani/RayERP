@@ -1,5 +1,6 @@
 //path: backend/src/utils/projectProgress.ts
 
+import { emitToProjectAudience } from '../middleware/projectAccess.middleware';
 import Project from '../models/Project';
 import Task from '../models/Task';
 import { logger } from './logger';
@@ -96,7 +97,7 @@ export const recalculateProjectProgress = async (
       await Project.updateOne({ _id: projectId }, { $set: { progress } });
 
       const { io } = await import('../server');
-      io.emit('project:progress:updated', { projectId: projectId.toString(), progress });
+      await emitToProjectAudience(io, projectId, 'project:progress:updated', { projectId: projectId.toString(), progress });
     }
 
     return progress;

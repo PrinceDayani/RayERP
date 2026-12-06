@@ -22,7 +22,6 @@ import {
   ChevronDownIcon
 } from "lucide-react";
 import adminAPI from "@/lib/api/adminAPI";
-import { backupAPI } from "@/lib/api/backupAPI";
 
 
 interface AdminOverviewProps {
@@ -58,7 +57,6 @@ export function AdminOverview({ isLoading }: AdminOverviewProps) {
     uptime: "7 days, 14 hours"
   });
 
-  const [isBackupLoading, setIsBackupLoading] = useState(false);
   const [recentActivity, setRecentActivity] = useState([
     { action: "User login", user: "john@example.com", time: "2 minutes ago", status: "success" },
     { action: "Role updated", user: "admin@example.com", time: "15 minutes ago", status: "success" },
@@ -134,37 +132,6 @@ export function AdminOverview({ isLoading }: AdminOverviewProps) {
     }
   };
 
-  const handleSystemBackup = async () => {
-    try {
-      setIsBackupLoading(true);
-
-      const blob = await backupAPI.downloadSystemBackup();
-
-      // Create download link
-      const url = window.URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      
-      const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
-      const filename = `erp-system-backup-${timestamp}.zip`;
-      link.download = filename;
-      
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      window.URL.revokeObjectURL(url);
-      
-      alert(`System backup downloaded successfully as ${filename}`);
-      
-    } catch (error: any) {
-      console.error('System backup error:', error);
-      const errorMessage = error.response?.data?.message || error.message || 'Failed to create system backup';
-      alert(`System backup failed: ${errorMessage}`);
-    } finally {
-      setIsBackupLoading(false);
-    }
-  };
-
   const testApiConnection = async () => {
     try {
       const token = localStorage.getItem('auth-token');
@@ -203,9 +170,9 @@ export function AdminOverview({ isLoading }: AdminOverviewProps) {
     },
     {
       title: "System Backup",
-      description: "Run manual backup",
+      description: "Open the backup manager",
       icon: DatabaseIcon,
-      action: () => router.push('/dashboard/backup'),
+      action: () => router.push('/dashboard/system-admin'),
       variant: "outline"
     },
     {
@@ -342,14 +309,13 @@ export function AdminOverview({ isLoading }: AdminOverviewProps) {
                       variant="ghost"
                       className="relative w-full h-auto p-6 flex flex-col items-center space-y-4 text-center hover:bg-transparent"
                       onClick={action.action}
-                      disabled={action.title === "System Backup" && isBackupLoading}
                     >
-                      <div className={`p-4 rounded-xl bg-gradient-to-r ${gradients[index]} shadow-lg group-hover:scale-110 transition-transform duration-300 ${action.title === "System Backup" && isBackupLoading ? 'animate-pulse' : ''}`}>
+                      <div className={`p-4 rounded-xl bg-gradient-to-r ${gradients[index]} shadow-lg group-hover:scale-110 transition-transform duration-300`}>
                         <Icon className="h-6 w-6 text-white" />
                       </div>
                       <div>
                         <div className="font-semibold text-sm text-slate-900 dark:text-slate-100">
-                          {action.title === "System Backup" && isBackupLoading ? "Creating Backup..." : action.title}
+                          {action.title}
                         </div>
                         <div className="text-xs text-slate-600 dark:text-slate-400 mt-1">{action.description}</div>
                       </div>

@@ -1,6 +1,4 @@
-import axios from 'axios';
-
-const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000';
+import api from './api';
 
 // Cache configuration
 const CACHE_TTL = 5 * 60 * 1000; // 5 minutes
@@ -42,10 +40,7 @@ const analyticsAPI = {
     const cached = getCached<AnalyticsResponse>(cacheKey);
     if (cached) return cached;
 
-    const token = localStorage.getItem('auth-token') || localStorage.getItem('token');
-    const response = await axios.get(`${API_URL}/api/dashboard/analytics`, {
-      headers: { Authorization: `Bearer ${token}` }
-    });
+    const response = await api.get('/dashboard/analytics');
     const data = response.data.data;
     setCache(cacheKey, data);
     return data;
@@ -56,12 +51,9 @@ const analyticsAPI = {
   },
 
   checkAuth: async () => {
-    const token = localStorage.getItem('auth-token') || localStorage.getItem('token');
-    if (!token) return false;
+    if (!localStorage.getItem('auth-token')) return false;
     try {
-      const response = await axios.get(`${API_URL}/api/auth/me`, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
+      const response = await api.get('/auth/me');
       return response.status === 200;
     } catch {
       return false;

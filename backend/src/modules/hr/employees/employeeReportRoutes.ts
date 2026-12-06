@@ -5,10 +5,12 @@ import {
   getAttendanceSummary
 } from './employeeReportController';
 import { authenticateToken } from '../../../middleware/auth.middleware';
+import { requirePermission } from '../../../middleware/rbac.middleware';
 
 const router = Router();
 
-router.use(authenticateToken);
+// Organisation-wide HR figures: same gate as the employee directory.
+router.use(authenticateToken, requirePermission('employees.view'));
 
 router.get('/employee-report', getEmployeeReport);
 router.get('/department-summary', getDepartmentSummary);

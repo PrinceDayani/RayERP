@@ -10,8 +10,8 @@ import { Label } from '@/components/ui/label';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { FileSpreadsheet, Printer, Filter, RefreshCw } from 'lucide-react';
-
-const API_URL = process.env.NEXT_PUBLIC_API_URL  || process.env.BACKEND_URL;
+import { escapeHtml } from '@/lib/escapeHtml';
+import api from '@/lib/api/api';
 
 export default function TrialBalancePage() {
   const router = useRouter();
@@ -58,11 +58,7 @@ export default function TrialBalancePage() {
       const params = new URLSearchParams();
       if (endDate) params.append('asOfDate', endDate);
       
-      const res = await fetch(`${API_URL}/api/general-ledger/trial-balance?${params}`, {
-        headers: { Authorization: `Bearer ${localStorage.getItem('auth-token')}` }
-      });
-      if (!res.ok) throw new Error('Failed to fetch trial balance');
-      const data = await res.json();
+      const { data } = await api.get(`/general-ledger/trial-balance?${params}`);
       setAccounts(data.accounts || []);
     } catch (error) {
       console.error('Error:', error);
@@ -99,6 +95,7 @@ export default function TrialBalancePage() {
   const handlePrint = () => {
     const printWindow = window.open('', '_blank');
     if (!printWindow) return;
+    printWindow.opener = null;
 
     const printContent = `
       <!DOCTYPE html>
@@ -158,9 +155,9 @@ export default function TrialBalancePage() {
             <tbody>
               ${filteredAccounts.map(acc => `
                 <tr>
-                  <td class="font-mono">${acc.code}</td>
-                  <td>${acc.name}</td>
-                  <td style="text-transform: capitalize;">${acc.type}</td>
+                  <td class="font-mono">${escapeHtml(acc.code)}</td>
+                  <td>${escapeHtml(acc.name)}</td>
+                  <td style="text-transform: capitalize;">${escapeHtml(acc.type)}</td>
                   <td class="text-right">${acc.debit > 0 ? acc.debit.toLocaleString('en-IN', { minimumFractionDigits: 2 }) : '-'}</td>
                   <td class="text-right">${acc.credit > 0 ? acc.credit.toLocaleString('en-IN', { minimumFractionDigits: 2 }) : '-'}</td>
                 </tr>

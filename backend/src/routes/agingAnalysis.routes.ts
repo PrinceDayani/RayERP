@@ -285,28 +285,14 @@ router.get('/trends',
   ],
   async (req, res) => {
     try {
-      const { period = 'monthly', months = 12 } = req.query;
+      const { period = 'monthly' } = req.query;
 
-      // Mock trend data
-      const trends = Array.from({ length: Number(months) }, (_, i) => {
-        const date = new Date();
-        date.setMonth(date.getMonth() - i);
-        
-        return {
-          period: date.toISOString().slice(0, 7), // YYYY-MM format
-          totalOutstanding: 150000 + (Math.random() - 0.5) * 50000,
-          current: 25000 + (Math.random() - 0.5) * 10000,
-          overdue30: 50000 + (Math.random() - 0.5) * 20000,
-          overdue60: 75000 + (Math.random() - 0.5) * 30000,
-          overdue90: Math.random() * 20000,
-          averageDaysOutstanding: 42 + (Math.random() - 0.5) * 20
-        };
-      }).reverse();
-
+      // Point-in-time aging snapshots are not recorded, so there is no history to trend.
       res.json({
         success: true,
-        data: trends,
-        period
+        data: [],
+        period,
+        message: 'Aging history is not recorded; trends are not available'
       });
     } catch (error: any) {
       logger.error('Error fetching aging trends', { message: error?.message });

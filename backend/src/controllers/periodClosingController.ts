@@ -156,9 +156,11 @@ export const closePeriod = async (req: Request, res: Response) => {
 
 export const getClosedPeriods = async (req: Request, res: Response) => {
   try {
-    const { periodType, year } = req.query;
+    const { periodType } = req.query;
+    const year = parseInt(String(req.query.year), 10);
+    const limit = Math.min(Math.max(parseInt(String(req.query.limit), 10) || 50, 1), 100);
     const query: any = {};
-    if (periodType) query.periodType = periodType;
+    if (periodType) query.periodType = String(periodType);
     if (year) {
       query.periodStart = {
         $gte: new Date(`${year}-01-01`),
@@ -169,7 +171,8 @@ export const getClosedPeriods = async (req: Request, res: Response) => {
     const periods = await PeriodClosing.find(query)
       .populate('closedBy', 'name email')
       .populate('closingEntryId')
-      .sort({ periodEnd: -1 });
+      .sort({ periodEnd: -1 })
+      .limit(limit);
 
     res.json({ success: true, data: periods });
   } catch (error) {

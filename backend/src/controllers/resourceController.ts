@@ -17,6 +17,21 @@ async function resolveAllocationUserId(body: any): Promise<string | null> {
   return null;
 }
 
+// Allocation fields a client may set. utilizationRate is derived; createdBy and
+// lastModifiedBy come from the authenticated user.
+const ALLOCATION_WRITABLE = [
+  'project', 'allocatedHours', 'startDate', 'endDate', 'role', 'availability', 'leaves',
+  'skills', 'status', 'priority', 'notes', 'billableHours', 'actualHours'
+];
+
+const pickAllocationFields = (body: any): Record<string, any> => {
+  const data: Record<string, any> = {};
+  for (const field of ALLOCATION_WRITABLE) {
+    if (body?.[field] !== undefined) data[field] = body[field];
+  }
+  return data;
+};
+
 // Hard ceiling on concurrent allocated hours for one user. 40h is the
 // nominal week; above that the caller gets a warning, above MAX it is refused.
 const MAX_ALLOCATED_HOURS = 60;
@@ -75,11 +90,12 @@ export const allocateResource = async (req: Request, res: Response) => {
 
     const utilizationRate = Math.min(100, (allocatedHours / 40) * 100);
 
-    const { employee: _ignoredLegacy, user: _ignoredUser, ...rest } = req.body;
     const allocation = new ResourceAllocation({
-      ...rest,
+      ...pickAllocationFields(req.body),
       user: userId,
-      utilizationRate
+      utilizationRate,
+      createdBy: req.user?._id,
+      lastModifiedBy: req.user?._id
     });
 
     await allocation.save();
@@ -141,15 +157,15 @@ export const getResourceAllocations = async (req: Request, res: Response) => {
     if (department || search) {
       const userIds = allocations.map(a => (a.user as any)?._id).filter(Boolean);
       const employees = await Employee.find({ user: { $in: userIds } })
-        .populate('department', 'name')
-        .select('firstName lastName email position department user');
+        .select('firstName lastName email position department departments user');
       employeesByUserId = new Map(employees.map(e => [e.user.toString(), e]));
     }
 
+    // Employee.department / departments hold department names (strings).
     if (department) {
       allocations = allocations.filter(alloc => {
         const emp = employeesByUserId.get((alloc.user as any)?._id?.toString());
-        return (emp?.department as any)?.name === department;
+        return emp?.department === department || (emp?.departments || []).includes(department as string);
       });
     }
 
@@ -186,13 +202,14 @@ export const getResourceAllocations = async (req: Request, res: Response) => {
 export const updateResourceAllocation = async (req: Request, res: Response) => {
   try {
     const { allocatedHours, startDate, endDate } = req.body;
+    const update: Record<string, any> = pickAllocationFields(req.body);
     // Map legacy `employee` in body to `user` for storage
-    if (req.body.employee && !req.body.user) {
+    let bodyUserId = req.body.user;
+    if (!bodyUserId && req.body.employee) {
       const emp = await Employee.findById(req.body.employee).select('user');
-      if (emp?.user) req.body.user = emp.user;
-      delete req.body.employee;
+      bodyUserId = emp?.user;
     }
-    const bodyUserId = req.body.user;
+    if (bodyUserId) update.user = bodyUserId;
 
     if (allocatedHours || startDate || endDate || bodyUserId) {
       const currentAllocation = await ResourceAllocation.findById(req.params.id);
@@ -224,12 +241,13 @@ export const updateResourceAllocation = async (req: Request, res: Response) => {
         });
       }
 
-      req.body.utilizationRate = Math.min(100, (hours / 40) * 100);
+      update.utilizationRate = Math.min(100, (hours / 40) * 100);
     }
 
+    update.lastModifiedBy = req.user?._id;
     const allocation = await ResourceAllocation.findByIdAndUpdate(
       req.params.id,
-      req.body,
+      update,
       { new: true, runValidators: true }
     ).populate(['user', 'project']);
 
@@ -344,9 +362,8 @@ export const getCapacityPlanning = async (req: Request, res: Response) => {
     if (department) employeeFilter.department = department;
     if (position) employeeFilter.position = { $regex: position, $options: 'i' };
     
-    const employees = await Employee.find(employeeFilter)
-      .populate('department', 'name');
-      
+    const employees = await Employee.find(employeeFilter);
+
     const planning = await Promise.all(employees.map(async (emp) => {
       const allocations = await ResourceAllocation.find({
         user: emp.user,
@@ -370,9 +387,9 @@ export const getCapacityPlanning = async (req: Request, res: Response) => {
         employee: { 
           _id: emp._id, 
           name: `${emp.firstName} ${emp.lastName}`, 
-          position: emp.position, 
-          department: (emp.department as any)?.name,
-          skills: emp.skills 
+          position: emp.position,
+          department: emp.department,
+          skills: emp.skills
         },
         capacity,
         allocated: totalAllocated,
@@ -901,11 +918,16 @@ export const getEmployeeSummary = async (req: Request, res: Response) => {
   try {
     const { departmentId, startDate, endDate } = req.query;
     const employeeFilter: any = { status: 'active' };
-    if (departmentId) employeeFilter.department = departmentId;
+    // Employee.department stores the department name; accept a Department id or a name.
+    if (departmentId) {
+      const dept = mongoose.Types.ObjectId.isValid(String(departmentId))
+        ? await Department.findById(String(departmentId)).select('name').lean()
+        : null;
+      employeeFilter.department = dept?.name ?? String(departmentId);
+    }
 
     const employees = await Employee.find(employeeFilter)
-      .populate('department', 'name')
-      .select('firstName lastName position department');
+      .select('firstName lastName position department user');
 
     const dateFilter: any = {};
     if (startDate && endDate) {
@@ -941,7 +963,7 @@ export const getEmployeeSummary = async (req: Request, res: Response) => {
         _id: emp._id,
         name: `${emp.firstName} ${emp.lastName}`,
         position: emp.position,
-        department: (emp.department as any)?.name,
+        department: emp.department,
         totalHours,
         bookedHours,
         freeHours: Math.max(0, totalHours - bookedHours),

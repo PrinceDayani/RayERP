@@ -69,10 +69,6 @@ export class DepartmentApiClient {
     return api.get(`${this.baseUrl}/${departmentId}/goals?${queryParams}`);
   }
 
-  async getComplianceStatus(departmentId: string) {
-    return api.get(`${this.baseUrl}/${departmentId}/compliance`);
-  }
-
   async getUpcomingDeadlines(departmentId: string, params?: any) {
     const queryParams = new URLSearchParams();
     if (params) {

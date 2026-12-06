@@ -3,7 +3,7 @@ import {
   getProjectPermissions,
   setProjectPermissions,
   removeProjectPermissions,
-  getEmployeeProjectPermissions
+  getUserProjectPermissions
 } from './permissionController';
 import { validateObjectId, validateRequiredFields } from '../../../middleware/validation.middleware';
 import { checkProjectAccess } from '../../../middleware/projectAccess.middleware';
@@ -15,18 +15,18 @@ router.get('/', validateObjectId('id'), checkProjectAccess, getProjectPermission
 router.post('/',
   validateObjectId('id'),
   requireProjectPermission('projects.manage_team', true),
-  validateRequiredFields(['employeeId', 'permissions']),
+  validateRequiredFields(['userId', 'permissions']),
   setProjectPermissions
 );
-router.get('/:employeeId',
+router.get('/:userId',
   validateObjectId('id'),
-  validateObjectId('employeeId'),
+  validateObjectId('userId'),
   checkProjectAccess,
-  getEmployeeProjectPermissions
+  getUserProjectPermissions
 );
-router.delete('/:employeeId',
+router.delete('/:userId',
   validateObjectId('id'),
-  validateObjectId('employeeId'),
+  validateObjectId('userId'),
   requireProjectPermission('projects.manage_team', true),
   removeProjectPermissions
 );

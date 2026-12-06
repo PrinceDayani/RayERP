@@ -24,7 +24,6 @@ import {
   getDepartmentPerformanceMetrics,
   getDepartmentGoals,
   getDepartmentResourceUtilization,
-  getDepartmentComplianceStatus,
   adjustDepartmentBudget,
   bulkDeleteDepartments,
   bulkUpdateDepartments,
@@ -44,6 +43,9 @@ router.get('/stats', requirePermission('departments.view'), getDepartmentStats);
 router.get('/', requirePermission('departments.view'), getDepartments);
 
 // Department Details (departments.details)
+// Static paths must come before /:id, which would otherwise capture them
+router.get('/all-employees', requirePermission('departments.view_members'), getAllEmployeesForDepartment);
+router.get('/export', requirePermission('departments.view'), exportDepartments);
 router.get('/:id', requirePermission('departments.details'), getDepartmentById);
 router.get('/:id/analytics', requirePermission('departments.details'), getDepartmentAnalytics);
 router.get('/:id/notifications', requirePermission('departments.details'), getDepartmentNotifications);
@@ -52,7 +54,6 @@ router.get('/:id/activity-logs', requireAnyPermission(['departments.view_history
 // ==================== MEMBER ROUTES ====================
 // View Members (departments.view_members)
 router.get('/:id/employees', requirePermission('departments.view_members'), getDepartmentEmployees);
-router.get('/all-employees', requirePermission('departments.view_members'), getAllEmployeesForDepartment);
 router.get('/:id/projects', requirePermission('departments.view_members'), getDepartmentProjects);
 
 // Assign/Unassign Members (departments.assign_members)
@@ -78,7 +79,6 @@ router.get('/:id/resource-utilization', requirePermission('departments.view_perf
 router.get('/:id/goals', requirePermission('departments.view_goals'), getDepartmentGoals);
 
 // Compliance Status
-router.get('/:id/compliance-status', requireAnyPermission(['departments.view_settings', 'departments.details']), getDepartmentComplianceStatus);
 
 // ==================== MANAGEMENT ROUTES ====================
 // Create Department (departments.create)
@@ -89,7 +89,6 @@ router.post('/bulk/delete', requirePermission('departments.delete'), bulkDeleteD
 router.post('/bulk/update', requirePermission('departments.edit'), bulkUpdateDepartments);
 
 // Export
-router.get('/export', requirePermission('departments.view'), exportDepartments);
 
 // Edit Department (departments.edit)
 router.put('/:id', requirePermission('departments.edit'), updateDepartment);

@@ -2,6 +2,9 @@ import { Server as SocketIOServer } from 'socket.io';
 import { logger } from './logger';
 import User from '../models/User';
 import ActivityLog from '../models/ActivityLog';
+import { isAdmin } from './effectivePermissions';
+import { ADMIN_ROOM } from '../socket/auth.socket';
+import { sampleProcessMetrics } from './processMetrics';
 
 interface RealTimeMetrics {
   activeUsers: number;
@@ -48,21 +51,20 @@ class RealTimeAdminEmitter {
   private setupAdminNamespace() {
     if (!this.io) return;
 
-    // Handle admin connections
+    // Handle admin connections. Administrators are placed in the admin room when they
+    // connect; admin:join additionally starts the metrics stream for this socket.
     this.io.on('connection', (socket) => {
-      socket.on('admin:join', async (data) => {
+      socket.on('admin:join', async () => {
         try {
-          const { userId, token } = data;
-          
-          // Verify admin permissions
-          const user = await User.findById(userId);
-          if (!user || !this.hasAdminPermissions(user)) {
+          // The user is the one authenticated on this connection, never one named in the payload.
+          const user = socket.data.user;
+          if (!user || !(await isAdmin(user))) {
             socket.emit('admin:unauthorized');
             return;
           }
 
           // Join admin room
-          socket.join('admin-room');
+          socket.join(ADMIN_ROOM);
           this.connectedAdmins.add(socket.id);
           
           logger.info(`Admin ${user.email} joined real-time monitoring`);
@@ -88,12 +90,6 @@ class RealTimeAdminEmitter {
     });
   }
 
-  private hasAdminPermissions(user: any): boolean {
-    const adminRoles = ['admin', 'super_admin', 'root'];
-    return adminRoles.includes(user.role?.toLowerCase()) || 
-           user.permissions?.includes('admin:access');
-  }
-
   private startMetricsCollection() {
     // Collect and emit metrics every 10 seconds
     this.metricsInterval = setInterval(async () => {
@@ -117,11 +113,7 @@ class RealTimeAdminEmitter {
 
       const totalSessions = this.io?.engine?.clientsCount || 0;
 
-      // System metrics (simulated - replace with actual system monitoring)
-      const systemLoad = Math.floor(Math.random() * 100);
-      const memoryUsage = Math.floor(Math.random() * 100);
-      const cpuUsage = Math.floor(Math.random() * 100);
-      const networkActivity = Math.floor(Math.random() * 1000);
+      const { systemLoad, memoryUsage, cpuUsage, networkActivity } = sampleProcessMetrics();
 
       return {
         activeUsers,
@@ -288,9 +280,9 @@ class RealTimeAdminEmitter {
   }
 
   private emitToAdmins(event: string, data: any) {
-    if (!this.io || this.connectedAdmins.size === 0) return;
-    
-    this.io.to('admin-room').emit(event, data);
+    if (!this.io) return;
+
+    this.io.to(ADMIN_ROOM).emit(event, data);
   }
 
   // Cleanup

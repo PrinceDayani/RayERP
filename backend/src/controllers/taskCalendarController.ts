@@ -3,12 +3,13 @@
 import { Request, Response } from 'express';
 import Task from '../models/Task';
 import { logger } from '../utils/logger';
+import { taskScopeFilter } from '../middleware/taskPermission.middleware';
 
 export const getCalendarView = async (req: Request, res: Response) => {
   try {
     const { startDate, endDate, projectId } = req.query;
     
-    const filter: any = { isTemplate: false, dueDate: { $exists: true } };
+    const filter: any = { isTemplate: false, dueDate: { $exists: true }, ...(await taskScopeFilter(req.user)) };
     if (projectId) filter.project = projectId;
     if (startDate || endDate) {
       filter.dueDate = {};
@@ -44,7 +45,7 @@ export const exportICalendar = async (req: Request, res: Response) => {
   try {
     const { projectId } = req.query;
     
-    const filter: any = { isTemplate: false, dueDate: { $exists: true } };
+    const filter: any = { isTemplate: false, dueDate: { $exists: true }, ...(await taskScopeFilter(req.user)) };
     if (projectId) filter.project = projectId;
     
     const tasks = await Task.find(filter)
@@ -98,7 +99,7 @@ export const getTimelineView = async (req: Request, res: Response) => {
   try {
     const { projectId, startDate, endDate } = req.query;
     
-    const filter: any = { isTemplate: false };
+    const filter: any = { isTemplate: false, ...(await taskScopeFilter(req.user)) };
     if (projectId) filter.project = projectId;
     
     const tasks = await Task.find(filter)
@@ -129,25 +130,5 @@ export const getTimelineView = async (req: Request, res: Response) => {
   } catch (error) {
     logger.error('Timeline view error:', { message: error?.message });
     res.status(500).json({ message: 'Error fetching timeline view', error: error instanceof Error ? error.message : 'Unknown error' });
-  }
-};
-
-export const syncGoogleCalendar = async (req: Request, res: Response) => {
-  try {
-    const { accessToken, calendarId } = req.body;
-    
-    if (!accessToken || !calendarId) {
-      return res.status(400).json({ message: 'Access token and calendar ID required' });
-    }
-    
-    // This is a placeholder - implement actual Google Calendar API integration
-    res.json({ 
-      success: true, 
-      message: 'Google Calendar sync initiated',
-      note: 'Implement Google Calendar API integration with OAuth2'
-    });
-  } catch (error) {
-    logger.error('Google Calendar sync error:', { message: error?.message });
-    res.status(500).json({ message: 'Error syncing with Google Calendar', error: error instanceof Error ? error.message : 'Unknown error' });
   }
 };

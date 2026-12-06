@@ -10,6 +10,7 @@ import { Progress } from '@/components/ui/progress';
 import { BarChart, Bar, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell } from 'recharts';
 import { TrendingUp, TrendingDown, Users, CheckCircle, Calendar, Download, Award, Target, MessageSquare, FileText, Phone, Package, ShoppingCart, Clock, Activity } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
+import api from '@/lib/api/api';
 
 const COLORS = {
   primary: '#3b82f6',
@@ -54,14 +55,7 @@ export default function AnalyticsPage() {
 
   const fetchAnalytics = async () => {
     try {
-      const token = localStorage.getItem('token');
-      const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/dashboard/comprehensive-analytics`, {
-        headers: { 'Authorization': `Bearer ${token}` }
-      });
-
-      if (!response.ok) throw new Error('Failed to fetch analytics');
-
-      const result = await response.json();
+      const { data: result } = await api.get('/dashboard/comprehensive-analytics');
       if (result.success && result.data) {
         setRealTimeData(result.data.realTimeData || realTimeData);
         setProductivityData(result.data.productivityData || []);
@@ -76,7 +70,11 @@ export default function AnalyticsPage() {
         setOrderAnalytics(result.data.orderAnalytics || []);
       }
     } catch (error: any) {
-      console.error('Analytics fetch error:', error);
+      toast({
+        title: 'Could not load analytics',
+        description: error?.response?.data?.message || 'Please try again.',
+        variant: 'destructive'
+      });
     } finally {
       setLoading(false);
     }

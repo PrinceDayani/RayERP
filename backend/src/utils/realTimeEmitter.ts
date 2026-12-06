@@ -3,6 +3,8 @@ import Employee from '../modules/hr/employees/Employee';
 import Project from '../models/Project';
 import Task from '../models/Task';
 import { logger } from './logger';
+import { ADMIN_ROOM, DASHBOARD_OVERVIEW_ROOM } from '../socket/auth.socket';
+import { currentSystemLoad } from './processMetrics';
 
 export class RealTimeEmitter {
   private static ioInstance: any = null;
@@ -67,7 +69,8 @@ export class RealTimeEmitter {
 
       stats.profit = stats.revenue - stats.expenses;
 
-      this.ioInstance.emit('dashboard:stats', stats);
+      // Company-wide headcount and financials: administrators and dashboard.overview holders only.
+      this.ioInstance.to([ADMIN_ROOM, DASHBOARD_OVERVIEW_ROOM]).emit('dashboard:stats', stats);
     } catch (error: any) {
       logger.error('Error emitting dashboard stats', { message: error?.message });
     }
@@ -76,10 +79,10 @@ export class RealTimeEmitter {
   static emitMetricsUpdate(data: any) {
     if (!this.ioInstance) return;
     
-    this.ioInstance.emit('metrics_update', {
-      activeUsers: Math.floor(Math.random() * 50) + 10,
+    this.ioInstance.to(ADMIN_ROOM).emit('metrics_update', {
+      activeUsers: this.ioInstance.engine?.clientsCount || 0,
       totalRevenue: data.totalRevenue || 0,
-      systemLoad: Math.floor(Math.random() * 100),
+      systemLoad: currentSystemLoad(),
       lastUpdated: new Date().toISOString()
     });
   }
@@ -99,8 +102,8 @@ export class RealTimeEmitter {
         priority: 'normal'
       };
 
-      // Broadcast to all connected clients
-      this.ioInstance.emit('activity_log', activityData);
+      // Sign-ins, emails and roles of other users: administrators only
+      this.ioInstance.to(ADMIN_ROOM).emit('activity_log', activityData);
 
       // Send high-priority notification to Root users room
       this.ioInstance.to('root-users').emit('root:activity', {
@@ -129,7 +132,7 @@ export class RealTimeEmitter {
   static emitSystemStatus(status: { database: string; api: string; socket: string }) {
     if (!this.ioInstance) return;
     
-    this.ioInstance.emit('system_status', status);
+    this.ioInstance.to(ADMIN_ROOM).emit('system_status', status);
   }
 
   static startIntervals() {

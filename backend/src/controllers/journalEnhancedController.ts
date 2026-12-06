@@ -1,44 +1,42 @@
 import { Request, Response } from 'express';
 import JournalEntry from '../models/JournalEntry';
 import { generateJournalEntryNumber } from '../utils/journalNumberGenerator';
+import { applyAccountBalances, generateDueRecurringJournalEntries, isPeriodLocked } from '../utils/recurringJobsScheduler';
 import JournalTemplate from '../models/JournalTemplate';
 import AllocationRule from '../models/AllocationRule';
 import Account from '../models/ChartOfAccount';
 import ChartOfAccount from '../models/ChartOfAccount';
 import DepartmentBudget from '../models/DepartmentBudget';
+import mongoose from 'mongoose';
+import { isSelfApproval } from '../middleware/financePermission.middleware';
 
-// Recurring Journal Entries
+// Period fields required by the JournalEntry schema, derived from the entry date.
+const periodOf = (value: unknown) => {
+  const date = value ? new Date(value as string) : new Date();
+  return { entryDate: date, periodYear: date.getFullYear(), periodMonth: date.getMonth() + 1 };
+};
+
+// Lifecycle, approval and audit fields a client or a copied document must never carry over.
+const FRESH_ENTRY_STATE = {
+  status: 'DRAFT',
+  isPosted: false,
+  postingDate: undefined,
+  postedBy: undefined,
+  approvalStatus: 'PENDING',
+  approvalWorkflow: [],
+  isLocked: false,
+  lockedBy: undefined,
+  lockedDate: undefined,
+  reversedEntryId: undefined,
+  reversedBy: undefined,
+  changeHistory: []
+};
+
+
+// Recurring Journal Entries (same routine as the daily scheduler)
 export const generateRecurringEntries = async (req: Request, res: Response) => {
   try {
-    const today = new Date();
-    const recurringEntries = await JournalEntry.find({
-      isRecurring: true,
-      nextEntryDate: { $lte: today },
-      $or: [{ recurringEndDate: { $gte: today } }, { recurringEndDate: null }]
-    });
-
-    const generated = [];
-    for (const parent of recurringEntries) {
-      const entryNumber = await generateJournalEntryNumber('RECURRING', 'GL');
-      const newEntry = new JournalEntry({
-        ...parent.toObject(),
-        _id: undefined,
-        entryNumber,
-        parentEntryId: parent._id,
-        date: new Date(),
-        isPosted: false,
-        createdAt: new Date()
-      });
-      
-      await newEntry.save();
-      
-      const nextDate = calculateNextDate(parent.nextRecurringDate!, parent.recurringFrequency!);
-      parent.nextRecurringDate = nextDate;
-      await parent.save();
-      
-      generated.push(newEntry);
-    }
-
+    const generated = await generateDueRecurringJournalEntries();
     res.json({ success: true, count: generated.length, data: generated });
   } catch (error: any) {
     res.status(500).json({ success: false, message: error.message });
@@ -52,9 +50,17 @@ export const createReversingEntry = async (req: Request, res: Response) => {
     if (!original) {
       return res.status(404).json({ success: false, message: 'Entry not found' });
     }
+    if (original.status !== 'POSTED' && !original.isPosted) {
+      return res.status(400).json({ success: false, message: 'Can only reverse posted entries' });
+    }
+    if (original.reversedEntryId) {
+      return res.status(400).json({ success: false, message: 'Entry has already been reversed' });
+    }
 
+    const reversalPeriod = periodOf(req.body.reverseDate);
     const reversedLines = original.lines.map(line => ({
-      ...line,
+      ...(line as any).toObject(),
+      _id: undefined,
       debit: line.credit,
       credit: line.debit,
       description: `Reversal: ${line.description}`
@@ -64,23 +70,21 @@ export const createReversingEntry = async (req: Request, res: Response) => {
     const reversingEntry = new JournalEntry({
       entryNumber,
       entryType: 'REVERSING',
-      entryDate: req.body.reverseDate || new Date(),
-      date: req.body.reverseDate || new Date(),
-      periodYear: new Date().getFullYear(),
-      periodMonth: new Date().getMonth() + 1,
+      ...reversalPeriod,
       description: `Reversal of ${original.entryNumber}`,
       lines: reversedLines,
       totalDebit: original.totalDebit,
       totalCredit: original.totalCredit,
       isReversing: true,
-      reversedEntryId: original._id,
-      createdBy: req.user?.id || original.createdBy
+      originalEntryId: original._id,
+      createdBy: req.user._id
     });
 
     await reversingEntry.save();
     
-    original.reversedBy = req.user?.id || original.createdBy;
-    original.reversalReason = 'Manual reversal';
+    original.reversedEntryId = reversingEntry._id as mongoose.Types.ObjectId;
+    original.reversedBy = req.user._id;
+    original.reversalReason = req.body.reason || 'Manual reversal';
     await original.save();
 
     res.json({ success: true, data: reversingEntry });
@@ -110,7 +114,7 @@ export const createFromTemplate = async (req: Request, res: Response) => {
       }
       
       return {
-        accountId: line.accountId,
+        account: line.accountId,
         debit,
         credit,
         description: line.description
@@ -120,13 +124,16 @@ export const createFromTemplate = async (req: Request, res: Response) => {
     const entryNumber = await generateJournalEntryNumber('MANUAL', 'GL');
     const entry = new JournalEntry({
       entryNumber,
-      date: date || new Date(),
+      entryType: 'TEMPLATE',
+      ...periodOf(date),
       reference,
       description: template.description || template.name,
       lines,
+      totalDebit: lines.reduce((sum, l) => sum + l.debit, 0),
+      totalCredit: lines.reduce((sum, l) => sum + l.credit, 0),
       templateId: template._id,
       templateName: template.name,
-      createdBy: req.user?.id
+      createdBy: req.user._id
     });
 
     await entry.save();
@@ -154,9 +161,14 @@ export const batchImport = async (req: Request, res: Response) => {
 
     for (let i = 0; i < entries.length; i++) {
       try {
+        // Imported entries are always drafts: status, approval and authorship come from the server
+        const { _id, entryNumber, createdBy, updatedBy, ...fields } = entries[i] || {};
         const entry = new JournalEntry({
-          ...entries[i],
-          createdBy: req.user?.id
+          ...fields,
+          ...FRESH_ENTRY_STATE,
+          entryNumber: await generateJournalEntryNumber('MANUAL', 'GL'),
+          ...periodOf(fields.entryDate),
+          createdBy: req.user._id
         });
         await entry.save();
         created.push(entry);
@@ -181,33 +193,37 @@ export const applyAllocationRule = async (req: Request, res: Response) => {
 
     const { amount, date, description } = req.body;
     
+    const total = Number(amount);
+    if (!Number.isFinite(total) || total <= 0) {
+      return res.status(400).json({ success: false, message: 'amount must be a positive number' });
+    }
+
     const lines = rule.targets.map(target => ({
-      accountId: target.accountId,
+      account: target.accountId,
       debit: 0,
-      credit: (amount * target.percentage) / 100,
+      credit: (total * target.percentage) / 100,
       description: `${description} - ${target.percentage}%`,
-      departmentId: target.departmentId,
-      projectId: target.projectId,
-      allocationPercentage: target.percentage
+      department: target.departmentId,
+      project: target.projectId
     }));
 
     lines.unshift({
-      accountId: rule.sourceAccountId,
-      debit: amount,
+      account: rule.sourceAccountId,
+      debit: total,
       credit: 0,
       description: description,
-      departmentId: undefined as any,
-      projectId: undefined as any,
-      allocationPercentage: 0
+      department: undefined as any,
+      project: undefined as any
     });
 
     const entry = new JournalEntry({
-      date: date || new Date(),
+      entryNumber: await generateJournalEntryNumber('MANUAL', 'GL'),
+      ...periodOf(date),
       description: `Allocation: ${rule.name}`,
       lines,
-      hasAllocation: true,
-      allocationRuleId: rule._id,
-      createdBy: req.user?.id
+      totalDebit: total,
+      totalCredit: lines.slice(1).reduce((sum, l) => sum + l.credit, 0),
+      createdBy: req.user._id
     });
 
     await entry.save();
@@ -232,13 +248,24 @@ export const approveEntry = async (req: Request, res: Response) => {
     if (!entry) {
       return res.status(404).json({ success: false, message: 'Entry not found' });
     }
+    if (isSelfApproval(req.user, entry.createdBy)) {
+      return res.status(403).json({ success: false, message: 'You cannot approve an entry you created' });
+    }
+    if (entry.approvalStatus === 'APPROVED') {
+      return res.status(400).json({ success: false, message: 'Entry is already approved' });
+    }
+    if (['POSTED', 'REVERSED', 'CANCELLED'].includes(entry.status)) {
+      return res.status(400).json({ success: false, message: `Cannot approve a ${entry.status.toLowerCase()} entry` });
+    }
 
     entry.approvalStatus = 'APPROVED';
+    if (['DRAFT', 'PENDING_APPROVAL'].includes(entry.status)) entry.status = 'APPROVED';
     entry.approvalWorkflow.push({
       level: entry.approvalWorkflow.length + 1,
-      approverId: req.user.id,
+      approverId: req.user._id,
       status: 'APPROVED',
-      date: new Date()
+      date: new Date(),
+      comments: req.body?.comments
     });
 
     await entry.save();
@@ -253,19 +280,36 @@ export const approveEntry = async (req: Request, res: Response) => {
 export const bulkPost = async (req: Request, res: Response) => {
   try {
     const { entryIds } = req.body;
+    if (!Array.isArray(entryIds) || !entryIds.every((id: unknown) => mongoose.Types.ObjectId.isValid(String(id)))) {
+      return res.status(400).json({ success: false, message: 'entryIds must be an array of entry IDs' });
+    }
     
+    // approvalStatus enum is uppercase; only approved, unposted entries are eligible
     const entries = await JournalEntry.find({
       _id: { $in: entryIds },
       isPosted: false,
-      approvalStatus: 'approved'
+      status: { $nin: ['POSTED', 'REVERSED', 'CANCELLED'] },
+      approvalStatus: 'APPROVED'
     });
 
+    let posted = 0;
+    const skipped: Array<{ id: string; reason: string }> = [];
     for (const entry of entries) {
+      if (await isPeriodLocked(entry.periodYear, entry.periodMonth)) {
+        skipped.push({ id: String(entry._id), reason: 'Period is locked' });
+        continue;
+      }
+      // Account balances move with the posting, as in the general-ledger post endpoint
+      await applyAccountBalances(entry.lines);
       entry.isPosted = true;
+      entry.status = 'POSTED';
+      entry.postingDate = new Date();
+      entry.postedBy = req.user._id;
       await entry.save();
+      posted++;
     }
 
-    res.json({ success: true, count: entries.length });
+    res.json({ success: true, count: posted, skipped });
   } catch (error: any) {
     res.status(500).json({ success: false, message: error.message });
   }
@@ -305,11 +349,14 @@ export const getBudgetImpact = async (req: Request, res: Response) => {
 // Smart Account Suggestions
 export const getAccountSuggestions = async (req: Request, res: Response) => {
   try {
-    const { description } = req.query;
+    const description = String(req.query.description || '').trim();
+    if (!description) {
+      return res.json({ success: true, data: [] });
+    }
     
     // Find similar entries
     const similarEntries = await JournalEntry.find({
-      description: { $regex: description, $options: 'i' },
+      description: { $regex: description.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), $options: 'i' },
       isPosted: true
     }).limit(10);
 
@@ -334,7 +381,11 @@ export const addAttachment = async (req: Request, res: Response) => {
       return res.status(404).json({ success: false, message: 'Entry not found' });
     }
 
-    const { filename, url } = req.body;
+    // Only files uploaded through POST /api/journal-entries/:id/attachment can be linked
+    const { url } = req.body;
+    if (typeof url !== 'string' || !/^\/uploads\/journal-entries\/[\w.-]+$/.test(url)) {
+      return res.status(400).json({ success: false, message: 'url must reference an uploaded journal attachment' });
+    }
     entry.attachments.push(url);
     await entry.save();
 
@@ -352,13 +403,15 @@ export const copyEntry = async (req: Request, res: Response) => {
       return res.status(404).json({ success: false, message: 'Entry not found' });
     }
 
+    const { _id, createdAt, updatedAt, ...source } = original.toObject();
     const copy = new JournalEntry({
-      ...original.toObject(),
-      _id: undefined,
-      entryNumber: undefined,
-      date: new Date(),
-      isPosted: false,
-      createdBy: req.user?.id
+      ...source,
+      ...FRESH_ENTRY_STATE,
+      ...periodOf(new Date()),
+      entryNumber: await generateJournalEntryNumber('MANUAL', 'GL'),
+      autoPost: false,
+      createdBy: req.user._id,
+      updatedBy: undefined
     });
 
     await copy.save();
@@ -370,18 +423,6 @@ export const copyEntry = async (req: Request, res: Response) => {
 };
 
 // Helper functions
-function calculateNextDate(currentDate: Date, frequency: string): Date {
-  const next = new Date(currentDate);
-  switch (frequency) {
-    case 'daily': next.setDate(next.getDate() + 1); break;
-    case 'weekly': next.setDate(next.getDate() + 7); break;
-    case 'monthly': next.setMonth(next.getMonth() + 1); break;
-    case 'quarterly': next.setMonth(next.getMonth() + 3); break;
-    case 'yearly': next.setFullYear(next.getFullYear() + 1); break;
-  }
-  return next;
-}
-
 function evaluateFormula(formula: string, variables: any): number {
   try {
     let result = formula;

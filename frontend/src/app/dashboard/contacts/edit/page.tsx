@@ -58,7 +58,7 @@ function ContactEditContent() {
       setIsLoading(true);
       await updateContact(contactId, data);
       setError(null);
-      router.push('/dashboard/contact');
+      router.push('/dashboard/contacts');
     } catch (err) {
       console.error('Error updating contact:', err);
       setError('Failed to update contact. Please try again.');
@@ -79,7 +79,7 @@ function ContactEditContent() {
           {error}
           <div className="mt-3">
             <button
-              onClick={() => router.push('/dashboard/contact')}
+              onClick={() => router.push('/dashboard/contacts')}
               className="text-blue-600 hover:underline"
             >
               Back to Contacts
@@ -94,7 +94,7 @@ function ContactEditContent() {
     <div className="container mx-auto px-4 py-8 max-w-3xl">
       <div className="mb-6 flex justify-between items-center">
         <button
-          onClick={() => router.push('/dashboard/contact')}
+          onClick={() => router.push('/dashboard/contacts')}
           className="flex items-center text-blue-600 hover:text-blue-800"
         >
           <ArrowLeft className="mr-1" /> Back to Contacts

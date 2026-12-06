@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { Contact } from '@/lib/api/index';
+import api from '@/lib/api/api';
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -55,17 +56,9 @@ const ContactForm: React.FC<ContactFormProps> = ({ initialData, onSubmit, isLoad
       try {
         setLoadingDepartments(true);
         setDepartmentError(null);
-        const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/departments`, {
-          headers: { Authorization: `Bearer ${localStorage.getItem('token')}` }
-        });
-        if (response.ok) {
-          const data = await response.json();
-          setDepartments(Array.isArray(data) ? data : []);
-        } else {
-          setDepartmentError('Failed to load departments');
-        }
+        const { data } = await api.get('/departments');
+        setDepartments(Array.isArray(data) ? data : Array.isArray(data?.data) ? data.data : []);
       } catch (error) {
-        console.error('Error fetching departments:', error);
         setDepartmentError('Failed to load departments');
       } finally {
         setLoadingDepartments(false);

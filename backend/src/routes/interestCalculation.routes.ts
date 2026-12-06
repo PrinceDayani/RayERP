@@ -1,23 +1,24 @@
 import express from 'express';
 import * as interestController from '../controllers/interestCalculationController';
 import { protect } from '../middleware/auth.middleware';
+import { requireFinanceAccess } from '../middleware/financePermission.middleware';
 
 const router = express.Router();
 
 router.use(protect);
 
-router.post('/', interestController.createCalculation);
-router.get('/', interestController.getCalculations);
-router.get('/summary', interestController.getSummary);
-router.get('/accruals', interestController.getAccruals);
-router.get('/overdue', interestController.getOverdueCalculations);
-router.get('/:id', interestController.getCalculationById);
-router.delete('/:id', interestController.deleteCalculation);
+router.post('/', requireFinanceAccess('journal.create'), interestController.createCalculation);
+router.get('/', requireFinanceAccess('ledger.view'), interestController.getCalculations);
+router.get('/summary', requireFinanceAccess('ledger.view'), interestController.getSummary);
+router.get('/accruals', requireFinanceAccess('ledger.view'), interestController.getAccruals);
+router.get('/overdue', requireFinanceAccess('ledger.view'), interestController.getOverdueCalculations);
+router.get('/:id', requireFinanceAccess('ledger.view'), interestController.getCalculationById);
+router.delete('/:id', requireFinanceAccess('journal.delete'), interestController.deleteCalculation);
 
-router.post('/:id/post', interestController.postCalculation);
-router.put('/:id/emi-status', interestController.updateEMIStatus);
+router.post('/:id/post', requireFinanceAccess('journal.post'), interestController.postCalculation);
+router.put('/:id/emi-status', requireFinanceAccess('journal.edit'), interestController.updateEMIStatus);
 
-router.post('/schedule', interestController.scheduleAutoCalculation);
-router.post('/run-scheduled', interestController.runScheduledCalculations);
+router.post('/schedule', requireFinanceAccess('journal.post'), interestController.scheduleAutoCalculation);
+router.post('/run-scheduled', requireFinanceAccess('journal.post'), interestController.runScheduledCalculations);
 
 export default router;

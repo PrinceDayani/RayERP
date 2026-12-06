@@ -26,7 +26,7 @@ export default function AdminPage() {
   }, []);
 
   return (
-    <RoleGuard minimumRole={UserRole.ADMIN}>
+    <RoleGuard minimumRole={UserRole.ADMIN} permission="admin.view">
       <div className="p-6 space-y-6">
         <div className="flex items-center justify-between">
           <div>

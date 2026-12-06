@@ -19,6 +19,7 @@ import {
   Edit3
 } from 'lucide-react';
 import { format } from 'date-fns';
+import { downloadAttachment, openAttachment, safeAttachmentUrl } from '@/lib/utils';
 
 interface Message {
   _id?: string;
@@ -134,12 +135,7 @@ export default function MessageBubble({
   };
 
   const downloadFile = () => {
-    if (message.fileData) {
-      const link = document.createElement('a');
-      link.href = message.fileData;
-      link.download = message.fileName || 'file';
-      link.click();
-    }
+    downloadAttachment(message.fileData, message.fileName || 'file');
   };
 
   const commonReactions = ['👍', '❤️', '😂', '😮', '😢', '😡'];
@@ -191,11 +187,11 @@ export default function MessageBubble({
           onMouseLeave={() => setShowActions(false)}
         >
           {/* Message Content Based on Type */}
-          {message.type === 'image' && message.fileData ? (
+          {message.type === 'image' && safeAttachmentUrl(message.fileData) ? (
             <div className="space-y-2">
               <div className="relative group">
                 <img 
-                  src={message.fileData} 
+                  src={safeAttachmentUrl(message.fileData)!} 
                   alt={message.content}
                   className="max-w-xs rounded-lg cursor-pointer hover:opacity-90 transition-opacity"
                   onClick={downloadFile}
@@ -214,7 +210,7 @@ export default function MessageBubble({
                       variant="secondary"
                       size="icon"
                       className="h-8 w-8 bg-white/80 hover:bg-white"
-                      onClick={() => window.open(message.fileData, '_blank')}
+                      onClick={() => openAttachment(message.fileData)}
                     >
                       <Eye className="h-4 w-4" />
                     </Button>
@@ -225,7 +221,7 @@ export default function MessageBubble({
                 <p className="text-sm break-words leading-relaxed">{message.content}</p>
               )}
             </div>
-          ) : message.type === 'file' && message.fileData ? (
+          ) : message.type === 'file' && safeAttachmentUrl(message.fileData) ? (
             <button
               onClick={downloadFile}
               className="flex items-center gap-3 hover:bg-opacity-80 p-2 rounded-lg transition-all w-full text-left group"

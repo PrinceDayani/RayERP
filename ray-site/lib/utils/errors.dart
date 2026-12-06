@@ -12,6 +12,16 @@ import '../services/location_service.dart';
 bool isNetworkError(Object error) =>
     error is SocketException || error is http.ClientException || error is TimeoutException;
 
+/// Worth sending again later: no connection or a timeout, a request timeout or rate limit (408, 429),
+/// a server failure (5xx), or a reply that was not the API's (e.g. a Wi-Fi login page). Any other 4xx
+/// is the server refusing the request itself.
+bool isTransientFailure(Object error) {
+  if (isNetworkError(error)) return true;
+  if (error is! ApiException) return false;
+  final status = error.statusCode;
+  return status < 400 || status == 408 || status == 429 || status >= 500;
+}
+
 String describeError(AppLocalizations l10n, Object error) {
   if (error is ApiException) return error.message;
   if (error is FirebaseAuthException) return phoneAuthMessage(l10n, error);

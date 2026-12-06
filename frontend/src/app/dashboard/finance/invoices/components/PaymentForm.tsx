@@ -10,6 +10,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { CreditCard } from 'lucide-react';
 import { format } from 'date-fns';
 import { Combobox } from './Combobox';
+import api from '@/lib/api/api';
 
 interface PaymentFormProps {
   onSubmit: (data: any) => void;
@@ -27,7 +28,6 @@ const PAYMENT_TYPES = [
 ];
 
 export default function PaymentForm({ onSubmit, onCancel }: PaymentFormProps) {
-  const [paymentNumber, setPaymentNumber] = useState('');
   const [paymentType, setPaymentType] = useState('invoice-based');
   const [paymentDate, setPaymentDate] = useState(format(new Date(), 'yyyy-MM-dd'));
   const [paymentMethod, setPaymentMethod] = useState('BANK_TRANSFER');
@@ -45,17 +45,13 @@ export default function PaymentForm({ onSubmit, onCancel }: PaymentFormProps) {
   const [customers, setCustomers] = useState<any[]>([]);
 
   useEffect(() => {
-    const timestamp = format(new Date(), 'yyyyMMddHHmmss');
-    const serial = Math.floor(Math.random() * 1000).toString().padStart(3, '0');
-    setPaymentNumber(`PAY-${timestamp}-${serial}`);
     fetchAccounts();
     fetchCustomers();
   }, []);
 
   const fetchAccounts = async () => {
     try {
-      const res = await fetch('/api/chart-of-accounts?limit=1000');
-      const data = await res.json();
+      const { data } = await api.get('/chart-of-accounts?limit=1000');
       
       let accountsList = [];
       if (Array.isArray(data)) {
@@ -74,8 +70,7 @@ export default function PaymentForm({ onSubmit, onCancel }: PaymentFormProps) {
 
   const fetchCustomers = async () => {
     try {
-      const res = await fetch('/api/contacts?limit=1000');
-      const data = await res.json();
+      const { data } = await api.get('/contacts?limit=1000');
       
       let customersList = [];
       if (Array.isArray(data)) {
@@ -123,7 +118,6 @@ export default function PaymentForm({ onSubmit, onCancel }: PaymentFormProps) {
     e.preventDefault();
     onSubmit({
       type: 'payment',
-      paymentNumber,
       paymentType,
       paymentDate,
       paymentMethod,
@@ -154,7 +148,7 @@ export default function PaymentForm({ onSubmit, onCancel }: PaymentFormProps) {
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div>
               <Label>Payment Number</Label>
-              <Input value={paymentNumber} readOnly className="bg-muted" />
+              <Input value="" placeholder="Assigned on save" readOnly className="bg-muted" />
             </div>
             <div>
               <Label>Payment Type</Label>

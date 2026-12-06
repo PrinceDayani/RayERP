@@ -135,6 +135,13 @@ class LocationLine extends StatelessWidget {
                       l10n.mockLocation,
                       style: theme.textTheme.bodySmall?.copyWith(color: AppTheme.absent, fontWeight: FontWeight.w600),
                     ),
+                  if (location.distanceMeters != null)
+                    location.outsideGeofence
+                        ? Text(
+                            l10n.outsideSiteArea(location.distanceMeters!),
+                            style: theme.textTheme.bodySmall?.copyWith(color: AppTheme.absent, fontWeight: FontWeight.w600),
+                          )
+                        : Text(l10n.distanceFromSite(location.distanceMeters!), style: muted),
                 ],
               ),
             ),

@@ -1,6 +1,7 @@
 import cron from 'node-cron';
 import AuditLog from '../models/AuditLog';
 import { logger } from './logger';
+import { cronOptions, exclusive } from './jobLock';
 
 const RETENTION_DAYS = 2555; // 7 years
 
@@ -18,11 +19,8 @@ export const cleanupOldAuditLogs = async () => {
 };
 
 export const initializeAuditLogCleanup = () => {
-  // Run cleanup every Sunday at 2 AM
-  cron.schedule('0 2 * * 0', async () => {
-    logger.info('🔄 Starting scheduled audit log cleanup...');
-    await cleanupOldAuditLogs();
-  });
+  // Run cleanup every Sunday at 2 AM (APP_TIMEZONE), once across all server instances
+  cron.schedule('0 2 * * 0', exclusive('audit-log-cleanup', 'day', cleanupOldAuditLogs), cronOptions());
 
   logger.info('✅ Audit log cleanup scheduler initialized (runs weekly)');
 };

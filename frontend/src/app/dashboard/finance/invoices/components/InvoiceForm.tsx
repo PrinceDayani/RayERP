@@ -11,6 +11,7 @@ import { Badge } from '@/components/ui/badge';
 import { Plus, Trash2, Upload, X, Calculator } from 'lucide-react';
 import { format } from 'date-fns';
 import { Combobox } from './Combobox';
+import api from '@/lib/api/api';
 
 interface LineItem {
     id: string;
@@ -74,12 +75,7 @@ export default function InvoiceForm({ onSubmit, onCancel, initialData }: Invoice
     const [customers, setCustomers] = useState<any[]>([]);
 
     useEffect(() => {
-        if (!initialData) {
-            const now = new Date();
-            const timestamp = format(now, 'yyyyMMddHHmmss');
-            const serial = Math.floor(Math.random() * 1000).toString().padStart(3, '0');
-            setInvoiceNumber(`INV-${timestamp}-${serial}`);
-        }
+        if (initialData?.invoiceNumber) setInvoiceNumber(initialData.invoiceNumber);
         fetchAccounts();
         fetchCustomers();
     }, [initialData]);
@@ -95,8 +91,7 @@ export default function InvoiceForm({ onSubmit, onCancel, initialData }: Invoice
 
     const fetchAccounts = async () => {
         try {
-            const res = await fetch('/api/chart-of-accounts?limit=1000');
-            const data = await res.json();
+            const { data } = await api.get('/chart-of-accounts?limit=1000');
             
             let accountsList = [];
             if (Array.isArray(data)) {
@@ -115,8 +110,7 @@ export default function InvoiceForm({ onSubmit, onCancel, initialData }: Invoice
 
     const fetchCustomers = async () => {
         try {
-            const res = await fetch('/api/contacts?limit=1000');
-            const data = await res.json();
+            const { data } = await api.get('/contacts?limit=1000');
             
             let customersList = [];
             if (Array.isArray(data)) {
@@ -221,7 +215,8 @@ export default function InvoiceForm({ onSubmit, onCancel, initialData }: Invoice
     const handleSubmit = (e: React.FormEvent) => {
         e.preventDefault();
         onSubmit({
-            invoiceNumber,
+            // Left empty for new invoices so the server assigns the next number in sequence
+            invoiceNumber: invoiceNumber || undefined,
             currency,
             invoiceDate,
             dueDate,
@@ -256,7 +251,7 @@ export default function InvoiceForm({ onSubmit, onCancel, initialData }: Invoice
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                         <div>
                             <Label>Invoice Number</Label>
-                            <Input value={invoiceNumber} readOnly className="bg-muted" />
+                            <Input value={invoiceNumber} placeholder="Assigned on save" readOnly className="bg-muted" />
                         </div>
                         <div>
                             <Label>Currency</Label>

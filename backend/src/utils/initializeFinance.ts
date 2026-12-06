@@ -1,4 +1,7 @@
+import mongoose from 'mongoose';
 import { logger } from './logger';
+import { hasPermission, isAdmin } from './effectivePermissions';
+import { ADMIN_ROOM } from '../socket/auth.socket';
 
 let ioInstance: any = null;
 
@@ -44,26 +47,36 @@ export const setupFinanceSocketEvents = (io: any) => {
   ioInstance = io;
   
   io.on('connection', (socket: any) => {
-    socket.on('finance:subscribe', (data: any) => {
-      const { projectId, userId } = data;
-      if (projectId) socket.join(`finance:project:${projectId}`);
-      if (userId) socket.join(`finance:user:${userId}`);
-      logger.info(`Socket ${socket.id} subscribed to finance updates`);
+    // Room membership comes from the authenticated socket user, never from the payload's userId;
+    // project finance rooms need finance access.
+    socket.on('finance:subscribe', async (data: any) => {
+      try {
+        const user = socket.data?.user;
+        if (!user) return;
+        socket.join(`finance:user:${user._id}`);
+        const projectId = typeof data?.projectId === 'string' ? data.projectId : '';
+        if (projectId && mongoose.Types.ObjectId.isValid(projectId)
+          && (await isAdmin(user) || await hasPermission(user, 'finance.view'))) {
+          socket.join(`finance:project:${projectId}`);
+        }
+      } catch (error: any) {
+        logger.error('Finance socket subscribe error', { message: error?.message });
+      }
     });
 
     socket.on('finance:unsubscribe', (data: any) => {
-      const { projectId, userId } = data;
+      const projectId = typeof data?.projectId === 'string' ? data.projectId : '';
       if (projectId) socket.leave(`finance:project:${projectId}`);
-      if (userId) socket.leave(`finance:user:${userId}`);
     });
   });
   
   logger.info('✅ Finance socket events configured');
 };
 
+// Finance-wide events go to administrators only
 export const emitFinanceEvent = (event: string, data: any) => {
   if (ioInstance) {
-    ioInstance.emit(event, { ...data, timestamp: new Date() });
+    ioInstance.to(ADMIN_ROOM).emit(event, { ...data, timestamp: new Date() });
   }
 };
 
@@ -75,6 +88,6 @@ export const emitToProject = (projectId: string, event: string, data: any) => {
 
 export const emitToUser = (userId: string, event: string, data: any) => {
   if (ioInstance) {
-    ioInstance.to(`finance:user:${userId}`).emit(event, { ...data, timestamp: new Date() });
+    ioInstance.to(`user-${userId}`).emit(event, { ...data, timestamp: new Date() });
   }
 };

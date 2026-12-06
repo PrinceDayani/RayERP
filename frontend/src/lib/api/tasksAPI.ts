@@ -107,6 +107,21 @@ export interface PaginatedTasks {
   pagination: { page: number; limit: number; total: number; pages: number };
 }
 
+// The fields the Advanced Search dialog sets; tags are comma-separated.
+export interface TaskSearchFilters {
+  search: string;
+  status: string;
+  priority: string;
+  dueDateFrom: string;
+  dueDateTo: string;
+  tags: string;
+}
+
+export interface TaskSearchResult {
+  tasks: Task[];
+  pagination: { page: number; limit: number; total: number; pages: number };
+}
+
 export const tasksAPI = {
   // Get all tasks
   // Without paging params the API returns a bare array, so existing callers
@@ -413,9 +428,19 @@ export const tasksAPI = {
   },
 
   // Advanced Search
-  advancedSearch: async (filters: any) => {
-    const response = await api.get('/tasks/search', { params: filters });
-    return unwrapResponse(response.data);
+  // GET /tasks/search: keyword (text index on title/description), status, priority, tags and a
+  // due-date range, limited to tasks the caller may see.
+  advancedSearch: async (filters: TaskSearchFilters, page = 1, limit = 50): Promise<TaskSearchResult> => {
+    const params: Record<string, unknown> = { page, limit };
+    if (filters.search?.trim()) params.query = filters.search.trim();
+    if (filters.status) params.status = filters.status;
+    if (filters.priority) params.priority = filters.priority;
+    if (filters.dueDateFrom) params.startDate = filters.dueDateFrom;
+    if (filters.dueDateTo) params.endDate = filters.dueDateTo;
+    const tags = (filters.tags || '').split(',').map(tag => tag.trim()).filter(Boolean);
+    if (tags.length) params.tags = tags;
+    const response = await api.get('/tasks/search', { params });
+    return { tasks: response.data.tasks || [], pagination: response.data.pagination };
   },
 
   getSearchSuggestions: async (query: string) => {
@@ -438,11 +463,6 @@ export const tasksAPI = {
   exportICalendar: async (taskIds?: string[]) => {
     const params = taskIds ? { taskIds: taskIds.join(',') } : {};
     const response = await api.get('/tasks/calendar/export', { params, responseType: 'blob' });
-    return unwrapResponse(response.data);
-  },
-
-  syncGoogleCalendar: async (accessToken: string, calendarId: string) => {
-    const response = await api.post('/tasks/calendar/sync/google', { accessToken, calendarId });
     return unwrapResponse(response.data);
   },
 
@@ -532,11 +552,6 @@ export const tasksAPI = {
 
   bulkClone: async (taskIds: string[]) => {
     const response = await api.post('/tasks/bulk/clone', { taskIds });
-    return unwrapResponse(response.data);
-  },
-
-  bulkArchive: async (taskIds: string[]) => {
-    const response = await api.patch('/tasks/bulk/archive', { taskIds });
     return unwrapResponse(response.data);
   }
 };

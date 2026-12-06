@@ -3,67 +3,62 @@
 import React, { ReactNode, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth, UserRole } from '@/contexts/AuthContext';
+import { ROLE_LEVELS } from '@/lib/permissions';
 
 interface RoleGuardProps {
   children: ReactNode;
   requiredRoles?: UserRole[];
   minimumRole?: UserRole;
+  /** Also admits anyone holding this permission (or '*'), whatever their role level. */
+  permission?: string;
   redirectTo?: string;
 }
+
+const LEVEL_BY_ROLE: Record<UserRole, number> = {
+  [UserRole.ROOT]: ROLE_LEVELS.ROOT,
+  [UserRole.SUPER_ADMIN]: ROLE_LEVELS.SUPER_ADMIN,
+  [UserRole.ADMIN]: ROLE_LEVELS.ADMIN,
+  [UserRole.MANAGER]: ROLE_LEVELS.MANAGER,
+  [UserRole.EMPLOYEE]: ROLE_LEVELS.EMPLOYEE,
+  [UserRole.NORMAL]: ROLE_LEVELS.NORMAL
+};
 
 const RoleGuard: React.FC<RoleGuardProps> = ({
   children,
   requiredRoles,
   minimumRole,
+  permission,
   redirectTo = '/login',
 }) => {
-  const { isAuthenticated, loading, hasMinimumLevel, user } = useAuth();
-  
-  const hasPermission = (roles: UserRole[]): boolean => {
-    if (!user || !user.role) return false;
-    
-    const userRole = typeof user.role === 'string' ? user.role : user.role?.name || '';
-    const userRoleName = userRole.toLowerCase().trim();
-    
-    if (userRoleName === 'root') return true;
-    
-    return roles.some(role => {
-      const roleName = typeof role === 'string' ? role : String(role);
-      return userRoleName === roleName.toLowerCase().trim();
-    });
-  };
-  
-  const hasMinimumRole = (role: UserRole) => {
-    return hasMinimumLevel ? hasMinimumLevel(getRoleLevel(role)) : false;
-  };
-  
-  const getRoleLevel = (role: UserRole): number => {
-    const levels: Record<UserRole, number> = {
-      [UserRole.ROOT]: 100,
-      [UserRole.SUPER_ADMIN]: 90,
-      [UserRole.ADMIN]: 80,
-      [UserRole.MANAGER]: 70,
-      [UserRole.EMPLOYEE]: 60,
-      [UserRole.NORMAL]: 50
-    };
-    return levels[role] || 0;
-  };
+  const { isAuthenticated, loading, hasMinimumLevel, hasPermission, user } = useAuth();
   const router = useRouter();
 
+  const hasRequiredRole = (roles: UserRole[]): boolean => {
+    if (!user || !user.role) return false;
+
+    const userRole = typeof user.role === 'string' ? user.role : user.role?.name || '';
+    const userRoleName = userRole.toLowerCase().trim();
+
+    if (userRoleName === 'root') return true;
+
+    return roles.some(role => userRoleName === String(role).toLowerCase().trim());
+  };
+
+  // A wildcard grant, or the page's own permission, admits regardless of level or role name.
+  const holdsGrant = hasPermission('*') || (!!permission && hasPermission(permission));
+  const allowed =
+    holdsGrant ||
+    ((!requiredRoles || hasRequiredRole(requiredRoles)) &&
+      (!minimumRole || hasMinimumLevel(LEVEL_BY_ROLE[minimumRole] || 0)));
+
   useEffect(() => {
-    if (!loading) {
-      if (!isAuthenticated) {
-        // Not authenticated, redirect to login
-        router.push(redirectTo);
-      } else if (requiredRoles && !hasPermission(requiredRoles)) {
-        // Authenticated but doesn't have the required roles
-        router.push('/dashboard');
-      } else if (minimumRole && !hasMinimumRole(minimumRole)) {
-        // Authenticated but doesn't have the minimum required role
-        router.push('/dashboard');
-      }
+    if (loading) return;
+    if (!isAuthenticated) {
+      router.push(redirectTo);
+    } else if (!allowed) {
+      router.push('/dashboard');
     }
-  }, [isAuthenticated, loading, requiredRoles, minimumRole, router, redirectTo]);
+  }, [isAuthenticated, loading, allowed, router, redirectTo]);
 
   // Show nothing while checking authentication or during redirection
   if (loading || !isAuthenticated) {
@@ -74,17 +69,10 @@ const RoleGuard: React.FC<RoleGuardProps> = ({
     );
   }
 
-  // Check role permissions if roles are specified
-  if (requiredRoles && !hasPermission(requiredRoles)) {
+  if (!allowed) {
     return null;
   }
 
-  // Check minimum role if specified
-  if (minimumRole && !hasMinimumRole(minimumRole)) {
-    return null;
-  }
-
-  // Render children if authenticated and has required permissions
   return <>{children}</>;
 };
 

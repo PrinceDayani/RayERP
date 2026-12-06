@@ -39,9 +39,6 @@ const EMPTY_FORM = {
   dueDate: ''
 };
 
-const projectIdOf = (task: Task): string =>
-  typeof task.project === 'object' && task.project ? (task.project as any)._id : (task.project as any);
-
 const isTaskOverdue = (task: Task): boolean =>
   !!task.dueDate && task.status !== 'completed' && new Date(task.dueDate).getTime() < Date.now();
 
@@ -255,11 +252,11 @@ const MyTasksPanel: React.FC = () => {
                     key={task._id}
                     role="button"
                     tabIndex={0}
-                    onClick={() => router.push(`/dashboard/projects/${projectIdOf(task)}/tasks/${task._id}`)}
+                    onClick={() => router.push(`/dashboard/tasks/${task._id}`)}
                     onKeyDown={e => {
                       if (e.key === 'Enter' || e.key === ' ') {
                         e.preventDefault();
-                        router.push(`/dashboard/projects/${projectIdOf(task)}/tasks/${task._id}`);
+                        router.push(`/dashboard/tasks/${task._id}`);
                       }
                     }}
                     className="flex flex-col sm:flex-row sm:items-center gap-3 px-6 py-3.5 cursor-pointer transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#970E2C]/40"

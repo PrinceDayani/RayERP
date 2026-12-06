@@ -9,6 +9,7 @@ import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContaine
 import { useRouter } from "next/navigation";
 import { getAllProjects } from "@/lib/api/projectsAPI";
 import { toast } from "@/components/ui/use-toast";
+import api from "@/lib/api/api";
 
 const BudgetAnalysisPage = () => {
   const router = useRouter();
@@ -25,15 +26,13 @@ const BudgetAnalysisPage = () => {
 
   const fetchData = async () => {
     try {
-      const [projectsData, budgetsData] = await Promise.all([
+      const [projectsData, budgetsRes] = await Promise.all([
         getAllProjects(),
-        fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/budgets/all`, {
-          headers: { 'Authorization': `Bearer ${localStorage.getItem('auth-token')}` }
-        }).then(r => r.json()).catch(() => [])
+        api.get('/budgets/all')
       ]);
       
       setProjects(projectsData || []);
-      setBudgets(budgetsData || []);
+      setBudgets(budgetsRes.data?.data || []);
     } catch (error) {
       toast({ title: "Error loading data", variant: "destructive" });
     } finally {

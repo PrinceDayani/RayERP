@@ -5,7 +5,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL  || process.env.BACKEND_URL;
+import api from '@/lib/api/api';
 
 export default function AgingAnalysis() {
   const [receivables, setReceivables] = useState([]);
@@ -14,13 +14,16 @@ export default function AgingAnalysis() {
   useEffect(() => { fetchData(); }, []);
 
   const fetchData = async () => {
-    const token = localStorage.getItem('auth-token');
-    const [rec, pay] = await Promise.all([
-      fetch(`${API_URL}/api/finance-advanced/aging-analysis?type=receivables`, { headers: { Authorization: `Bearer ${token}` } }),
-      fetch(`${API_URL}/api/finance-advanced/aging-analysis?type=payables`, { headers: { Authorization: `Bearer ${token}` } })
-    ]);
-    setReceivables((await rec.json()).aging || []);
-    setPayables((await pay.json()).aging || []);
+    try {
+      const [rec, pay] = await Promise.all([
+        api.get('/finance-advanced/aging-analysis?type=receivables'),
+        api.get('/finance-advanced/aging-analysis?type=payables')
+      ]);
+      setReceivables(rec.data.aging || []);
+      setPayables(pay.data.aging || []);
+    } catch (error: any) {
+      alert(error?.response?.data?.message || 'Failed to load aging analysis');
+    }
   };
 
   const AgingTable = ({ data }: any) => (

@@ -5,6 +5,8 @@ import SafetyIncident, {
   INCIDENT_SEVERITIES,
   INCIDENT_STATUSES
 } from '../models/SafetyIncident';
+import { discardUpload, sendStoredFile, storeUpload } from '../modules/quality/shared/uploads';
+import { HttpError } from '../modules/quality/shared/http';
 import {
   isApprover,
   isManagement,
@@ -19,6 +21,10 @@ import { logger } from '../utils/logger';
 
 const PAGE_SIZE = 30;
 const OBJECT_ID = /^[a-f\d]{24}$/i;
+const REQUEST_ID = /^[A-Za-z0-9_-]{16,64}$/;
+// Photos the reporter attaches from the field app; the safety team may add more from the web.
+const MAX_REPORTER_PHOTOS = 3;
+const MAX_PHOTOS = 20;
 const MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 const CLOCK_SKEW_MS = 5 * 60 * 1000;
 const POPULATE = [
@@ -124,7 +130,14 @@ export const getMyIncidents = async (req: Request, res: Response) => {
   }
 };
 
-// ?status=active (open + acknowledged, default) | open | acknowledged | resolved
+// Field-app tabs: 'active' (default) is everything not yet resolved; 'resolved' includes incidents the
+// safety team has since closed. Any single status may also be asked for.
+const REVIEW_STATUS_FILTERS = new Map<string, unknown>([
+  ['active', { $in: ['open', 'acknowledged', 'investigating'] }],
+  ['resolved', { $in: ['resolved', 'closed'] }]
+]);
+
+// ?status=active (open + acknowledged + investigating, default) | resolved (resolved + closed) | open | acknowledged | investigating | closed
 export const getIncidentsForReview = async (req: Request, res: Response) => {
   try {
     const viewer = await loadViewer(String(req.user._id));
@@ -132,12 +145,12 @@ export const getIncidentsForReview = async (req: Request, res: Response) => {
       return res.status(403).json({ success: false, message: 'Reviewer access required' });
     }
     const status = typeof req.query.status === 'string' ? req.query.status : 'active';
-    if (status !== 'active' && !INCIDENT_STATUSES.includes(status as any)) {
+    if (!REVIEW_STATUS_FILTERS.has(status) && !INCIDENT_STATUSES.includes(status as any)) {
       return res.status(400).json({ success: false, message: 'Invalid status' });
     }
     const filter = {
       ...(await reviewableFilter(viewer)),
-      status: status === 'active' ? { $in: ['open', 'acknowledged'] } : status
+      status: REVIEW_STATUS_FILTERS.get(status) ?? status
     };
     const page = pageOf(req);
     const [incidents, total] = await Promise.all([
@@ -152,6 +165,7 @@ export const getIncidentsForReview = async (req: Request, res: Response) => {
 };
 
 // open -> acknowledged -> resolved, by the reporter's leader or management (never the reporter).
+// An incident under investigation may also be resolved here; closing belongs to the safety team.
 export const updateIncidentStatus = async (req: Request, res: Response) => {
   try {
     const viewer = await loadViewer(String(req.user._id));
@@ -171,7 +185,7 @@ export const updateIncidentStatus = async (req: Request, res: Response) => {
     if (reporter === viewer.userId) {
       return res.status(403).json({ success: false, message: 'Your own report is reviewed by your leader or management' });
     }
-    if (incident.status === 'resolved' || (status === 'acknowledged' && incident.status !== 'open')) {
+    if (incident.status === 'resolved' || incident.status === 'closed' || (status === 'acknowledged' && incident.status !== 'open')) {
       return res.status(400).json({ success: false, message: `Incident is already ${incident.status}` });
     }
 
@@ -199,5 +213,83 @@ export const updateIncidentStatus = async (req: Request, res: Response) => {
   } catch (error) {
     logger.error('Error updating incident', { message: (error as any)?.message });
     res.status(500).json({ success: false, message: 'Error updating incident' });
+  }
+};
+
+/** Reporter's own incident, or a 404 so other people's ids are not confirmed. */
+const ownIncident = async (req: Request) => {
+  const incident = OBJECT_ID.test(req.params.id) ? await SafetyIncident.findById(req.params.id) : null;
+  return incident && String(incident.reportedBy) === String(req.user._id) ? incident : null;
+};
+
+// Photo (multipart field 'file') the reporter attaches after reporting, possibly later from the
+// phone's offline queue. An Idempotency-Key header makes a repeated upload a no-op.
+export const uploadMyIncidentPhoto = async (req: Request, res: Response) => {
+  try {
+    const raw = req.get('Idempotency-Key');
+    if (raw !== undefined && !REQUEST_ID.test(raw)) {
+      return res.status(400).json({ success: false, message: 'Idempotency-Key must be 16-64 letters, digits, dashes or underscores' });
+    }
+    const incident = await ownIncident(req);
+    if (!incident) return res.status(404).json({ success: false, message: 'Incident not found' });
+    await incident.populate(POPULATE);
+    if (raw && incident.photos.some(p => p.clientRequestId === raw)) {
+      return res.json({ success: true, message: 'Photo already uploaded', data: incident });
+    }
+    if (incident.status === 'closed') {
+      return res.status(409).json({ success: false, message: 'Incident is closed' });
+    }
+    const mine = incident.photos.filter(p => String(p.uploadedBy) === String(req.user._id)).length;
+    if (mine >= MAX_REPORTER_PHOTOS || incident.photos.length >= MAX_PHOTOS) {
+      return res.status(409).json({ success: false, message: `Up to ${MAX_REPORTER_PHOTOS} photos can be attached to a report` });
+    }
+
+    const photo = await storeUpload(req, 'safety', 'incident', String(incident._id), 'image');
+    const updated = await SafetyIncident.findOneAndUpdate(
+      {
+        _id: incident._id,
+        status: { $ne: 'closed' },
+        [`photos.${MAX_PHOTOS - 1}`]: { $exists: false },
+        ...(raw ? { 'photos.clientRequestId': { $ne: raw } } : {})
+      },
+      { $push: { photos: { ...photo, clientRequestId: raw } } },
+      { new: true }
+    ).populate(POPULATE);
+    if (!updated) {
+      // A concurrent copy of this upload got there first, or the incident changed meanwhile.
+      await discardUpload(photo.path);
+      const current = await SafetyIncident.findById(incident._id).populate(POPULATE);
+      return res.json({ success: true, message: 'Photo already uploaded', data: current });
+    }
+    logger.info('Incident photo stored', { incidentId: String(incident._id), bytes: photo.size });
+    res.status(201).json({ success: true, data: updated });
+  } catch (error) {
+    if (error instanceof HttpError) return res.status(error.status).json({ success: false, message: error.message });
+    logger.error('Error uploading incident photo', { message: (error as any)?.message });
+    res.status(500).json({ success: false, message: 'Error uploading photo' });
+  }
+};
+
+// A photo of an incident the caller reported, or of one reported by someone in their review scope.
+export const getIncidentPhoto = async (req: Request, res: Response) => {
+  try {
+    const incident = OBJECT_ID.test(req.params.id)
+      ? await SafetyIncident.findById(req.params.id).select('reportedBy photos').lean()
+      : null;
+    let allowed = !!incident && String(incident.reportedBy) === String(req.user._id);
+    if (incident && !allowed) {
+      const viewer = await loadViewer(String(req.user._id));
+      if (await isApprover(viewer)) {
+        const users = await scopeUserIds(await scopeFor(viewer));
+        allowed = users === 'all' || users.includes(String(incident.reportedBy)) || isManagement(viewer);
+      }
+    }
+    if (!incident || !allowed) return res.status(404).json({ success: false, message: 'Photo not found' });
+    const index = incident.photos.findIndex(p => String(p._id) === req.params.photoId);
+    sendStoredFile(res, incident.photos[index], `incident-${incident._id}-photo-${index + 1}`);
+  } catch (error) {
+    if (error instanceof HttpError) return res.status(error.status).json({ success: false, message: error.message });
+    logger.error('Error reading incident photo', { message: (error as any)?.message });
+    res.status(500).json({ success: false, message: 'Error reading photo' });
   }
 };

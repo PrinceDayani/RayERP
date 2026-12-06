@@ -18,7 +18,7 @@ const FiscalYearSchema = new Schema({
   closedBy: { type: Schema.Types.ObjectId, ref: 'User' },
   closedAt: Date,
   openingBalances: [{
-    accountId: { type: Schema.Types.ObjectId, ref: 'Account' },
+    accountId: { type: Schema.Types.ObjectId, ref: 'ChartOfAccount' },
     balance: Number
   }]
 }, { timestamps: true });

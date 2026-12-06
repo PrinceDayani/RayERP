@@ -10,12 +10,19 @@ class AttendanceLocation {
   final String? address;
   final bool isMocked;
 
+  /// Set by the server when the employee's work location has a geofence: metres from its centre,
+  /// and whether the fix was outside it. Never sent by the app.
+  final int? distanceMeters;
+  final bool outsideGeofence;
+
   const AttendanceLocation({
     required this.lat,
     required this.lng,
     this.accuracy,
     this.address,
     this.isMocked = false,
+    this.distanceMeters,
+    this.outsideGeofence = false,
   });
 
   factory AttendanceLocation.fromJson(Map<String, dynamic> json) => AttendanceLocation(
@@ -24,6 +31,8 @@ class AttendanceLocation {
         accuracy: (json['accuracy'] as num?)?.toDouble(),
         address: json['address'] as String?,
         isMocked: json['isMocked'] == true,
+        distanceMeters: (json['distanceMeters'] as num?)?.round(),
+        outsideGeofence: json['outsideGeofence'] == true,
       );
 
   Map<String, dynamic> toRequestJson() => {
@@ -62,6 +71,10 @@ class AttendanceRecord {
   final String employeeName;
   final String employeeCode;
 
+  /// A stamped photo was uploaded with the check-in / check-out (approvers can open it).
+  final bool hasCheckInPhoto;
+  final bool hasCheckOutPhoto;
+
   const AttendanceRecord({
     required this.id,
     required this.day,
@@ -77,6 +90,8 @@ class AttendanceRecord {
     this.capturedOffline = false,
     this.employeeName = '',
     this.employeeCode = '',
+    this.hasCheckInPhoto = false,
+    this.hasCheckOutPhoto = false,
   });
 
   factory AttendanceRecord.fromJson(Map<String, dynamic> json) {
@@ -102,6 +117,8 @@ class AttendanceRecord {
           ? '${employee['firstName'] ?? ''} ${employee['lastName'] ?? ''}'.trim()
           : '',
       employeeCode: hasEmployee ? (employee['employeeId'] ?? '').toString() : '',
+      hasCheckInPhoto: json['checkInPhoto'] is String,
+      hasCheckOutPhoto: json['checkOutPhoto'] is String,
     );
   }
 

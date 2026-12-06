@@ -34,9 +34,9 @@ if (isNaN(Number(process.env.PORT))) {
 }
 
 import { logger } from "./utils/logger";
+import { countRequest } from "./utils/processMetrics";
 import routes from "./routes/index";
 import assignmentRoutes from "./routes/assignment.routes";
-import backupRoutes from "./routes/backupRoutes";
 import errorMiddleware from "./middleware/error.middleware";
 
 const app = express();
@@ -45,10 +45,12 @@ const server = http.createServer(app);
 // Trust proxy for secure cookies and proxies
 app.set("trust proxy", 1);
 
-// Optimized rate limiting
+// Optimized rate limiting. Site crews share one IP on site Wi-Fi and replay
+// queued offline check-ins in bursts, so the ceiling is generous; the auth
+// routes keep their own stricter limiters.
 const limiter = rateLimit({
   windowMs: 10 * 1000, // 10 seconds
-  max: 100, // 100 requests per 10 seconds
+  max: 300, // 300 requests per 10 seconds
   message: {
     error: 'Too many requests from this IP, please try again in 10 seconds.'
   },
@@ -63,6 +65,7 @@ const limiter = rateLimit({
 });
 
 app.use(limiter);
+app.use(countRequest);
 
 // Enhanced compression middleware
 app.use(compression({
@@ -105,7 +108,7 @@ const corsOptions = {
   },
   credentials: true,
   methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS", "PATCH", "HEAD"],
-  allowedHeaders: ["Content-Type", "Authorization", "X-Requested-With", "Accept", "Origin", "Cache-Control", "Pragma", "X-Fingerprint", "x-fingerprint", "X-CSRF-Token", "x-csrf-token"],
+  allowedHeaders: ["Content-Type", "Authorization", "X-Requested-With", "Accept", "Origin", "Cache-Control", "Pragma", "X-Fingerprint", "x-fingerprint", "X-CSRF-Token", "x-csrf-token", "Idempotency-Key"],
   exposedHeaders: ["Set-Cookie", "Authorization"],
   optionsSuccessStatus: 200,
   preflightContinue: false
@@ -146,6 +149,32 @@ app.use(express.urlencoded({
 }));
 app.use(cookieParser());
 
+// Strips Mongo operator keys ($ne, $regex, ...) and prototype-pollution keys from
+// parsed input, so a field sent as an object cannot become a query operator.
+// Dotted keys are left alone. Multipart fields are parsed later by multer and are
+// not covered here.
+const UNSAFE_INPUT_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+const stripUnsafeKeys = (root: unknown) => {
+  const pending: unknown[] = [root];
+  while (pending.length > 0) {
+    const node = pending.pop();
+    if (!node || typeof node !== 'object') continue;
+    for (const key of Object.keys(node)) {
+      if (key.startsWith('$') || UNSAFE_INPUT_KEYS.has(key)) {
+        delete (node as Record<string, unknown>)[key];
+      } else {
+        pending.push((node as Record<string, unknown>)[key]);
+      }
+    }
+  }
+};
+app.use((req, res, next) => {
+  stripUnsafeKeys(req.body);
+  stripUnsafeKeys(req.query);
+  stripUnsafeKeys(req.params);
+  next();
+});
+
 // CSRF token middleware (must be after auth but before routes)
 app.use(provideCsrfToken);
 
@@ -157,31 +186,37 @@ app.use((req, res, next) => {
   next();
 });
 
-// Serve static files from uploads directory with CORS
-app.use('/uploads', (req, res, next) => {
+// Uploaded files are user content and may carry script. Images stay displayable
+// cross-origin (avatars on the web app); everything else downloads, and nothing
+// served here can run script or be sniffed into another type.
+const INLINE_IMAGE_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.avif', '.bmp', '.ico']);
+const staticFileOptions = {
+  setHeaders: (res: express.Response, filePath: string) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+    if (!INLINE_IMAGE_EXTENSIONS.has(path.extname(filePath).toLowerCase())) {
+      res.setHeader('Content-Disposition', 'attachment');
+    }
+  }
+};
+
+// Only avatars are public: verified images under server-generated names. Every other upload
+// (documents, attachments, photos, reports) is served by an authenticated download endpoint.
+app.use('/uploads/avatars', (req, res, next) => {
   res.header('Access-Control-Allow-Origin', '*');
   res.header('Access-Control-Allow-Methods', 'GET');
   res.header('Cross-Origin-Resource-Policy', 'cross-origin');
   next();
-}, express.static(path.join(__dirname, '../public/uploads')));
+}, express.static(path.join(__dirname, '../public/uploads/avatars'), staticFileOptions));
 
-// Serve static files from public directory
-app.use('/public', (req, res, next) => {
-  res.header('Access-Control-Allow-Origin', '*');
-  res.header('Access-Control-Allow-Methods', 'GET');
-  res.header('Cross-Origin-Resource-Policy', 'cross-origin');
-  next();
-}, express.static(path.join(__dirname, '../public')));
-
-// Health check endpoint
+// Health check endpoint: readiness gate for Docker and the platform, so it
+// fails while the database is unreachable and reveals nothing about the host.
 app.get('/api/health', (req, res) => {
-  res.json({
-    success: true,
-    message: 'Server is healthy',
-    timestamp: new Date().toISOString(),
-    uptime: process.uptime(),
-    memory: process.memoryUsage(),
-    version: process.version
+  const healthy = mongoose.connection.readyState === 1;
+  res.status(healthy ? 200 : 503).json({
+    success: healthy,
+    message: healthy ? 'Server is healthy' : 'Database unavailable',
+    timestamp: new Date().toISOString()
   });
 });
 
@@ -195,7 +230,6 @@ app.use("/api/validation-jobs", validationJobsRoutes);
 // API Routes
 app.use("/api", routes);
 app.use("/api", assignmentRoutes);
-app.use("/api/backup", backupRoutes);
 
 // Budget Module Routes (Modules 1-10) - Complete!
 import budgetApprovalWorkflowRoutes from "./routes/budgetApprovalWorkflow.routes";
@@ -353,6 +387,14 @@ async function initializeRealTimeSystems() {
       logger.info('✅ Milestone status cron job started (hourly)');
     } catch (err) {
       logger.warn('⚠️ Milestone status job could not be started:', err.message);
+    }
+
+    // Database backups: active backup schedules, else nightly 01:30 APP_TIMEZONE
+    try {
+      const { startBackupScheduler } = await import('./services/backupService');
+      startBackupScheduler();
+    } catch (err) {
+      logger.error('Backup scheduler could not be started', { message: err.message });
     }
 
     logger.info('✅ Real-time systems initialized');

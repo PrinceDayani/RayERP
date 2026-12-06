@@ -30,7 +30,6 @@ export default function DepartmentPerformancePage() {
     const [performanceMetrics, setPerformanceMetrics] = useState<any>(null);
     const [goals, setGoals] = useState<any[]>([]);
     const [resourceUtilization, setResourceUtilization] = useState<any>(null);
-    const [complianceStatus, setComplianceStatus] = useState<any>(null);
 
     useEffect(() => {
         loadDepartment();
@@ -55,11 +54,10 @@ export default function DepartmentPerformancePage() {
 
     const loadPerformanceData = async () => {
         try {
-            const [metricsRes, goalsRes, resourcesRes, complianceRes] = await Promise.allSettled([
+            const [metricsRes, goalsRes, resourcesRes] = await Promise.allSettled([
                 departmentApi.getPerformanceMetrics(params.id as string).catch(() => ({ data: null })),
                 departmentApi.getGoals(params.id as string).catch(() => ({ data: [] })),
                 departmentApi.getResourceUtilization(params.id as string).catch(() => ({ data: null })),
-                departmentApi.getComplianceStatus(params.id as string).catch(() => ({ data: null })),
             ]);
 
             if (metricsRes.status === 'fulfilled') {
@@ -73,16 +71,11 @@ export default function DepartmentPerformancePage() {
             if (resourcesRes.status === 'fulfilled') {
                 setResourceUtilization(resourcesRes.value.data?.data || resourcesRes.value.data || null);
             }
-
-            if (complianceRes.status === 'fulfilled') {
-                setComplianceStatus(complianceRes.value.data?.data || complianceRes.value.data || null);
-            }
         } catch (error: any) {
             // Silently handle errors - endpoints may not exist yet
             setPerformanceMetrics(null);
             setGoals([]);
             setResourceUtilization(null);
-            setComplianceStatus(null);
         }
     };
 
@@ -242,10 +235,9 @@ export default function DepartmentPerformancePage() {
 
             {/* Goals & Resource Utilization */}
             <Tabs defaultValue="goals" className="space-y-4">
-                <TabsList className="grid w-full grid-cols-3">
+                <TabsList className="grid w-full grid-cols-2">
                     <TabsTrigger value="goals">Goals & Objectives</TabsTrigger>
                     <TabsTrigger value="resources">Resource Utilization</TabsTrigger>
-                    <TabsTrigger value="compliance">Compliance Status</TabsTrigger>
                 </TabsList>
 
                 <TabsContent value="goals" className="space-y-4">
@@ -379,69 +371,6 @@ export default function DepartmentPerformancePage() {
                                 <Users className="w-12 h-12 mx-auto text-muted-foreground mb-4" />
                                 <p className="text-muted-foreground">No resource utilization data available</p>
                                 <p className="text-xs text-muted-foreground mt-2">Resource metrics will appear here once available</p>
-                            </CardContent>
-                        </Card>
-                    )}
-                </TabsContent>
-
-                <TabsContent value="compliance" className="space-y-4">
-                    {complianceStatus ? (
-                        <Card className="card-modern">
-                            <CardHeader className="pb-4">
-                                <CardTitle className="flex items-center gap-2">
-                                    <Award className="w-5 h-5 text-primary" />
-                                    Compliance Status
-                                </CardTitle>
-                                <CardDescription>
-                                    Overall compliance score: {complianceStatus.overall}%
-                                </CardDescription>
-                            </CardHeader>
-                            <CardContent className="space-y-4">
-                                <div className="space-y-2">
-                                    <div className="flex items-center justify-between text-sm">
-                                        <span className="text-muted-foreground">Training Completion</span>
-                                        <span className="font-medium">{complianceStatus.training}%</span>
-                                    </div>
-                                    <Progress value={complianceStatus.training} />
-                                </div>
-
-                                <div className="space-y-2">
-                                    <div className="flex items-center justify-between text-sm">
-                                        <span className="text-muted-foreground">Certifications</span>
-                                        <span className="font-medium">{complianceStatus.certifications}%</span>
-                                    </div>
-                                    <Progress value={complianceStatus.certifications} />
-                                </div>
-
-                                <div className="space-y-2">
-                                    <div className="flex items-center justify-between text-sm">
-                                        <span className="text-muted-foreground">Policy Adherence</span>
-                                        <span className="font-medium">{complianceStatus.policies}%</span>
-                                    </div>
-                                    <Progress value={complianceStatus.policies} />
-                                </div>
-
-                                <div className="space-y-2">
-                                    <div className="flex items-center justify-between text-sm">
-                                        <span className="text-muted-foreground">Security Compliance</span>
-                                        <span className="font-medium">{complianceStatus.security}%</span>
-                                    </div>
-                                    <Progress value={complianceStatus.security} />
-                                </div>
-
-                                <div className="pt-4 border-t">
-                                    <p className="text-sm text-muted-foreground">
-                                        Last Audit: {complianceStatus.lastAudit}
-                                    </p>
-                                </div>
-                            </CardContent>
-                        </Card>
-                    ) : (
-                        <Card>
-                            <CardContent className="py-12 text-center">
-                                <Award className="w-12 h-12 mx-auto text-muted-foreground mb-4" />
-                                <p className="text-muted-foreground">No compliance data available</p>
-                                <p className="text-xs text-muted-foreground mt-2">Compliance status will appear here once available</p>
                             </CardContent>
                         </Card>
                     )}

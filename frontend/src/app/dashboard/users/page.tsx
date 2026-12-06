@@ -55,6 +55,7 @@ import {
   Briefcase
 } from "lucide-react";
 import { UnifiedRoleManagement } from '@/components/admin/UnifiedRoleManagement';
+import { ROLE_LEVELS, normaliseRoleName } from '@/lib/permissions';
 
 interface User {
   _id: string;
@@ -93,14 +94,26 @@ const UserManagement = () => {
   const hasMinimumRole = (role: UserRole) => {
     if (!hasMinimumLevel) return false;
     const levels: Record<UserRole, number> = {
-      [UserRole.ROOT]: 100,
-      [UserRole.SUPER_ADMIN]: 90,
-      [UserRole.ADMIN]: 80,
-      [UserRole.MANAGER]: 70,
-      [UserRole.EMPLOYEE]: 60,
-      [UserRole.NORMAL]: 50
+      [UserRole.ROOT]: ROLE_LEVELS.ROOT,
+      [UserRole.SUPER_ADMIN]: ROLE_LEVELS.SUPER_ADMIN,
+      [UserRole.ADMIN]: ROLE_LEVELS.ADMIN,
+      [UserRole.MANAGER]: ROLE_LEVELS.MANAGER,
+      [UserRole.EMPLOYEE]: ROLE_LEVELS.EMPLOYEE,
+      [UserRole.NORMAL]: ROLE_LEVELS.NORMAL
     };
     return hasMinimumLevel(levels[role] || 0);
+  };
+
+  // The API never assigns Root, and a non-Root actor may only assign roles, and
+  // change users, strictly below their own level.
+  const actorIsRoot = normaliseRoleName(currentUser?.role?.name || '') === 'root';
+  const actorLevel = currentUser?.role?.level ?? 0;
+  const canAssignRole = (role: { name: string; level?: number }) =>
+    normaliseRoleName(role.name) !== 'root' && (actorIsRoot || (role.level ?? 0) < actorLevel);
+  const canChangeRoleOf = (target: User) => {
+    const targetRole = typeof target.role === 'object' ? target.role : null;
+    if (normaliseRoleName(targetRole?.name || String(target.role || '')) === 'root') return false;
+    return actorIsRoot || (targetRole?.level ?? 0) < actorLevel;
   };
   const [users, setUsers] = useState<User[]>([]);
   const [filteredUsers, setFilteredUsers] = useState<User[]>([]);
@@ -534,7 +547,6 @@ const UserManagement = () => {
       case 'Root':
         return "bg-red-100 text-red-800 border-red-200";
       case UserRole.SUPER_ADMIN:
-      case 'Superadmin':
         return "bg-purple-100 text-purple-800 border-purple-200";
       case UserRole.ADMIN:
       case 'Admin':
@@ -556,7 +568,7 @@ const UserManagement = () => {
   };
 
   return (
-    <RoleGuard minimumRole={UserRole.ADMIN}>
+    <RoleGuard minimumRole={UserRole.ADMIN} permission="users.view">
       <div className="min-h-screen bg-gradient-to-br from-background via-background to-muted/20 p-6">
         <div className="max-w-7xl mx-auto space-y-6">
           {/* Header Section */}
@@ -674,9 +686,7 @@ const UserManagement = () => {
                               <SelectContent className="bg-card/95 backdrop-blur-xl border border-border/50">
                                 {roles.map((role) => {
                                   const roleName = role.name;
-                                  if (roleName === 'Root' && !hasMinimumRole(UserRole.ROOT)) return null;
-                                  if (roleName === 'Superadmin' && !hasMinimumRole(UserRole.ROOT)) return null;
-                                  if (roleName === 'Admin' && !hasMinimumRole(UserRole.SUPER_ADMIN)) return null;
+                                  if (!canAssignRole(role)) return null;
                                   
                                   return (
                                     <SelectItem key={role._id} value={role._id} className="focus:bg-accent/50">
@@ -925,10 +935,7 @@ const UserManagement = () => {
                                   <Select
                                     value={getRoleName(user.role)}
                                     onValueChange={(value) => handleRoleChange(user._id, value as UserRole)}
-                                    disabled={
-                                      (getRoleName(user.role) === UserRole.ROOT && getRoleName(currentUser?.role) !== UserRole.ROOT) ||
-                                      (getRoleName(user.role) === UserRole.SUPER_ADMIN && getRoleName(currentUser?.role) !== UserRole.ROOT)
-                                    }
+                                    disabled={!canChangeRoleOf(user)}
                                   >
                                     <SelectTrigger className="w-[160px] bg-background/50 border-border/50 focus:bg-background focus:border-primary/50 transition-all duration-300">
                                       <SelectValue>
@@ -940,9 +947,7 @@ const UserManagement = () => {
                                     <SelectContent className="bg-card/95 backdrop-blur-xl border border-border/50">
                                       {roles.map((role) => {
                                         const roleName = role.name;
-                                        if (roleName === 'Root' && !hasMinimumRole(UserRole.ROOT)) return null;
-                                        if (roleName === 'Superadmin' && !hasMinimumRole(UserRole.ROOT)) return null;
-                                        if (roleName === 'Admin' && !hasMinimumRole(UserRole.SUPER_ADMIN)) return null;
+                                        if (!canAssignRole(role)) return null;
                                         
                                         return (
                                           <SelectItem key={role._id} value={roleName} className="focus:bg-accent/50">
@@ -1084,7 +1089,7 @@ const UserManagement = () => {
                                 <Badge className={getRoleBadgeColor(selectedUser.role)}>{getRoleName(selectedUser.role)}</Badge>
                                 <p className="text-xs text-muted-foreground mt-2">
                                   {getRoleName(selectedUser.role) === 'Root' && 'Full system access'}
-                                  {getRoleName(selectedUser.role) === 'Superadmin' && 'Extended admin access'}
+                                  {getRoleName(selectedUser.role) === UserRole.SUPER_ADMIN && 'Extended admin access'}
                                   {getRoleName(selectedUser.role) === 'Admin' && 'Admin access'}
                                   {(getRoleName(selectedUser.role) === 'Normal' || getRoleName(selectedUser.role) === 'Employee') && 'Standard access'}
                                 </p>

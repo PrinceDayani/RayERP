@@ -49,4 +49,12 @@ const leaveSchema = new Schema<ILeave>({
   documents: [String]
 }, { timestamps: true });
 
+// Own leaves newest first; per-employee balance and overlap checks.
+leaveSchema.index({ employee: 1, startDate: -1 });
+leaveSchema.index({ employee: 1, status: 1, startDate: 1, endDate: 1 });
+// Review queues and dashboard counts by status.
+leaveSchema.index({ status: 1, startDate: 1 });
+// Leave register, newest application first.
+leaveSchema.index({ appliedDate: -1 });
+
 export default mongoose.model<ILeave>('Leave', leaveSchema);

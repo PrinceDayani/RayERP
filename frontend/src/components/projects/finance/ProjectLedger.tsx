@@ -30,6 +30,7 @@ import {
   Calculator
 } from "lucide-react";
 import { projectFinanceApi } from "@/lib/api/projectFinanceApi";
+import api from "@/lib/api/api";
 import { ProjectLedgerEntry, ProjectJournalEntry } from "@/types/project-finance.types";
 import { toast } from "@/components/ui/use-toast";
 
@@ -845,14 +846,7 @@ export default function ProjectLedger({ projectId }: ProjectLedgerProps) {
                               title="Approve Entry"
                               onClick={async () => {
                                 try {
-                                  const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/project-ledger/${projectId}/journal-entries/${entry.id}/approve`, {
-                                    method: 'PATCH',
-                                    headers: {
-                                      'Authorization': `Bearer ${localStorage.getItem('auth-token')}`,
-                                      'Content-Type': 'application/json'
-                                    }
-                                  });
-                                  if (!response.ok) throw new Error('Failed to approve');
+                                  await api.patch(`/project-ledger/${projectId}/journal-entries/${entry.id}/approve`);
                                   toast({
                                     title: "Success",
                                     description: "Journal entry approved successfully",
@@ -861,7 +855,7 @@ export default function ProjectLedger({ projectId }: ProjectLedgerProps) {
                                 } catch (error: any) {
                                   toast({
                                     title: "Error",
-                                    description: error.message || "Failed to approve journal entry",
+                                    description: error?.response?.data?.message || "Failed to approve journal entry",
                                     variant: "destructive",
                                   });
                                 }

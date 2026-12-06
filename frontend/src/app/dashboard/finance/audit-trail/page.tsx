@@ -232,15 +232,8 @@ export default function AuditTrailPage() {
         params.append('startDate', startDate.toISOString());
       }
 
-      const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/audit-trail/export?${params}`, {
-        headers: {
-          'Authorization': `Bearer ${sessionStorage.getItem('auth-token') || localStorage.getItem('token')}`
-        }
-      });
-
-      if (!response.ok) throw new Error('Export failed');
-
-      const blob = await response.blob();
+      const response = await apiClient.get(`/audit-trail/export?${params}`, { responseType: 'blob' });
+      const blob: Blob = response.data;
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;

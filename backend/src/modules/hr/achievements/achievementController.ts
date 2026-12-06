@@ -2,6 +2,25 @@ import { Request, Response } from 'express';
 import Achievement from './Achievement';
 import Employee from '../employees/Employee';
 
+const ACHIEVEMENT_FIELDS = [
+    'title', 'description', 'date', 'category', 'issuer',
+    'credentialId', 'credentialUrl', 'expiryDate', 'tags'
+] as const;
+
+// Only user-editable fields; employee, verification, attachments and createdBy stay server-owned.
+const pickAchievementFields = (body: any) => {
+    const picked: Record<string, unknown> = {};
+    for (const field of ACHIEVEMENT_FIELDS) {
+        if (body?.[field] !== undefined) picked[field] = body[field];
+    }
+    // Rendered as a link, so only web URLs.
+    if (picked.credentialUrl !== undefined && picked.credentialUrl !== '' &&
+        !/^https?:\/\//i.test(String(picked.credentialUrl))) {
+        delete picked.credentialUrl;
+    }
+    return picked;
+};
+
 // Get all achievements for an employee
 export const getEmployeeAchievements = async (req: Request, res: Response) => {
     try {
@@ -59,7 +78,7 @@ export const createAchievement = async (req: Request, res: Response) => {
         }
 
         const achievement = new Achievement({
-            ...req.body,
+            ...pickAchievementFields(req.body),
             employee: employeeId,
             createdBy: (req as any).user._id
         });
@@ -77,11 +96,9 @@ export const createAchievement = async (req: Request, res: Response) => {
 // Update achievement
 export const updateAchievement = async (req: Request, res: Response) => {
     try {
-        const { verified, verifiedBy, verifiedAt, createdBy, employee, ...updateData } = req.body;
-
         const achievement = await Achievement.findByIdAndUpdate(
             req.params.id,
-            updateData,
+            pickAchievementFields(req.body),
             { new: true, runValidators: true }
         )
             .populate('createdBy', 'name email')

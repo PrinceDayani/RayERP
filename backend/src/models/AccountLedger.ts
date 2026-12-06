@@ -46,7 +46,7 @@ export interface IAccountLedger extends Document {
 const AccountLedgerSchema = new Schema<IAccountLedger>({
   code: { type: String, required: true, unique: true, trim: true },
   name: { type: String, required: true, trim: true },
-  accountId: { type: Schema.Types.ObjectId, ref: 'Account', required: true },
+  accountId: { type: Schema.Types.ObjectId, ref: 'ChartOfAccount', required: true },
   openingBalance: { type: Number, default: 0 },
   currentBalance: { type: Number, default: 0 },
   balanceType: { type: String, enum: ['debit', 'credit'], default: 'debit' },

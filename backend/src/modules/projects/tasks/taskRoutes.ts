@@ -28,14 +28,17 @@ import {
 } from './taskController';
 import { validateObjectId, validateRequiredFields } from '../../../middleware/validation.middleware';
 import { checkProjectAccess } from '../../../middleware/projectAccess.middleware';
+import { requireProjectPermission } from '../../../middleware/projectPermission.middleware';
 import { upload } from '../../../middleware/upload.middleware';
 
 const router = Router({ mergeParams: true });
 
 router.get('/', validateObjectId('id'), checkProjectAccess, getProjectTasks);
+// Project owners and managers may always add tasks; others need tasks.create.
 router.post('/',
   validateObjectId('id'),
   checkProjectAccess,
+  requireProjectPermission('tasks.create', true),
   validateRequiredFields(['title', 'assignedTo', 'assignedBy']),
   createProjectTask
 );

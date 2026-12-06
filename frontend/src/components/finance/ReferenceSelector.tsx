@@ -7,6 +7,7 @@ import { Input } from '@/components/ui/input';
 import { Plus, Search, ChevronDown, Check } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import CreateReference from './CreateReference';
+import api from '@/lib/api/api';
 
 interface ReferenceSelectorProps {
   value: string;
@@ -29,13 +30,8 @@ export function ReferenceSelector({ value, onValueChange, placeholder = "Select 
   const fetchReferences = async () => {
     try {
       setLoading(true);
-      const token = localStorage.getItem('auth-token');
-      
       if (accountId) {
-        const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/reference-payments/outstanding-references?accountId=${accountId}`, {
-          headers: { Authorization: `Bearer ${token}` }
-        });
-        const data = await res.json();
+        const { data } = await api.get('/reference-payments/outstanding-references', { params: { accountId } });
         const refs = (data.references || []).map((ref: any) => ({
           id: ref._id,
           label: `${ref.reference} - ${ref.entryNumber} (Outstanding: ${ref.outstandingAmount})`,
@@ -43,10 +39,7 @@ export function ReferenceSelector({ value, onValueChange, placeholder = "Select 
         }));
         setReferences(refs.map((r: any) => r.label));
       } else {
-        const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/journal-entries?status=POSTED`, {
-          headers: { Authorization: `Bearer ${token}` }
-        });
-        const data = await res.json();
+        const { data } = await api.get('/journal-entries', { params: { status: 'POSTED' } });
         const uniqueRefs = [...new Set((data.data || []).map((je: any) => je.reference).filter(Boolean))];
         setReferences(uniqueRefs as string[]);
       }

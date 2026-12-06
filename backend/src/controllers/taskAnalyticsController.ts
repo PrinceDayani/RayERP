@@ -2,12 +2,28 @@ import { Request, Response } from 'express';
 import Task from '../models/Task';
 import mongoose from 'mongoose';
 import { logger } from '../utils/logger';
+import { taskScopeFilter } from '../middleware/taskPermission.middleware';
+import { resolveProjectAccess } from '../middleware/projectAccess.middleware';
+
+// Replies with the refusal and returns false when the caller cannot access the project.
+const ensureProjectAccess = async (req: Request, res: Response, projectId: unknown): Promise<boolean> => {
+  if (typeof projectId !== 'string' || !mongoose.Types.ObjectId.isValid(projectId)) {
+    res.status(400).json({ success: false, message: 'A valid project ID is required' });
+    return false;
+  }
+  const denial = await resolveProjectAccess(req.user, projectId);
+  if (denial) {
+    res.status(denial.status).json({ success: false, message: denial.message });
+    return false;
+  }
+  return true;
+};
 
 export const getTaskAnalytics = async (req: Request, res: Response) => {
   try {
     const { projectId, userId, startDate, endDate } = req.query;
     
-    const filter: any = { isTemplate: false };
+    const filter: any = { isTemplate: false, ...(await taskScopeFilter(req.user)) };
     if (projectId) filter.project = projectId;
     if (userId) filter.assignedTo = userId;
     if (startDate || endDate) {
@@ -105,7 +121,7 @@ export const getProductivityMetrics = async (req: Request, res: Response) => {
     
     if (!userId) return res.status(400).json({ success: false, message: 'User ID required' });
 
-    const filter: any = { assignedTo: userId, isTemplate: false };
+    const filter: any = { assignedTo: userId, isTemplate: false, ...(await taskScopeFilter(req.user)) };
     if (startDate || endDate) {
       filter.createdAt = {};
       if (startDate) filter.createdAt.$gte = new Date(startDate as string);
@@ -150,6 +166,7 @@ export const getProjectAnalytics = async (req: Request, res: Response) => {
     const { projectId } = req.query;
     
     if (!projectId) return res.status(400).json({ success: false, message: 'Project ID required' });
+    if (!(await ensureProjectAccess(req, res, projectId))) return;
 
     const tasks = await Task.find({ project: projectId, isTemplate: false })
       .populate('assignedTo', 'name email');
@@ -203,6 +220,7 @@ export const getBurndownChart = async (req: Request, res: Response) => {
     const { projectId, sprintStart, sprintEnd } = req.query;
     
     if (!projectId) return res.status(400).json({ message: 'Project ID required' });
+    if (!(await ensureProjectAccess(req, res, projectId))) return;
     
     const filter: any = { project: projectId, isTemplate: false };
     const tasks = await Task.find(filter);
@@ -238,6 +256,7 @@ export const getVelocityMetrics = async (req: Request, res: Response) => {
     const { projectId, weeks = 4 } = req.query;
     
     if (!projectId) return res.status(400).json({ success: false, message: 'Project ID required' });
+    if (!(await ensureProjectAccess(req, res, projectId))) return;
 
     const tasks = await Task.find({ project: projectId, isTemplate: false, status: 'completed' });
     
@@ -271,7 +290,7 @@ export const getTeamPerformance = async (req: Request, res: Response) => {
   try {
     const { projectId, startDate, endDate } = req.query;
     
-    const filter: any = { isTemplate: false };
+    const filter: any = { isTemplate: false, ...(await taskScopeFilter(req.user)) };
     if (projectId) filter.project = projectId;
     if (startDate || endDate) {
       filter.createdAt = {};

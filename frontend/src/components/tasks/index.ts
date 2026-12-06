@@ -27,7 +27,6 @@ export { DraggableTaskBoard } from './DraggableTaskBoard';
 
 // Calendar Integration
 export { TaskCalendarExport } from './TaskCalendarExport';
-export { TaskGoogleCalendarSync } from './TaskGoogleCalendarSync';
 
 // Analytics
 export { TaskAnalyticsDashboard } from './TaskAnalyticsDashboard';

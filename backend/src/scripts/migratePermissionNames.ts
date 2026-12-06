@@ -37,10 +37,12 @@ const RENAMES: Record<string, string> = {
   create_project: 'projects.create',
   update_project: 'projects.edit',
   delete_project: 'projects.delete',
-  manage_projects: 'projects.manage_team'
-  // view_customers / create_customer / update_customer / delete_customer are
-  // deliberately absent: no route gates on a customer permission, so they have
-  // no catalog equivalent and are dropped rather than renamed to a dead name.
+  manage_projects: 'projects.manage_team',
+  // The contacts (customer) routes are gated on sales.view
+  view_customers: 'sales.view',
+  create_customer: 'sales.view',
+  update_customer: 'sales.view',
+  delete_customer: 'sales.view'
 };
 
 interface Counts {

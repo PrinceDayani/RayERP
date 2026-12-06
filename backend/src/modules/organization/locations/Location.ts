@@ -14,12 +14,20 @@ export interface ILocation extends Document {
   };
   phone?: string;
   email?: string;
+  // Attendance marks farther than radiusMeters from this point are flagged for the approver
+  geofence?: { lat: number; lng: number; radiusMeters: number };
   active: boolean;
   createdBy?: mongoose.Types.ObjectId;
   updatedBy?: mongoose.Types.ObjectId;
   createdAt: Date;
   updatedAt: Date;
 }
+
+const geofenceSchema = new Schema({
+  lat: { type: Number, min: -90, max: 90, required: true },
+  lng: { type: Number, min: -180, max: 180, required: true },
+  radiusMeters: { type: Number, min: 10, max: 100000, required: true },
+}, { _id: false });
 
 const locationSchema = new Schema<ILocation>({
   name: { type: String, required: true, trim: true, maxlength: 120 },
@@ -35,6 +43,7 @@ const locationSchema = new Schema<ILocation>({
   },
   phone: { type: String, trim: true, maxlength: 30 },
   email: { type: String, trim: true, lowercase: true, maxlength: 120 },
+  geofence: { type: geofenceSchema, required: false },
   active: { type: Boolean, default: true },
   createdBy: { type: Schema.Types.ObjectId, ref: 'User' },
   updatedBy: { type: Schema.Types.ObjectId, ref: 'User' },

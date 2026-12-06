@@ -1,5 +1,6 @@
 import { Ledger } from '../models/Ledger';
 import mongoose from 'mongoose';
+import ChartOfAccount from '../models/ChartOfAccount';
 
 export interface PLData {
   totalRevenue: number;
@@ -40,7 +41,7 @@ export const calculatePLMetrics = async (
     },
     {
       $lookup: {
-        from: 'accounts',
+        from: ChartOfAccount.collection.name,
         localField: '_id',
         foreignField: '_id',
         as: 'account'
@@ -60,7 +61,7 @@ export const calculatePLMetrics = async (
         totalCredit: 1,
         balance: {
           $cond: [
-            { $in: ['$account.type', ['revenue', 'liability', 'equity']] },
+            { $in: [{ $toUpper: '$account.type' }, ['REVENUE', 'LIABILITY', 'EQUITY']] },
             { $subtract: ['$totalCredit', '$totalDebit'] },
             { $subtract: ['$totalDebit', '$totalCredit'] }
           ]
@@ -73,8 +74,8 @@ export const calculatePLMetrics = async (
 };
 
 export const categorizePLAccounts = (accountBalances: any[]) => {
-  const revenue = accountBalances.filter(a => a.type === 'revenue');
-  const expenses = accountBalances.filter(a => a.type === 'expense');
+  const revenue = accountBalances.filter(a => String(a.type).toUpperCase() === 'REVENUE');
+  const expenses = accountBalances.filter(a => String(a.type).toUpperCase() === 'EXPENSE');
 
   const cogs = expenses.filter(e =>
     e.subType === 'cogs' ||

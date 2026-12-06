@@ -8,7 +8,7 @@ export interface Budget {
   budgetType: 'project' | 'department' | 'special';
   totalBudget: number;
   currency: string;
-  status: 'draft' | 'in-review' | 'pending' | 'approved' | 'rejected';
+  status: 'draft' | 'pending' | 'approved' | 'rejected' | 'active' | 'closed';
   categories: BudgetCategory[];
   approvals: BudgetApproval[];
   deleteApprovalStatus?: 'pending' | 'approved' | 'rejected';
@@ -44,7 +44,7 @@ export interface BudgetApproval {
   _id: string;
   userId: string;
   userName: string;
-  status: 'pending' | 'approved' | 'rejected' | 'in-review';
+  status: 'pending' | 'approved' | 'rejected';
   comments: string;
   approvedAt?: string;
 }

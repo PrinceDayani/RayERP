@@ -15,6 +15,7 @@ import { Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
   BarChart, Bar, PieChart as RechartsPieChart, Pie, Cell,
   ComposedChart
 } from 'recharts';
+import api from '@/lib/api/api';
 
 
 const COLORS = {
@@ -70,57 +71,16 @@ export default function FinanceAnalyticsDashboard({
       setError(null);
       
       try {
-        const token = localStorage.getItem('token');
-        if (!token) {
-          setError('Authentication required');
-          return;
+        const { data: budgetData } = await api.get('/analytics/budget-analytics');
+        const topSpendingDepartments = budgetData?.success ? budgetData.data?.topSpendingDepartments : null;
+        if (topSpendingDepartments) {
+          setBudgetVsActual(topSpendingDepartments.map((dept: any) => ({
+            category: dept.department,
+            budget: dept.allocated,
+            actual: dept.spent,
+            variance: dept.utilization - 100
+          })));
         }
-
-        const headers = {
-          'Authorization': `Bearer ${token}`,
-          'Content-Type': 'application/json'
-        };
-
-        // Fetch dashboard analytics
-        const dashboardRes = await fetch(
-          `${process.env.NEXT_PUBLIC_API_URL}/api/analytics/dashboard`,
-          { headers }
-        );
-        
-        if (dashboardRes.ok) {
-          const dashboardData = await dashboardRes.json();
-          if (dashboardData.success) {
-            // Map dashboard data to KPIs (placeholder values for now)
-            setTopLevelKPIs(prev => ({
-              ...prev,
-              // You can map actual data here when available
-            }));
-          }
-        }
-
-        // Fetch budget analytics
-        const budgetRes = await fetch(
-          `${process.env.NEXT_PUBLIC_API_URL}/api/analytics/budget-analytics`,
-          { headers }
-        );
-        
-        if (budgetRes.ok) {
-          const budgetData = await budgetRes.json();
-          if (budgetData.success && budgetData.data) {
-            // Map budget data
-            const { departmentBudgets, topSpendingDepartments } = budgetData.data;
-            
-            if (topSpendingDepartments) {
-              setBudgetVsActual(topSpendingDepartments.map((dept: any) => ({
-                category: dept.department,
-                budget: dept.allocated,
-                actual: dept.spent,
-                variance: dept.utilization - 100
-              })));
-            }
-          }
-        }
-
       } catch (err: any) {
         console.error('Error fetching analytics:', err);
         setError(err.message || 'Failed to fetch analytics data');

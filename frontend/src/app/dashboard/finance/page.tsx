@@ -9,8 +9,7 @@ import { Badge } from '@/components/ui/badge';
 import { useCurrency } from '@/contexts/CurrencyContext';
 import { useFinanceShortcuts } from '@/hooks/useFinanceShortcuts';
 import FinancePermissionGuard from '@/components/FinancePermissionGuard';
-
-const API_URL = process.env.NEXT_PUBLIC_API_URL || process.env.BACKEND_URL;
+import api from '@/lib/api/api';
 
 function FinancePageContent() {
   const router = useRouter();
@@ -28,13 +27,10 @@ function FinancePageContent() {
 
   const fetchStats = async () => {
     try {
-      const token = localStorage.getItem('auth-token');
-      const [accountsRes, entriesRes] = await Promise.all([
-        fetch(`${API_URL}/api/general-ledger/accounts`, { headers: { Authorization: `Bearer ${token}` } }),
-        fetch(`${API_URL}/api/general-ledger/journal-entries?limit=1`, { headers: { Authorization: `Bearer ${token}` } })
+      const [{ data: accountsData }, { data: entriesData }] = await Promise.all([
+        api.get('/general-ledger/accounts'),
+        api.get('/general-ledger/journal-entries?limit=1')
       ]);
-      const accountsData = await accountsRes.json();
-      const entriesData = await entriesRes.json();
       setStats({
         accounts: accountsData.accounts?.length || 0,
         entries: entriesData.pagination?.total || 0

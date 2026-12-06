@@ -69,29 +69,6 @@ export const useNotifications = () => {
 
     socket.on('notification:received', handleNotificationReceived);
     socket.on('notification:new', handleNotificationReceived); // Listen for new notifications from backend
-    socket.on('order:new', (order: any) => {
-      handleNotificationReceived({
-        type: 'order',
-        title: 'New Order Created',
-        message: `Order #${order.orderNumber} has been created`,
-        priority: 'medium',
-        actionUrl: `/dashboard/orders/${order._id}`,
-        metadata: { orderId: order._id, orderNumber: order.orderNumber }
-      });
-    });
-
-    socket.on('inventory:lowStock', (inventory: any) => {
-      const productName = inventory.productId?.name || 'Unknown product';
-      handleNotificationReceived({
-        type: 'inventory',
-        title: 'Low Stock Alert',
-        message: `${productName} is running low (${inventory.quantity} remaining)`,
-        priority: 'high',
-        actionUrl: '/dashboard/inventory',
-        metadata: { productId: inventory.productId?._id, quantity: inventory.quantity }
-      });
-    });
-
     socket.on('project:updated', (project: any) => {
       handleNotificationReceived({
         type: 'project',
@@ -154,8 +131,6 @@ export const useNotifications = () => {
     return () => {
       socket.off('notification:received', handleNotificationReceived);
       socket.off('notification:new', handleNotificationReceived);
-      socket.off('order:new');
-      socket.off('inventory:lowStock');
       socket.off('project:updated');
       socket.off('task:assigned');
       socket.off('budget:alert');

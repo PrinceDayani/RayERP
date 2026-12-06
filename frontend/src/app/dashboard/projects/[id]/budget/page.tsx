@@ -17,6 +17,7 @@ import { formatCurrency } from "@/utils/currency";
 import { getCurrency } from "@/utils/currency";
 import ProjectCurrencySwitcher from "@/components/projects/ProjectCurrencySwitcher";
 import { useGlobalCurrency } from '@/hooks/useGlobalCurrency';
+import api from '@/lib/api/api';
 
 export default function ProjectBudgetPage() {
   const params = useParams();
@@ -35,19 +36,8 @@ export default function ProjectBudgetPage() {
 
   const fetchProject = async () => {
     try {
-      const token = localStorage.getItem('auth-token');
-      if (!token) return;
-
-      const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/projects/${projectId}`, {
-        headers: {
-          'Authorization': `Bearer ${token}`
-        }
-      });
-      
-      if (response.ok) {
-        const data = await response.json();
-        setProject(data.data || data);
-      }
+      const { data } = await api.get(`/projects/${projectId}`);
+      setProject(data.data || data);
     } catch (error) {
       console.error("Error fetching project:", error);
     }
@@ -55,22 +45,9 @@ export default function ProjectBudgetPage() {
 
   const fetchProjectBudget = async () => {
     try {
-      const token = localStorage.getItem('auth-token');
-      if (!token) return;
-
-      const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/projects/${projectId}/budget`, {
-        headers: {
-          'Authorization': `Bearer ${token}`
-        }
-      });
-      
-      if (response.ok) {
-        const data = await response.json();
-        // Get the first budget if it's an array, or the budget object
-        setBudget(Array.isArray(data) ? data[0] : data);
-      } else if (response.status === 404) {
-        setBudget(null);
-      }
+      const { data } = await api.get(`/projects/${projectId}/budget`);
+      // Get the first budget if it's an array, or the budget object
+      setBudget(Array.isArray(data) ? data[0] : data);
     } catch (error) {
       console.error("Error fetching project budget:", error);
       setBudget(null);
@@ -92,9 +69,6 @@ export default function ProjectBudgetPage() {
     if (!budget) return;
     
     try {
-      const token = localStorage.getItem('auth-token');
-      if (!token) return;
-
       const duplicateData = {
         projectId: budget.projectId,
         projectName: `${budget.projectName} (Copy)`,
@@ -115,21 +89,12 @@ export default function ProjectBudgetPage() {
         }))
       };
 
-      const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/projects/${projectId}/budget`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`
-        },
-        body: JSON.stringify(duplicateData)
-      });
-
-      if (response.ok) {
-        alert('Budget duplicated successfully!');
-        fetchProjectBudget();
-      }
-    } catch (error) {
+      await api.post(`/projects/${projectId}/budget`, duplicateData);
+      alert('Budget duplicated successfully!');
+      fetchProjectBudget();
+    } catch (error: any) {
       console.error('Error duplicating budget:', error);
+      alert(error?.response?.data?.message || 'Failed to duplicate budget');
     }
   };
 
@@ -137,26 +102,12 @@ export default function ProjectBudgetPage() {
     if (!budget) return;
     
     try {
-      const token = localStorage.getItem('auth-token');
-      if (!token) return;
-
-      const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/projects/${projectId}/budget/${budget._id}/submit`, {
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${token}`
-        }
-      });
-
-      if (response.ok) {
-        alert('Budget sent for approval successfully!');
-        fetchProjectBudget();
-      } else {
-        const error = await response.json();
-        alert(error.message || 'Failed to send budget for approval');
-      }
-    } catch (error) {
+      await api.post(`/projects/${projectId}/budget/${budget._id}/submit`);
+      alert('Budget sent for approval successfully!');
+      fetchProjectBudget();
+    } catch (error: any) {
       console.error('Error sending budget for approval:', error);
-      alert('Failed to send budget for approval');
+      alert(error?.response?.data?.message || 'Failed to send budget for approval');
     }
   };
 
@@ -165,28 +116,12 @@ export default function ProjectBudgetPage() {
     const comments = prompt('Add approval comments (optional):');
     
     try {
-      const token = localStorage.getItem('auth-token');
-      if (!token) return;
-
-      const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/projects/${projectId}/budget/${budget._id}/approve`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`
-        },
-        body: JSON.stringify({ comments })
-      });
-
-      if (response.ok) {
-        alert('Budget approved successfully!');
-        fetchProjectBudget();
-      } else {
-        const error = await response.json();
-        alert(error.message || 'Failed to approve budget');
-      }
-    } catch (error) {
+      await api.post(`/projects/${projectId}/budget/${budget._id}/approve`, { comments });
+      alert('Budget approved successfully!');
+      fetchProjectBudget();
+    } catch (error: any) {
       console.error('Error approving budget:', error);
-      alert('Failed to approve budget');
+      alert(error?.response?.data?.message || 'Failed to approve budget');
     }
   };
 
@@ -196,28 +131,12 @@ export default function ProjectBudgetPage() {
     if (!comments) return;
     
     try {
-      const token = localStorage.getItem('auth-token');
-      if (!token) return;
-
-      const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/projects/${projectId}/budget/${budget._id}/reject`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`
-        },
-        body: JSON.stringify({ comments })
-      });
-
-      if (response.ok) {
-        alert('Budget rejected successfully!');
-        fetchProjectBudget();
-      } else {
-        const error = await response.json();
-        alert(error.message || 'Failed to reject budget');
-      }
-    } catch (error) {
+      await api.post(`/projects/${projectId}/budget/${budget._id}/reject`, { comments });
+      alert('Budget rejected successfully!');
+      fetchProjectBudget();
+    } catch (error: any) {
       console.error('Error rejecting budget:', error);
-      alert('Failed to reject budget');
+      alert(error?.response?.data?.message || 'Failed to reject budget');
     }
   };
 
@@ -226,28 +145,12 @@ export default function ProjectBudgetPage() {
     const comments = prompt('Add reason for unapproving (optional):');
     
     try {
-      const token = localStorage.getItem('auth-token');
-      if (!token) return;
-
-      const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/projects/${projectId}/budget/${budget._id}/unapprove`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`
-        },
-        body: JSON.stringify({ comments })
-      });
-
-      if (response.ok) {
-        alert('Budget unapproved successfully!');
-        fetchProjectBudget();
-      } else {
-        const error = await response.json();
-        alert(error.message || 'Failed to unapprove budget');
-      }
-    } catch (error) {
+      await api.post(`/projects/${projectId}/budget/${budget._id}/unapprove`, { comments });
+      alert('Budget unapproved successfully!');
+      fetchProjectBudget();
+    } catch (error: any) {
       console.error('Error unapproving budget:', error);
-      alert('Failed to unapprove budget');
+      alert(error?.response?.data?.message || 'Failed to unapprove budget');
     }
   };
 

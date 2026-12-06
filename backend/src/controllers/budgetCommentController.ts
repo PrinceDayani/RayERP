@@ -9,7 +9,7 @@ export const createComment = async (req: Request, res: Response) => {
   try {
     const { budgetId } = req.params;
     const { content, mentions, parentCommentId, attachments } = req.body;
-    const userId = req.user?.userId;
+    const userId = req.user._id;
 
     const budget = await Budget.findById(budgetId);
     if (!budget) {
@@ -98,7 +98,7 @@ export const updateComment = async (req: Request, res: Response) => {
   try {
     const { commentId } = req.params;
     const { content } = req.body;
-    const userId = req.user?.userId;
+    const userId = req.user._id;
 
     const comment = await BudgetComment.findById(commentId);
     if (!comment) {
@@ -132,7 +132,7 @@ export const updateComment = async (req: Request, res: Response) => {
 export const deleteComment = async (req: Request, res: Response) => {
   try {
     const { commentId } = req.params;
-    const userId = req.user?.userId;
+    const userId = req.user._id;
 
     const comment = await BudgetComment.findById(commentId);
     if (!comment) {
@@ -158,7 +158,7 @@ export const addReaction = async (req: Request, res: Response) => {
   try {
     const { commentId } = req.params;
     const { type } = req.body;
-    const userId = req.user?.userId;
+    const userId = req.user._id;
 
     const comment = await BudgetComment.findById(commentId);
     if (!comment) {
@@ -193,7 +193,7 @@ export const addReaction = async (req: Request, res: Response) => {
 export const removeReaction = async (req: Request, res: Response) => {
   try {
     const { commentId } = req.params;
-    const userId = req.user?.userId;
+    const userId = req.user._id;
 
     const comment = await BudgetComment.findById(commentId);
     if (!comment) {
@@ -232,7 +232,7 @@ export const getBudgetActivity = async (req: Request, res: Response) => {
 // Get user mentions
 export const getUserMentions = async (req: Request, res: Response) => {
   try {
-    const userId = req.user?.userId;
+    const userId = req.user._id;
     const { unreadOnly = false } = req.query;
 
     const comments = await BudgetComment.find({

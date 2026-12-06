@@ -27,13 +27,13 @@ const AllocationTargetSchema = new Schema<IAllocationTarget>({
   projectId: { type: Schema.Types.ObjectId, ref: 'Project' },
   costCenterId: { type: Schema.Types.ObjectId, ref: 'CostCenter' },
   percentage: { type: Number, required: true, min: 0, max: 100 },
-  accountId: { type: Schema.Types.ObjectId, ref: 'Account', required: true }
+  accountId: { type: Schema.Types.ObjectId, ref: 'ChartOfAccount', required: true }
 });
 
 const AllocationRuleSchema = new Schema<IAllocationRule>({
   name: { type: String, required: true, trim: true },
   description: String,
-  sourceAccountId: { type: Schema.Types.ObjectId, ref: 'Account', required: true },
+  sourceAccountId: { type: Schema.Types.ObjectId, ref: 'ChartOfAccount', required: true },
   targets: {
     type: [AllocationTargetSchema],
     validate: {

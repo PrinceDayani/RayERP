@@ -7,7 +7,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { budgetTransferAPI } from '@/lib/api/budgetTransferAPI';
-import api from '@/lib/api/axios';
+import api from '@/lib/api/api';
 
 interface Budget {
   _id: string;

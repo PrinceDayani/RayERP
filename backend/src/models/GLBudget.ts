@@ -50,7 +50,7 @@ export interface IGLBudget extends Document {
 }
 
 const GLBudgetSchema = new Schema<IGLBudget>({
-  accountId: { type: Schema.Types.ObjectId, ref: 'Account', required: true },
+  accountId: { type: Schema.Types.ObjectId, ref: 'ChartOfAccount', required: true },
   fiscalYear: { type: String, required: true, trim: true },
   budgetAmount: { type: Number, required: true, min: 0 },
   actualAmount: { type: Number, default: 0 },

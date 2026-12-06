@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart' show DateFormat;
@@ -122,8 +124,8 @@ class _TodayScreenState extends State<TodayScreen> {
     }
   }
 
-  // Today's state merges the server record with entries still waiting in the offline queue.
-  Iterable<QueuedMark> get _queuedToday => _scope.offlineQueue.items.where((m) => m.isOn(DateTime.now()));
+  // Today's state merges the server record with marks still waiting in the offline queue.
+  Iterable<QueuedMark> get _queuedToday => _scope.offlineQueue.unsentMarks.where((m) => m.isOn(DateTime.now()));
 
   QueuedMark? _queued(MarkKind kind) {
     for (final mark in _queuedToday) {
@@ -192,20 +194,23 @@ class _TodayScreenState extends State<TodayScreen> {
       }
 
       _setStep(kind == MarkKind.checkIn ? l10n.stepCheckingIn : l10n.stepCheckingOut);
-      final capturedAt = DateTime.now();
+      // One key for this mark and its photo, reused by every retry, so a mark the server saved
+      // before the reply was lost is not sent twice.
+      final mark = QueuedMark(
+        id: AttendanceService.newRequestId(),
+        kind: kind,
+        capturedAt: DateTime.now(),
+        location: location,
+      );
       DateTime at;
       var offline = false;
       try {
-        final record = kind == MarkKind.checkIn
-            ? await _scope.attendance.checkIn(location)
-            : await _scope.attendance.checkOut(location);
+        final record = await _scope.attendance.mark(kind, location, requestId: mark.id);
         at = kind == MarkKind.checkIn ? record.checkIn : record.checkOut!;
       } on Exception catch (e) {
-        if (!isNetworkError(e)) rethrow;
-        await _scope.offlineQueue.add(
-          QueuedMark(id: '${capturedAt.microsecondsSinceEpoch}', kind: kind, capturedAt: capturedAt, location: location),
-        );
-        at = capturedAt;
+        if (!isTransientFailure(e)) rethrow;
+        await _scope.offlineQueue.add(mark);
+        at = mark.capturedAt;
         offline = true;
         AppScope.showMessage(l10n.savedOffline);
       }
@@ -223,7 +228,15 @@ class _TodayScreenState extends State<TodayScreen> {
         location: location,
         offline: offline,
       );
-      final photo = await GeoStamp.renderToFile(await shot.readAsBytes(), details);
+      final original = await shot.readAsBytes();
+      final photo = await GeoStamp.renderToFile(original, details);
+      // A smaller copy goes to the ERP with this mark. It goes through the queue so it survives a
+      // lost connection or an app restart; the WhatsApp share stays an extra.
+      await _scope.offlineQueue.addPhoto(
+        mark,
+        await GeoStamp.render(original, details, maxDimension: GeoStamp.uploadMaxDimension),
+      );
+      unawaited(widget.onSyncRequested());
 
       if (!mounted) return;
       setState(() => _step = null);
@@ -233,6 +246,7 @@ class _TodayScreenState extends State<TodayScreen> {
             photo: photo,
             details: details,
             title: kind == MarkKind.checkIn ? l10n.checkedInTitle : l10n.checkedOutTitle,
+            prompt: l10n.sharePromptAttendance,
           ),
         ),
       );
@@ -306,7 +320,8 @@ class _TodayScreenState extends State<TodayScreen> {
     final l10n = context.l10n;
     final user = _scope.session.user!;
     final muted = theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant);
-    final pending = _scope.offlineQueue.items.length;
+    final pendingMarks = _scope.offlineQueue.unsentMarks.length;
+    final pendingPhotos = _scope.offlineQueue.photosOnly.length;
 
     return Stack(
       children: [
@@ -319,12 +334,12 @@ class _TodayScreenState extends State<TodayScreen> {
               Text(_greeting(l10n, user.firstName), style: theme.textTheme.headlineSmall),
               Text(DateFormat.yMMMMEEEEd().format(DateTime.now()), style: muted),
               const SizedBox(height: 16),
-              if (pending > 0) ...[
+              if (pendingMarks > 0 || pendingPhotos > 0) ...[
                 Card(
                   color: theme.colorScheme.secondaryContainer,
                   child: ListTile(
                     leading: const Icon(Icons.cloud_upload_outlined),
-                    title: Text(l10n.pendingSync(pending)),
+                    title: Text(pendingMarks > 0 ? l10n.pendingSync(pendingMarks) : l10n.pendingPhotos(pendingPhotos)),
                     trailing: TextButton(onPressed: _refresh, child: Text(l10n.syncNow)),
                   ),
                 ),

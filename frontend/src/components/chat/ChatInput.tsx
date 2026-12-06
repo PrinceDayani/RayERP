@@ -96,9 +96,9 @@ export default function ChatInput({
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
-      // Validate file size (10MB limit)
-      if (file.size > 10 * 1024 * 1024) {
-        alert('File size must be less than 10MB');
+      // Matches the server's 5MB attachment limit
+      if (file.size > 5 * 1024 * 1024) {
+        alert('File size must be less than 5MB');
         return;
       }
       setSelectedFile(file);
@@ -217,7 +217,7 @@ export default function ChatInput({
             ref={fileInputRef}
             type="file"
             className="hidden"
-            accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.txt,.zip,.rar"
+            accept="image/jpeg,image/png,image/gif,image/webp,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv"
             onChange={handleFileSelect}
           />
           

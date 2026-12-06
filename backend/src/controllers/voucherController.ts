@@ -5,6 +5,13 @@ import JournalEntry from '../models/JournalEntry';
 import { logger } from '../utils/logger';
 import mongoose from 'mongoose';
 import { generateJournalEntryNumber } from '../utils/journalNumberGenerator';
+import { isSelfApproval } from '../middleware/financePermission.middleware';
+
+// Lifecycle and authorship fields only the post / cancel endpoints may change.
+const PROTECTED_VOUCHER_FIELDS = [
+  '_id', 'voucherNumber', 'status', 'isPosted', 'approvedBy', 'approvedAt', 'createdBy',
+  'cancelledBy', 'cancelledAt', 'cancellationReason', 'createdAt', 'updatedAt'
+];
 
 const VOUCHER_PREFIXES: Record<VoucherType, string> = {
   payment: 'PAY',
@@ -118,16 +125,16 @@ export const createVoucher = async (req: Request, res: Response) => {
 
 export const getVouchers = async (req: Request, res: Response) => {
   try {
-    const { 
-      voucherType, status, startDate, endDate, partyId, 
-      search, page = 1, limit = 50 
-    } = req.query;
+    const { voucherType, status, startDate, endDate, partyId } = req.query;
+    const page = Math.max(parseInt(String(req.query.page), 10) || 1, 1);
+    const limit = Math.min(Math.max(parseInt(String(req.query.limit), 10) || 50, 1), 100);
+    const search = req.query.search ? String(req.query.search).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') : '';
     
     const query: any = {};
     
-    if (voucherType) query.voucherType = voucherType;
-    if (status) query.status = status;
-    if (partyId) query.partyId = partyId;
+    if (voucherType) query.voucherType = String(voucherType);
+    if (status) query.status = String(status);
+    if (partyId) query.partyId = String(partyId);
     
     if (startDate || endDate) {
       query.date = {};
@@ -224,7 +231,11 @@ export const updateVoucher = async (req: Request, res: Response) => {
       return res.status(400).json({ message: 'Cannot update cancelled voucher' });
     }
 
-    const { lines, ...updateData } = req.body;
+    const { lines, ...rest } = req.body;
+    const updateData: Record<string, any> = {};
+    for (const [key, value] of Object.entries(rest)) {
+      if (!PROTECTED_VOUCHER_FIELDS.includes(key) && !key.startsWith('$')) updateData[key] = value;
+    }
 
     if (lines && lines.length > 0) {
       const totalDebit = lines.reduce((sum: number, l: any) => sum + (l.debit || 0), 0);
@@ -266,13 +277,19 @@ export const postVoucher = async (req: Request, res: Response) => {
   
   try {
     const { id } = req.params;
-    const userId = (req as any).user?.id;
-    
+    const userId = req.user._id;
+
     const voucher = await Voucher.findById(id).session(session);
 
     if (!voucher) {
       await session.abortTransaction();
       return res.status(404).json({ message: 'Voucher not found' });
+    }
+
+    // Posting records the poster as approver, so the creator cannot post their own voucher
+    if (isSelfApproval(req.user, voucher.createdBy)) {
+      await session.abortTransaction();
+      return res.status(403).json({ message: 'You cannot post a voucher you created' });
     }
 
     if (voucher.status === 'POSTED') {
@@ -293,7 +310,7 @@ export const postVoucher = async (req: Request, res: Response) => {
       }
 
       let balanceChange = 0;
-      if (['asset', 'expense'].includes(account.type)) {
+      if (['ASSET', 'EXPENSE'].includes(String(account.type).toUpperCase())) {
         balanceChange = line.debit - line.credit;
       } else {
         balanceChange = line.credit - line.debit;
@@ -303,28 +320,37 @@ export const postVoucher = async (req: Request, res: Response) => {
       await account.save({ session });
     }
 
+    // Field names follow the JournalEntry schema (account / department / project, entryDate, period)
     const journalLines = voucher.lines.map(line => ({
-      accountId: line.accountId,
+      account: line.accountId,
       debit: line.debit,
       credit: line.credit,
       description: line.description || voucher.narration,
-      costCenter: line.costCenter,
-      departmentId: line.departmentId,
-      projectId: line.projectId
+      costCenter: line.costCenter && mongoose.Types.ObjectId.isValid(line.costCenter) ? line.costCenter : undefined,
+      department: line.departmentId,
+      project: line.projectId
     }));
 
+    const voucherDate = new Date(voucher.date);
     const entryNumber = await generateJournalEntryNumber('VOUCHER', 'GL');
     await JournalEntry.create([{
       entryNumber,
-      voucherType: voucher.voucherType,
-      date: voucher.date,
+      entryDate: voucherDate,
+      postingDate: new Date(),
+      periodYear: voucherDate.getFullYear(),
+      periodMonth: voucherDate.getMonth() + 1,
       reference: voucher.reference || voucher.voucherNumber,
-      description: voucher.narration,
+      description: voucher.narration || `Voucher ${voucher.voucherNumber}`,
       lines: journalLines,
       totalDebit: voucher.totalAmount,
       totalCredit: voucher.totalAmount,
+      status: 'POSTED',
       isPosted: true,
-      createdBy: userId
+      approvalStatus: 'APPROVED',
+      sourceType: 'VOUCHER',
+      sourceId: voucher._id,
+      createdBy: voucher.createdBy,
+      postedBy: userId
     }], { session });
 
     voucher.isPosted = true;
@@ -352,7 +378,7 @@ export const cancelVoucher = async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
     const { reason } = req.body;
-    const userId = (req as any).user?.id;
+    const userId = req.user._id;
     
     const voucher = await Voucher.findById(id).session(session);
 
@@ -371,7 +397,7 @@ export const cancelVoucher = async (req: Request, res: Response) => {
         const account = await ChartOfAccount.findById(line.accountId).session(session);
         if (account) {
           let balanceChange = 0;
-          if (['asset', 'expense'].includes(account.type)) {
+          if (['ASSET', 'EXPENSE'].includes(String(account.type).toUpperCase())) {
             balanceChange = -(line.debit - line.credit);
           } else {
             balanceChange = -(line.credit - line.debit);

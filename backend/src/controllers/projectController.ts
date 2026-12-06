@@ -6,7 +6,7 @@ import Task from '../models/Task';
 import InvoiceSequence from '../models/InvoiceSequence';
 import { createTimelineEvent, getEntityTimeline } from '../utils/timelineHelper';
 import { WorkflowProjectIntegration } from '../services/workflowProjectIntegration';
-import { getAccessibleProjectIdsForUser, resolveProjectAccess } from '../middleware/projectAccess.middleware';
+import { canEditAllProjects, canViewAllProjects, emitToProjectAudience, emitToTaskAudience, getAccessibleProjectIdsForUser, resolveProjectAccess } from '../middleware/projectAccess.middleware';
 import NotificationEmitter from '../utils/notificationEmitter';
 import {
   getCachedProjectList, setCachedProjectList, invalidateProjectListCache, getCachedProjectView, setCachedProjectView
@@ -147,6 +147,9 @@ export const rollUpProjectManHours = async (projectId: string) => {
 
   return { planned, actual };
 };
+
+// Unpaginated list calls (such as the Ray Site app's project picker) return at most this many rows.
+const UNPAGINATED_LIST_CAP = 500;
 
 const PROJECT_LIST_POPULATE = [
   { path: 'managers', select: 'name email', strictPopulate: false },
@@ -337,6 +340,7 @@ export const getAllProjects = async (req: Request, res: Response) => {
       .lean();
 
     if (paginate) query.skip(skip).limit(limit);
+    else query.limit(UNPAGINATED_LIST_CAP);
 
     const [projects, total] = await Promise.all([
       query.exec(),
@@ -448,9 +452,7 @@ export const getProjectsMinimal = async (req: Request, res: Response) => {
       return res.status(401).json({ success: false, message: 'Authentication required' });
     }
 
-    const roleName = typeof user.role === 'object' && 'name' in user.role ? user.role.name : null;
-    const rolePermissions = (typeof user.role === 'object' && 'permissions' in user.role ? user.role.permissions : []) as string[];
-    const seesEverything = roleName === 'Root' || rolePermissions.includes('projects.view_all');
+    const seesEverything = await canViewAllProjects(user);
 
     const filter: any = seesEverything
       ? {}
@@ -475,12 +477,8 @@ export const getProjectById = async (req: Request, res: Response) => {
       return res.status(401).json({ success: false, message: 'Authentication required' });
     }
 
-    const userRole = user.role as any;
-    const roleName = typeof user.role === 'object' && 'name' in user.role ? user.role.name : null;
-    const rolePermissions = (typeof user.role === 'object' && 'permissions' in user.role ? user.role.permissions : []) as string[];
-    
-    // Root or users with projects.view_all permission get full access
-    if (roleName === 'Root' || rolePermissions.includes('projects.view_all')) {
+    // Root, administrators and users with projects.view_all get full access
+    if (await canViewAllProjects(user)) {
       const project = await Project.findById(req.params.id)
         .populate({ path: 'managers', select: 'name email', strictPopulate: false })
         .populate({ path: 'team', select: 'name email', strictPopulate: false })
@@ -756,7 +754,7 @@ export const createProject = async (req: Request, res: Response) => {
             }
           ).then(result => {
             if (result.workflowInstance) {
-              io.emit('workflow:started', {
+              emitToProjectAudience(io, project, 'workflow:started', {
                 projectId: project._id,
                 workflowInstanceId: result.workflowInstance._id,
                 workflowName: result.workflowInstance.templateName
@@ -804,7 +802,7 @@ export const createProject = async (req: Request, res: Response) => {
         // Socket emissions
         backgroundTasks.push(
           Promise.resolve().then(() => {
-            io.emit('project:created', response);
+            emitToProjectAudience(io, project, 'project:created', response);
             return Promise.all([
               RealTimeEmitter.emitDashboardStats(),
               RealTimeEmitter.emitActivityLog({
@@ -845,13 +843,10 @@ export const updateProject = async (req: Request, res: Response) => {
     // Access check: Root, projects.edit_all, or project owner/manager only
     const updateUser = req.user;
     if (updateUser) {
-      const updateRoleName = typeof updateUser.role === 'object' && 'name' in updateUser.role ? updateUser.role.name : null;
-      const updateRolePerms = (typeof updateUser.role === 'object' && 'permissions' in updateUser.role ? updateUser.role.permissions : []) as string[];
-      const isRoot = updateRoleName === 'Root';
-      const hasEditAll = updateRolePerms.includes('projects.edit_all');
+      const hasEditAll = await canEditAllProjects(updateUser);
       const isOwner = oldProject.owner?.toString() === updateUser._id.toString();
       const isManager = !!(oldProject.managers && oldProject.managers.some((m: any) => m.toString() === updateUser._id.toString()));
-      if (!isRoot && !hasEditAll && !isOwner && !isManager) {
+      if (!hasEditAll && !isOwner && !isManager) {
         return res.status(403).json({ success: false, message: 'Access denied: You do not have permission to edit this project' });
       }
     }
@@ -1082,7 +1077,7 @@ export const updateProject = async (req: Request, res: Response) => {
     setImmediate(async () => {
       try {
         const { io } = await import('../server');
-        io.emit('project:updated', project);
+        await emitToProjectAudience(io, project, 'project:updated', project);
         await emitProjectStats();
         
         // Send notification
@@ -1211,7 +1206,7 @@ export const updateProjectStatus = async (req: Request, res: Response) => {
     await invalidateProjectListCache();
 
     const { io } = await import('../server');
-    io.emit('project:status:updated', project);
+    await emitToProjectAudience(io, project, 'project:status:updated', project);
     await emitProjectStats();
     
     // Emit dashboard stats update
@@ -1238,11 +1233,7 @@ export const deleteProject = async (req: Request, res: Response) => {
     // Access check: Root, projects.edit_all, or project owner/manager only
     const deleteUser = req.user;
     if (deleteUser) {
-      const deleteRoleName = typeof deleteUser.role === 'object' && 'name' in deleteUser.role ? deleteUser.role.name : null;
-      const deleteRolePerms = (typeof deleteUser.role === 'object' && 'permissions' in deleteUser.role ? deleteUser.role.permissions : []) as string[];
-      const isRoot = deleteRoleName === 'Root';
-      const hasEditAll = deleteRolePerms.includes('projects.edit_all');
-      if (!isRoot && !hasEditAll) {
+      if (!(await canEditAllProjects(deleteUser))) {
         const projectToCheck = await Project.findById(req.params.id);
         if (!projectToCheck) {
           return res.status(404).json({ success: false, message: 'Project not found' });
@@ -1285,7 +1276,7 @@ export const deleteProject = async (req: Request, res: Response) => {
 
     // Emit socket events
     const { io } = await import('../server');
-    io.emit('project:deleted', { id: req.params.id });
+    await emitToProjectAudience(io, project, 'project:deleted', { id: req.params.id });
     await emitProjectStats();
     
     // Log project deletion activity
@@ -1356,153 +1347,13 @@ export const restoreProject = async (req: Request, res: Response) => {
     await invalidateProjectListCache();
 
     const { io } = await import('../server');
-    io.emit('project:restored', { id: req.params.id });
+    await emitToProjectAudience(io, project, 'project:restored', { id: req.params.id });
     await emitProjectStats();
 
     res.json({ success: true, data: project });
   } catch (error) {
     logger.error('Error restoring project', { message: error?.message });
     res.status(500).json({ success: false, message: 'Error restoring project', error: error instanceof Error ? error.message : 'Unknown error' });
-  }
-};
-
-export const getProjectTasks = async (req: Request, res: Response) => {
-  try {
-    const user = req.user;
-    if (!user) {
-      return res.status(401).json({ success: false, message: 'Authentication required' });
-    }
-
-    // Verify user has access to the project
-    const project = await Project.findById(req.params.id);
-    if (!project) {
-      return res.status(404).json({ message: 'Project not found' });
-    }
-
-    const roleName = typeof user.role === 'object' && 'name' in user.role ? user.role.name : null;
-    const rolePermissions = (typeof user.role === 'object' && 'permissions' in user.role ? user.role.permissions : []) as string[];
-    
-    const isOwner = project.owner.toString() === user._id.toString();
-    const userIdStr = user._id.toString();
-    const isTeamMember = !!(project.team && project.team.some((t: any) => t.toString() === userIdStr));
-    const isManager = !!(project.managers && project.managers.some((m: any) => m.toString() === userIdStr));
-
-    if (roleName !== 'Root' && !rolePermissions.includes('projects.view_all') && !rolePermissions.includes('*') && !isOwner && !isTeamMember && !isManager) {
-      return res.status(403).json({ message: 'Access denied: You are not assigned to this project' });
-    }
-
-    // ?critical=true narrows the list to the activities with no float, as
-    // flagged by the last critical-path run.
-    const taskFilter: any = { project: req.params.id };
-    if (String(req.query.critical || '') === 'true') {
-      taskFilter.isCritical = true;
-    }
-
-    const tasks = await Task.find(taskFilter)
-      .populate('assignedTo', 'name email')
-      .populate('assignedBy', 'name email');
-    
-    // Transform tasks to include projectId for frontend compatibility
-    const transformedTasks = tasks.map(task => ({
-      ...task.toObject(),
-      projectId: task.project.toString()
-    }));
-    
-    res.json(transformedTasks);
-  } catch (error) {
-    res.status(500).json({ message: 'Error fetching project tasks', error });
-  }
-};
-
-export const createProjectTask = async (req: Request, res: Response) => {
-  try {
-    const projectId = req.params.id;
-    
-    // Validate that the project exists
-    const project = await Project.findById(projectId);
-    if (!project) {
-      return res.status(404).json({ message: 'Project not found' });
-    }
-    
-    const taskData = { ...req.body, project: projectId };
-    
-    const task = new Task(taskData);
-    await task.save();
-    await task.populate('project', 'name');
-    await task.populate('assignedTo', 'name email');
-    await task.populate('assignedBy', 'name email');
-    
-    // Create timeline event for task creation
-    const assignedById = task.assignedBy ? 
-                        (task.assignedBy._id?.toString() || task.assignedBy.toString()) : 
-                        req.body.assignedBy;
-    
-    if (assignedById) {
-      try {
-        await createTimelineEvent(
-          'task',
-          task._id.toString(),
-          'created',
-          'Task Created',
-          `Task "${task.title}" was created in project "${project.name}"`,
-          assignedById
-        );
-      } catch (timelineError) {
-        logger.error('Timeline event creation failed', { message: (timelineError as any)?.message });
-      }
-    }
-    
-    // Transform task to include projectId for frontend compatibility
-    const transformedTask = {
-      ...task.toObject(),
-      projectId: task.project.toString()
-    };
-    
-    // Emit socket events
-    const { io } = await import('../server');
-    io.emit('task:created', transformedTask);
-    await emitProjectStats();
-    
-    // Log task creation activity
-    const { logActivity } = await import('../utils/activityLogger');
-    await logActivity({
-      userId: req.user?._id?.toString() || 'system',
-      userName: req.user?.name || 'System',
-      action: 'create',
-      resource: `Task: ${task.title}`,
-      resourceType: 'task',
-      resourceId: task._id.toString(),
-      projectId: project._id.toString(),
-      details: `Created new task "${task.title}" in project "${project.name}"`,
-      metadata: { 
-        taskId: task._id, 
-        taskTitle: task.title, 
-        projectId: project._id, 
-        projectName: project.name,
-        priority: task.priority,
-        dueDate: task.dueDate,
-        assignedTo: task.assignedTo
-      },
-      category: 'project',
-      severity: 'low',
-      ipAddress: req.ip || req.socket.remoteAddress || 'unknown'
-    });
-
-    // Emit dashboard stats update
-    const { RealTimeEmitter } = await import('../utils/realTimeEmitter');
-    await RealTimeEmitter.emitDashboardStats();
-    await RealTimeEmitter.emitActivityLog({
-      type: 'task',
-      message: `New task "${task.title}" created in project "${project.name}"`,
-      user: req.user?.name || 'System',
-      userId: req.user?._id?.toString(),
-      metadata: { taskId: task._id, taskTitle: task.title, projectId: project._id, projectName: project.name }
-    });
-    
-    res.status(201).json(transformedTask);
-  } catch (error) {
-    logger.error('Error creating project task', { message: error?.message });
-    res.status(400).json({ message: 'Error creating project task', error: error instanceof Error ? error.message : 'Unknown error' });
   }
 };
 
@@ -1514,11 +1365,8 @@ export const getProjectStats = async (req: Request, res: Response) => {
     }
 
     let query: any = {};
-    const roleName = typeof user.role === 'object' && 'name' in user.role ? user.role.name : null;
-    const rolePermissions = (typeof user.role === 'object' && 'permissions' in user.role ? user.role.permissions : []) as string[];
-
-    // Root and users with projects.view_all can see all project stats
-    const seesAll = roleName === 'Root' || rolePermissions.includes('projects.view_all') || rolePermissions.includes('*');
+    // Root, administrators and users with projects.view_all can see all project stats
+    const seesAll = await canViewAllProjects(user);
     if (!seesAll) {
       query = { $or: [
         { owner: user._id },
@@ -1601,7 +1449,7 @@ export const cloneProject = async (req: Request, res: Response) => {
     await invalidateProjectListCache();
 
     const { io } = await import('../server');
-    io.emit('project:created', clonedProject);
+    await emitToProjectAudience(io, clonedProject, 'project:created', clonedProject);
     await emitProjectStats();
     
     // Emit dashboard stats update
@@ -1631,7 +1479,7 @@ export const updateProjectRisks = async (req: Request, res: Response) => {
     await invalidateProjectListCache();
 
     const { io } = await import('../server');
-    io.emit('project:risks:updated', { projectId: project._id, risks: project.risks });
+    await emitToProjectAudience(io, project, 'project:risks:updated', { projectId: project._id, risks: project.risks });
     
     res.json({ success: true, data: project });
   } catch (error) {
@@ -1663,7 +1511,7 @@ export const calculateProjectProgress = async (req: Request, res: Response) => {
     await invalidateProjectListCache();
 
     const { io } = await import('../server');
-    io.emit('project:progress:updated', { projectId, progress });
+    await emitToProjectAudience(io, project, 'project:progress:updated', { projectId, progress });
 
     res.json({ success: true, data: { progress, totalTasks, completedTasks, weighted, manHours } });
   } catch (error) {
@@ -1700,238 +1548,6 @@ export const recalculateProjectManHours = async (req: Request, res: Response) =>
   } catch (error) {
     logger.error('Error recalculating project man-hours', { message: (error as any)?.message });
     res.status(500).json({ success: false, message: 'Error recalculating man-hours' });
-  }
-};
-
-export const getProjectTimelineData = async (req: Request, res: Response) => {
-  try {
-    const projectId = req.params.id;
-    const project = await Project.findById(projectId);
-    
-    if (!project) {
-      return res.status(404).json({ message: 'Project not found' });
-    }
-    
-    const tasks = await Task.find({ project: projectId })
-      .populate('assignedTo', 'name email')
-      .select('title status priority dueDate createdAt');
-    
-    const timelineData = {
-      project: {
-        id: project._id,
-        name: project.name,
-        startDate: project.startDate,
-        endDate: project.endDate,
-        status: project.status
-      },
-      tasks: tasks.map(task => ({
-        id: task._id,
-        name: task.title,
-        startDate: task.createdAt,
-        endDate: task.dueDate || new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
-        progress: task.status === 'completed' ? 100 : task.status === 'in-progress' ? 50 : 0,
-        status: task.status,
-        priority: task.priority,
-        assignees: task.assignedTo
-      }))
-    };
-    
-    res.json(timelineData);
-  } catch (error) {
-    logger.error('Error fetching project timeline data', { message: error?.message });
-    res.status(500).json({ message: 'Error fetching project timeline data', error });
-  }
-};
-
-export const getAllProjectsTimelineData = async (req: Request, res: Response) => {
-  try {
-    const user = req.user;
-    if (!user) {
-      return res.status(401).json({ success: false, message: 'Authentication required' });
-    }
-
-    let query: any = {};
-    
-    // Get role name (handle both populated and unpopulated role)
-    const roleName = typeof user.role === 'object' && 'name' in user.role ? user.role.name : null;
-    const rolePermissions = (typeof user.role === 'object' && 'permissions' in user.role ? user.role.permissions : []) as string[];
-    
-    if (roleName === 'Root' || rolePermissions.includes('projects.view_all') || rolePermissions.includes('*')) {
-      query = {};
-    } else {
-      query = { $or: [
-        { owner: user._id },
-        { team: user._id },
-        { managers: user._id }
-      ] };
-    }
-
-    const projects = await Project.find(query).select('name startDate endDate status');
-    const projectIds = projects.map(p => p._id);
-    
-    // Only fetch tasks from projects the user has access to
-    const allTasks = await Task.find({ project: { $in: projectIds } })
-      .populate('assignedTo', 'name email')
-      .select('title status priority dueDate createdAt project');
-    
-    const timelineData = {
-      projects: projects.map(p => ({
-        id: p._id,
-        name: p.name,
-        startDate: p.startDate,
-        endDate: p.endDate,
-        status: p.status
-      })),
-      tasks: allTasks.map(task => ({
-        id: task._id,
-        name: task.title,
-        startDate: task.createdAt,
-        endDate: task.dueDate || new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
-        progress: task.status === 'completed' ? 100 : task.status === 'in-progress' ? 50 : 0,
-        status: task.status,
-        priority: task.priority,
-        projectId: task.project
-      }))
-    };
-    
-    res.json(timelineData);
-  } catch (error) {
-    logger.error('Error fetching all projects timeline data', { message: error?.message });
-    res.status(500).json({ message: 'Error fetching timeline data', error });
-  }
-};
-
-export const updateProjectTask = async (req: Request, res: Response) => {
-  try {
-    const { id: projectId, taskId } = req.params;
-    
-    // Validate that the project exists
-    const project = await Project.findById(projectId);
-    if (!project) {
-      return res.status(404).json({ message: 'Project not found' });
-    }
-    
-    const task = await Task.findOneAndUpdate(
-      { _id: taskId, project: projectId },
-      req.body,
-      { new: true, runValidators: true }
-    ).populate('assignedTo', 'name email')
-     .populate('assignedBy', 'name email');
-    
-    if (!task) {
-      return res.status(404).json({ message: 'Task not found' });
-    }
-    
-    // Create timeline event
-    const userId = req.body.updatedBy || task.assignedBy?.toString();
-    if (userId) {
-      await createTimelineEvent(
-        'task',
-        task._id.toString(),
-        'updated',
-        'Task Updated',
-        `Task "${task.title}" was updated`,
-        userId
-      );
-    }
-    
-    // Transform task to include projectId for frontend compatibility
-    const transformedTask = {
-      ...task.toObject(),
-      projectId: task.project.toString()
-    };
-    
-    // Emit socket events
-    const { io } = await import('../server');
-    io.emit('task:updated', transformedTask);
-    await emitProjectStats();
-    
-    // Emit dashboard stats update
-    const { RealTimeEmitter } = await import('../utils/realTimeEmitter');
-    await RealTimeEmitter.emitDashboardStats();
-    await RealTimeEmitter.emitActivityLog({
-      type: 'task',
-      message: `Task "${task.title}" updated`,
-      user: req.user?.name || 'System',
-      userId: req.user?._id?.toString(),
-      metadata: { taskId: task._id, taskTitle: task.title, status: task.status }
-    });
-    
-    res.json(transformedTask);
-  } catch (error) {
-    logger.error('Error updating project task', { message: error?.message });
-    res.status(400).json({ message: 'Error updating project task', error: error instanceof Error ? error.message : 'Unknown error' });
-  }
-};
-
-export const deleteProjectTask = async (req: Request, res: Response) => {
-  try {
-    const { id: projectId, taskId } = req.params;
-    
-    // Validate that the project exists
-    const project = await Project.findById(projectId);
-    if (!project) {
-      return res.status(404).json({ message: 'Project not found' });
-    }
-    
-    // First find the task to get its data before deletion
-    const task = await Task.findOne({ _id: taskId, project: projectId });
-    if (!task) {
-      return res.status(404).json({ message: 'Task not found' });
-    }
-    
-    // Now delete the task
-    await Task.findOneAndDelete({ _id: taskId, project: projectId });
-    
-    // Create timeline event
-    const userId = req.body.deletedBy || task.assignedBy?.toString();
-    if (userId) {
-      await createTimelineEvent(
-        'task',
-        taskId,
-        'deleted',
-        'Task Deleted',
-        `Task "${task.title}" was deleted`,
-        userId
-      );
-    }
-    
-    // Emit socket events
-    const { io } = await import('../server');
-    io.emit('task:deleted', { id: taskId });
-    await emitProjectStats();
-    
-    // Emit dashboard stats update
-    const { RealTimeEmitter } = await import('../utils/realTimeEmitter');
-    await RealTimeEmitter.emitDashboardStats();
-    await RealTimeEmitter.emitActivityLog({
-      type: 'task',
-      message: `Task "${task.title}" deleted`,
-      user: req.user?.name || 'System',
-      userId: req.user?._id?.toString(),
-      metadata: { taskId: task._id, taskTitle: task.title }
-    });
-    
-    res.json({ message: 'Task deleted successfully' });
-  } catch (error) {
-    logger.error('Error deleting project task', { message: error?.message });
-    res.status(500).json({ message: 'Error deleting project task', error: error instanceof Error ? error.message : 'Unknown error' });
-  }
-};
-
-export const getProjectTimeline = async (req: Request, res: Response) => {
-  try {
-    // Validate that the project exists
-    const project = await Project.findById(req.params.id);
-    if (!project) {
-      return res.status(404).json({ message: 'Project not found' });
-    }
-    
-    const timeline = await getEntityTimeline('project', req.params.id);
-    res.json(timeline);
-  } catch (error) {
-    logger.error('Error fetching project timeline', { message: error?.message });
-    res.status(500).json({ message: 'Error fetching project timeline', error: error instanceof Error ? error.message : 'Unknown error' });
   }
 };
 
@@ -2006,51 +1622,6 @@ export const getProjectMembers = async (req: Request, res: Response) => {
   }
 };
 
-export const getProjectActivity = async (req: Request, res: Response) => {
-  try {
-    const projectId = req.params.id;
-    const { resourceType, page = 1, limit = 50 } = req.query;
-    
-    // Validate that the project exists
-    const project = await Project.findById(projectId);
-    if (!project) {
-      return res.status(404).json({ message: 'Project not found' });
-    }
-    
-    // Import ActivityLog
-    const ActivityLog = (await import('../models/ActivityLog')).default;
-    
-    // Build query
-    const query: any = { projectId };
-    if (resourceType) query.resourceType = resourceType;
-    
-    const skip = (Number(page) - 1) * Number(limit);
-    
-    const activities = await ActivityLog.find(query)
-      .populate('user', 'name email')
-      .sort({ timestamp: -1 })
-      .skip(skip)
-      .limit(Number(limit))
-      .lean();
-    
-    const total = await ActivityLog.countDocuments(query);
-    
-    res.json({
-      success: true,
-      data: activities,
-      pagination: {
-        total,
-        page: Number(page),
-        limit: Number(limit),
-        pages: Math.ceil(total / Number(limit))
-      }
-    });
-  } catch (error) {
-    logger.error('Error fetching project activity', { message: error?.message });
-    res.status(500).json({ message: 'Error fetching project activity', error: error instanceof Error ? error.message : 'Unknown error' });
-  }
-};
-
 export const addProjectInstruction = async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
@@ -2080,7 +1651,7 @@ export const addProjectInstruction = async (req: Request, res: Response) => {
     await project.save();
     
     const { io } = await import('../server');
-    io.emit('project:instruction:added', { projectId: id, instruction });
+    await emitToProjectAudience(io, project, 'project:instruction:added', { projectId: id, instruction });
     
     res.status(201).json({ success: true, instruction });
   } catch (error) {
@@ -2112,7 +1683,7 @@ export const updateProjectInstruction = async (req: Request, res: Response) => {
     await project.save();
     
     const { io } = await import('../server');
-    io.emit('project:instruction:updated', { projectId: id, instruction });
+    await emitToProjectAudience(io, project, 'project:instruction:updated', { projectId: id, instruction });
     
     res.json({ success: true, instruction });
   } catch (error) {
@@ -2133,40 +1704,11 @@ export const deleteProjectInstruction = async (req: Request, res: Response) => {
     await project.save();
     
     const { io } = await import('../server');
-    io.emit('project:instruction:deleted', { projectId: id, instructionId });
+    await emitToProjectAudience(io, project, 'project:instruction:deleted', { projectId: id, instructionId });
     
     res.json({ success: true, message: 'Instruction deleted' });
   } catch (error) {
     res.status(500).json({ message: 'Error deleting instruction', error });
-  }
-};
-
-export const reorderTasks = async (req: Request, res: Response) => {
-  try {
-    const { id } = req.params;
-    const { tasks } = req.body;
-    
-    const project = await Project.findById(id);
-    if (!project) {
-      return res.status(404).json({ message: 'Project not found' });
-    }
-    
-    const updatePromises = tasks.map((task: any) => 
-      Task.findByIdAndUpdate(task.id, { 
-        order: task.order, 
-        column: task.column,
-        status: task.status 
-      })
-    );
-    
-    await Promise.all(updatePromises);
-    
-    const { io } = await import('../server');
-    io.emit('project:tasks:reordered', { projectId: id, tasks });
-    
-    res.json({ success: true, message: 'Tasks reordered successfully' });
-  } catch (error) {
-    res.status(500).json({ message: 'Error reordering tasks', error });
   }
 };
 
@@ -2486,7 +2028,7 @@ export const createProjectFast = async (req: Request, res: Response) => {
         // Socket emissions
         backgroundTasks.push(
           Promise.resolve().then(() => {
-            io.emit('project:created', response);
+            emitToProjectAudience(io, project, 'project:created', response);
             return Promise.all([
               RealTimeEmitter.emitDashboardStats(),
               RealTimeEmitter.emitActivityLog({

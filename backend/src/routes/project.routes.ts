@@ -1,6 +1,6 @@
 //path: backend/src/routes/project.routes.ts
 
-import { Router } from 'express';
+import { NextFunction, Request, Response, Router } from 'express';
 import {
   getAllProjects,
   getProjectById,
@@ -34,7 +34,7 @@ import {
   createProjectPhase,
   reorderProjectPhases
 } from '../controllers/projectPhaseController';
-import { cloneProject, exportProjectAsTemplate } from '../controllers/projectTemplateController';
+import { exportProjectAsTemplate } from '../controllers/projectTemplateController';
 import { getSharedFiles } from '../controllers/projectFileController';
 
 // Modular routes
@@ -47,7 +47,8 @@ import permissionRoutes from '../modules/projects/permissions/permissionRoutes';
 import activityRoutes from '../modules/projects/activity/activityRoutes';
 import { authenticateToken } from '../middleware/auth.middleware';
 import { requirePermission, requireAnyPermission } from '../middleware/rbac.middleware';
-import { checkProjectAccess, checkProjectManagementAccess } from '../middleware/projectAccess.middleware';
+import { checkProjectAccess } from '../middleware/projectAccess.middleware';
+import { requireProjectPermission } from '../middleware/projectPermission.middleware';
 import {
   validateObjectId,
   validateRequiredFields,
@@ -68,6 +69,9 @@ router.get('/minimal', requirePermission('projects.view'), getProjectsMinimal);
 // Assignable users for team/manager/assignee pickers (these refs are User).
 router.get('/users/minimal', requirePermission('projects.view'), getUsersMinimal);
 router.get('/departments/minimal', requirePermission('projects.view'), getDepartmentsMinimal);
+// Static two-segment paths are declared before the /:id routers that would otherwise capture them.
+router.get('/templates/list', getProjectTemplates);
+router.get('/shared/files', getSharedFiles);
 
 // --- Core Project Routes ---
 router.get('/stats', requirePermission('projects.view'), getProjectStats);
@@ -84,11 +88,13 @@ router.post('/',
   validateDateRange,
   createProject
 );
-import { requireProjectPermission } from '../middleware/projectPermission.middleware';
+// Archiving or cancelling needs projects.archive; any other edit or status change needs projects.edit.
+const requireStatusChangePermission = (req: Request, res: Response, next: NextFunction) =>
+  requireProjectPermission(['archived', 'cancelled'].includes(req.body?.status) ? 'projects.archive' : 'projects.edit')(req, res, next);
 
 router.put('/:id',
   validateObjectId(),
-  requireProjectPermission('projects.edit', false),
+  requireStatusChangePermission,
   validateProjectStatus,
   validatePriority,
   validateDateRange,
@@ -110,6 +116,7 @@ router.patch('/:id/status',
   checkProjectAccess,
   validateRequiredFields(['status']),
   validateProjectStatus,
+  requireStatusChangePermission,
   updateProjectStatus
 );
 
@@ -140,7 +147,6 @@ router.delete('/:id/members/:memberId',
 
 
 // --- Template & Cloning Routes ---
-router.get('/templates/list', getProjectTemplates);
 router.post('/:id/clone', validateObjectId(), requirePermission('projects.create'), cloneProjectController);
 router.get('/:id/export-template', validateObjectId(), checkProjectAccess, exportProjectAsTemplate);
 
@@ -174,10 +180,5 @@ router.put('/:id/risks', validateObjectId(), checkProjectAccess, updateProjectRi
 router.post('/:id/calculate-progress', validateObjectId(), checkProjectAccess, calculateProjectProgress);
 // Recompute planned vs actual man-hours from tasks, allocations, daily reports and attendance
 router.post('/:id/man-hours/recalculate', validateObjectId(), checkProjectAccess, recalculateProjectManHours);
-
-
-
-// --- Shared Files Route ---
-router.get('/shared/files', getSharedFiles);
 
 export default router;

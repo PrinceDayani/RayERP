@@ -1,14 +1,15 @@
 import express from 'express';
 import { closePeriod, getClosedPeriods, lockPeriod, reopenPeriod } from '../controllers/periodClosingController';
-import { protect } from '../middleware/auth.middleware';
+import { protect, requireAdminOrRoot } from '../middleware/auth.middleware';
 
 const router = express.Router();
 
 router.use(protect);
 
-router.post('/close', closePeriod);
+// Closing, locking and reopening accounting periods is restricted to administrators
+router.post('/close', requireAdminOrRoot, closePeriod);
 router.get('/', getClosedPeriods);
-router.put('/:id/lock', lockPeriod);
-router.put('/:id/reopen', reopenPeriod);
+router.put('/:id/lock', requireAdminOrRoot, lockPeriod);
+router.put('/:id/reopen', requireAdminOrRoot, reopenPeriod);
 
 export default router;

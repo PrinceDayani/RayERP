@@ -8,6 +8,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Button } from "@/components/ui/button";
 import { ArrowRightLeft, RefreshCw } from "lucide-react";
 import { Currency } from "@/types/budget";
+import api from "@/lib/api/api";
 
 interface CurrencyConverterProps {
   onConvert?: (amount: number, fromCurrency: string, toCurrency: string, convertedAmount: number) => void;
@@ -57,8 +58,9 @@ export default function CurrencyConverter({ onConvert }: CurrencyConverterProps)
 
   useEffect(() => {
     if (amount && exchangeRates[fromCurrency] && exchangeRates[toCurrency]) {
-      const inrAmount = amount / exchangeRates[fromCurrency];
-      const converted = inrAmount * exchangeRates[toCurrency];
+      // Rates are INR per one unit of the currency
+      const inrAmount = amount * exchangeRates[fromCurrency];
+      const converted = inrAmount / exchangeRates[toCurrency];
       setConvertedAmount(converted);
     }
   }, [amount, fromCurrency, toCurrency, exchangeRates]);
@@ -72,15 +74,20 @@ export default function CurrencyConverter({ onConvert }: CurrencyConverterProps)
   const handleRefreshRates = async () => {
     setLoading(true);
     try {
-      // In a real app, you would fetch from an API like exchangerate-api.com
-      // For demo purposes, we'll simulate a refresh with slight variations
+      // Overlay the latest stored exchange rates (newest first) on the reference rates
+      const { data } = await api.get('/currencies/rates');
       const updatedRates = { ...exchangeRates };
-      Object.keys(updatedRates).forEach(currency => {
-        if (currency !== 'INR') {
-          const variation = (Math.random() - 0.5) * 0.02; // ±1% variation
-          updatedRates[currency] = updatedRates[currency] * (1 + variation);
+      const seen = new Set<string>();
+      for (const r of Array.isArray(data) ? data : []) {
+        if (!(r?.rate > 0)) continue;
+        if (r.toCurrency === 'INR' && r.fromCurrency !== 'INR' && !seen.has(r.fromCurrency)) {
+          updatedRates[r.fromCurrency] = r.rate;
+          seen.add(r.fromCurrency);
+        } else if (r.fromCurrency === 'INR' && r.toCurrency !== 'INR' && !seen.has(r.toCurrency)) {
+          updatedRates[r.toCurrency] = 1 / r.rate;
+          seen.add(r.toCurrency);
         }
-      });
+      }
       setExchangeRates(updatedRates);
     } catch (error) {
       console.error("Error refreshing exchange rates:", error);
@@ -196,7 +203,7 @@ export default function CurrencyConverter({ onConvert }: CurrencyConverterProps)
         )}
 
         <div className="text-xs text-gray-500 text-center">
-          Exchange rates are for demonstration purposes only
+          Approximate reference rates. Refresh applies the latest exchange rates saved in the system.
         </div>
       </CardContent>
     </Card>

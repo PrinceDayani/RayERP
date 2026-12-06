@@ -5,6 +5,9 @@ import JournalEntry from '../models/JournalEntry';
 import ChartOfAccount from '../models/ChartOfAccount';
 import { Ledger } from '../models/Ledger';
 import { logger } from './logger';
+import { emitToBudgetAudience } from './budgetSocketEvents';
+import { emitToProjectAudience } from '../middleware/projectAccess.middleware';
+import { ADMIN_ROOM } from '../socket/auth.socket';
 
 export interface BudgetLedgerSync {
   projectId: mongoose.Types.ObjectId;
@@ -87,19 +90,20 @@ export class BudgetLedgerIntegration {
       await session.commitTransaction();
 
       // 5. Emit real-time updates
+      // Scoped emits: budget audience, project audience, and administrators for the general ledger
       const { io } = require('../server');
       if (io) {
-        io.emit('budget:updated', { 
+        await emitToBudgetAudience(budget, 'budget:updated', { 
           projectId, 
           budgetId: budget._id, 
           budget,
           type: 'expense_recorded'
         });
-        io.emit('project:ledger:updated', { 
+        await emitToProjectAudience(io, projectId, 'project:ledger:updated', { 
           projectId, 
           entry: projectJournalEntry 
         });
-        io.emit('general:ledger:updated', { 
+        io.to(ADMIN_ROOM).emit('general:ledger:updated', { 
           accountCode, 
           amount 
         });
@@ -277,10 +281,7 @@ export class BudgetLedgerIntegration {
       };
 
       // Emit real-time variance analysis
-      const { io } = require('../server');
-      if (io) {
-        io.emit('budget:variance:analysis', analysis);
-      }
+      await emitToBudgetAudience(budget, 'budget:variance:analysis', analysis);
 
       return analysis;
     } catch (error) {
@@ -367,7 +368,7 @@ export class BudgetLedgerIntegration {
       // Emit sync completion
       const { io } = require('../server');
       if (io) {
-        io.emit('budget:sync:completed', { 
+        io.to(ADMIN_ROOM).emit('budget:sync:completed', { 
           totalSynced: syncResults.filter(r => r.synced).length,
           totalErrors: syncResults.filter(r => !r.synced).length,
           results: syncResults
@@ -394,17 +395,14 @@ export class BudgetLedgerIntegration {
           
           // Check for critical alerts
           if (analysis && analysis.alerts.length > 0) {
-            const { io } = require('../server');
-            if (io) {
-              io.emit('budget:alert', {
-                budgetId: budget._id,
-                projectId: budget.projectId,
-                projectName: budget.projectName,
-                alerts: analysis.alerts,
-                severity: budget.utilizationPercentage > 100 ? 'critical' : 'warning',
-                timestamp: new Date()
-              });
-            }
+            await emitToBudgetAudience(budget, 'budget:alert', {
+              budgetId: budget._id,
+              projectId: budget.projectId,
+              projectName: budget.projectName,
+              alerts: analysis.alerts,
+              severity: budget.utilizationPercentage > 100 ? 'critical' : 'warning',
+              timestamp: new Date()
+            });
           }
         }
       } catch (error) {

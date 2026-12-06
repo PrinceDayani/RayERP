@@ -10,8 +10,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Plus } from 'lucide-react';
-
-const API_URL = process.env.NEXT_PUBLIC_API_URL || process.env.BACKEND_URL;
+import api from '@/lib/api/api';
 
 interface FinanceAccountCreationFormProps {
   onAccountCreated?: (account: any) => void;
@@ -55,16 +54,9 @@ export default function FinanceAccountCreationForm({ onAccountCreated, duplicate
 
   const fetchGroups = async () => {
     try {
-      const token = localStorage.getItem('auth-token');
-      if (!token) return;
+      const { data } = await api.get('/general-ledger/groups');
 
-      const response = await fetch(`${API_URL}/api/general-ledger/groups`, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
-
-      const data = await response.json();
-
-      if (response.ok && data.success) {
+      if (data.success) {
         const groupList = data.data || data.groups || [];
         setGroups(groupList.map((g: any) => ({ value: g._id, label: g.name })));
       }
@@ -75,18 +67,9 @@ export default function FinanceAccountCreationForm({ onAccountCreated, duplicate
 
   const fetchSubGroups = async (groupId: string) => {
     try {
-      const token = localStorage.getItem('auth-token');
-      if (!token) return;
-      
-      const response = await fetch(`${API_URL}/api/general-ledger/sub-groups?groupId=${groupId}`, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
-      
-      if (response.ok) {
-        const data = await response.json();
-        if (data.success && data.data) {
-          setSubGroups(data.data.map((sg: any) => ({ value: sg._id, label: sg.name })));
-        }
+      const { data } = await api.get('/general-ledger/sub-groups', { params: { groupId } });
+      if (data.success && data.data) {
+        setSubGroups(data.data.map((sg: any) => ({ value: sg._id, label: sg.name })));
       }
     } catch (error) {
       console.error('Error fetching sub-groups:', error);
@@ -103,21 +86,12 @@ export default function FinanceAccountCreationForm({ onAccountCreated, duplicate
 
   const fetchAccountTypes = async () => {
     try {
-      const token = localStorage.getItem('auth-token');
-      if (!token) return;
-      
-      const response = await fetch(`${API_URL}/api/accounts/types`, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
-      
-      if (response.ok) {
-        const data = await response.json();
-        if (data.success && data.data) {
-          const uniqueTypes = Array.from(
-            new Map(data.data.map((t: any) => [t.value.toUpperCase(), { value: t.value.toUpperCase(), label: t.label }])).values()
-          ) as { value: string; label: string; }[];
-          setAccountTypes(uniqueTypes);
-        }
+      const { data } = await api.get('/accounts/types');
+      if (data.success && data.data) {
+        const uniqueTypes = Array.from(
+          new Map(data.data.map((t: any) => [t.value.toUpperCase(), { value: t.value.toUpperCase(), label: t.label }])).values()
+        ) as { value: string; label: string; }[];
+        setAccountTypes(uniqueTypes);
       }
     } catch (error) {
       console.error('Error fetching account types:', error);
@@ -131,16 +105,9 @@ export default function FinanceAccountCreationForm({ onAccountCreated, duplicate
     }
     
     try {
-      const token = localStorage.getItem('auth-token');
-      const response = await fetch(`${API_URL}/api/general-ledger/groups`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify(newGroupData)
-      });
+      const { data } = await api.post('/general-ledger/groups', newGroupData);
 
-      const data = await response.json();
-
-      if (response.ok && data.success) {
+      if (data.success) {
         toast({ title: 'Success', description: 'Group created successfully' });
         setShowGroupDialog(false);
         setNewGroupData({ code: '', name: '', type: 'assets', description: '' });
@@ -150,7 +117,7 @@ export default function FinanceAccountCreationForm({ onAccountCreated, duplicate
       }
     } catch (error: any) {
       console.error('Create group error:', error);
-      toast({ title: 'Error', description: error.message, variant: 'destructive' });
+      toast({ title: 'Error', description: error?.response?.data?.message || error.message, variant: 'destructive' });
     }
   };
 
@@ -161,24 +128,13 @@ export default function FinanceAccountCreationForm({ onAccountCreated, duplicate
     }
     
     try {
-      const token = localStorage.getItem('auth-token');
-      const response = await fetch(`${API_URL}/api/general-ledger/sub-groups`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify(newSubGroupData)
-      });
-      
-      const data = await response.json();
-      if (response.ok) {
-        toast({ title: 'Success', description: 'Sub-group created successfully' });
-        setShowSubGroupDialog(false);
-        setNewSubGroupData({ code: '', name: '', groupId: '', description: '' });
-        if (selectedGroup) fetchSubGroups(selectedGroup);
-      } else {
-        throw new Error(data.message || 'Failed to create sub-group');
-      }
+      await api.post('/general-ledger/sub-groups', newSubGroupData);
+      toast({ title: 'Success', description: 'Sub-group created successfully' });
+      setShowSubGroupDialog(false);
+      setNewSubGroupData({ code: '', name: '', groupId: '', description: '' });
+      if (selectedGroup) fetchSubGroups(selectedGroup);
     } catch (error: any) {
-      toast({ title: 'Error', description: error.message, variant: 'destructive' });
+      toast({ title: 'Error', description: error?.response?.data?.message || error.message || 'Failed to create sub-group', variant: 'destructive' });
     }
   };
 
@@ -202,33 +158,13 @@ export default function FinanceAccountCreationForm({ onAccountCreated, duplicate
     }
     
     try {
-      const token = localStorage.getItem('auth-token');
-      if (!token) {
-        toast({ title: 'Error', description: 'Authentication required', variant: 'destructive' });
-        return;
-      }
-      
-      const response = await fetch(`${API_URL}/api/accounts/types`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`
-        },
-        body: JSON.stringify({ ...newTypeData, name })
-      });
-      
-      const data = await response.json();
-      
-      if (response.ok) {
-        toast({ title: 'Success', description: 'Account type created successfully' });
-        setShowTypeDialog(false);
-        setNewTypeData({ name: '', description: '', nature: 'debit' });
-        fetchAccountTypes();
-      } else {
-        throw new Error(data.message || 'Failed to create type');
-      }
+      await api.post('/accounts/types', { ...newTypeData, name });
+      toast({ title: 'Success', description: 'Account type created successfully' });
+      setShowTypeDialog(false);
+      setNewTypeData({ name: '', description: '', nature: 'debit' });
+      fetchAccountTypes();
     } catch (error: any) {
-      toast({ title: 'Error', description: error.message || 'Failed to create account type', variant: 'destructive' });
+      toast({ title: 'Error', description: error?.response?.data?.message || error.message || 'Failed to create account type', variant: 'destructive' });
     }
   };
 
@@ -298,8 +234,6 @@ export default function FinanceAccountCreationForm({ onAccountCreated, duplicate
   const handleSubmit = async (formData: any) => {
     setLoading(true);
     try {
-      const token = localStorage.getItem('auth-token');
-      
       // Normalize type to uppercase
       if (formData.type) {
         formData.type = formData.type.toUpperCase();
@@ -319,22 +253,13 @@ export default function FinanceAccountCreationForm({ onAccountCreated, duplicate
           return;
         }
         
-        const contactResponse = await fetch(`${API_URL}/api/contacts`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${token}`
-          },
-          body: JSON.stringify({
-            ...contactData,
-            isCustomer,
-            visibilityLevel: 'personal',
-            contactType: isCustomer ? 'client' : 'personal',
-            status: 'active'
-          })
+        const { data: contactResult } = await api.post('/contacts', {
+          ...contactData,
+          isCustomer,
+          visibilityLevel: 'personal',
+          contactType: isCustomer ? 'client' : 'personal',
+          status: 'active'
         });
-        
-        const contactResult = await contactResponse.json();
         if (contactResult.success) {
           contactId = contactResult.data._id;
           toast({ title: "Success", description: `Contact created${isCustomer ? ' as customer' : ''}` });
@@ -350,16 +275,7 @@ export default function FinanceAccountCreationForm({ onAccountCreated, duplicate
         linkedContact: contactId
       };
       
-      const response = await fetch(`${API_URL}/api/accounts`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`
-        },
-        body: JSON.stringify(accountPayload)
-      });
-
-      const data = await response.json();
+      const { data } = await api.post('/accounts', accountPayload);
       
       if (data.success) {
         toast({ title: "Success", description: "Account created successfully" });
@@ -369,7 +285,7 @@ export default function FinanceAccountCreationForm({ onAccountCreated, duplicate
       }
     } catch (error: any) {
       console.error('Account creation error:', error);
-      toast({ title: "Error", description: error.message || "Failed to create account", variant: "destructive" });
+      toast({ title: "Error", description: error?.response?.data?.message || error.message || "Failed to create account", variant: "destructive" });
     } finally {
       setLoading(false);
     }

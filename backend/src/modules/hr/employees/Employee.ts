@@ -16,7 +16,9 @@ export interface IDocument {
   _id?: mongoose.Types.ObjectId;
   name: string;
   type: 'Resume' | 'Certificate' | 'ID' | 'Other';
+  // Storage locator, not a public link: read back through the employee document download route.
   url: string;
+  mimeType?: string;
   size: number;
   uploadDate: Date;
 }
@@ -277,6 +279,7 @@ const employeeSchema = new Schema<IEmployee>({
     name: { type: String, required: true },
     type: { type: String, enum: ['Resume', 'Certificate', 'ID', 'Other'], required: true },
     url: { type: String, required: true },
+    mimeType: { type: String },
     size: { type: Number, required: true },
     uploadDate: { type: Date, default: Date.now }
   }],
@@ -301,7 +304,8 @@ const employeeSchema = new Schema<IEmployee>({
   // Org tier for approvals and team views; `manager` is who they report to
   // (team member -> team leader -> management; office -> management).
   tier: { type: String, enum: EMPLOYEE_TIERS },
-  user: { type: Schema.Types.ObjectId, ref: 'User', required: true }
+  // The 1:1 Employee -> User bridge: at most one Employee per User (unique index).
+  user: { type: Schema.Types.ObjectId, ref: 'User', required: true, unique: true }
 }, { timestamps: true });
 
 // Directory filters run on these columns.

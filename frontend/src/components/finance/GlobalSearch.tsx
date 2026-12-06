@@ -6,8 +6,7 @@ import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { useRouter } from 'next/navigation';
 import { Search, FileText, Building2 } from 'lucide-react';
-
-const API_URL = process.env.NEXT_PUBLIC_API_URL || process.env.BACKEND_URL;
+import api from '@/lib/api/api';
 
 interface GlobalSearchProps {
   open: boolean;
@@ -46,17 +45,8 @@ export default function GlobalSearch({ open, onOpenChange, type }: GlobalSearchP
   const fetchResults = async () => {
     try {
       setLoading(true);
-      const token = localStorage.getItem('auth-token');
-      
-      const endpoint = type === 'account' 
-        ? `${API_URL}/api/accounts?search=${search}&limit=10`
-        : `${API_URL}/api/journal-entries?search=${search}&limit=10`;
-
-      const response = await fetch(endpoint, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
-
-      const data = await response.json();
+      const endpoint = type === 'account' ? '/accounts' : '/journal-entries';
+      const { data } = await api.get(endpoint, { params: { search, limit: 10 } });
       setResults(data.data || []);
       setSelectedIndex(0);
     } catch (error) {

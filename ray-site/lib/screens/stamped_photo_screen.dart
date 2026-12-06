@@ -12,11 +12,14 @@ import '../widgets/attendance_widgets.dart';
 /// Shown after a check-in/out or site report. Opens the share sheet straight away so the user can
 /// pick their site WhatsApp group (apps cannot post into a WhatsApp group directly).
 class StampedPhotoScreen extends StatefulWidget {
-  const StampedPhotoScreen({super.key, required this.photo, required this.details, required this.title});
+  const StampedPhotoScreen({super.key, required this.photo, required this.details, required this.title, this.prompt});
 
   final File photo;
   final GeoStampDetails details;
   final String title;
+
+  /// Text above the share button; defaults to the "not uploaded anywhere else" prompt.
+  final String? prompt;
 
   @override
   State<StampedPhotoScreen> createState() => _StampedPhotoScreenState();
@@ -60,7 +63,7 @@ class _StampedPhotoScreenState extends State<StampedPhotoScreen> {
               padding: const EdgeInsets.all(16),
               child: Column(
                 children: [
-                  Text(l10n.sharePrompt, textAlign: TextAlign.center, style: Theme.of(context).textTheme.bodyMedium),
+                  Text(widget.prompt ?? l10n.sharePrompt, textAlign: TextAlign.center, style: Theme.of(context).textTheme.bodyMedium),
                   const SizedBox(height: 12),
                   PrimaryButton(icon: Icons.share, label: l10n.shareToWhatsApp, onPressed: _share),
                   const SizedBox(height: 4),

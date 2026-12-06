@@ -17,11 +17,11 @@ export const getUserProjectIds = async (userId: string): Promise<mongoose.Types.
     return cached.projectIds;
   }
 
+  // Project.owner / managers / team are User ids.
   const projectIds = await Project.find({
     $or: [
       { team: userId },
-      { members: userId },
-      { manager: userId },
+      { managers: userId },
       { owner: userId }
     ]
   }).distinct('_id');

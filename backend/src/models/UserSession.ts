@@ -5,6 +5,8 @@ export interface IUserSession extends Document {
     user: mongoose.Types.ObjectId;
     tokenHash: string;
     refreshTokenHash: string;
+    previousRefreshTokenHash?: string;
+    refreshRotatedAt?: Date;
     sessionId: string;
     deviceInfo: {
         userAgent: string;
@@ -70,6 +72,17 @@ const userSessionSchema = new Schema<IUserSession>(
             required: true,
             unique: true,
             index: true
+        },
+        // The refresh token replaced by the last rotation. Accepted only for a short
+        // grace period after refreshRotatedAt, so concurrent refreshes don't sign out.
+        previousRefreshTokenHash: {
+            type: String,
+            index: true,
+            sparse: true,
+            select: false
+        },
+        refreshRotatedAt: {
+            type: Date
         },
         sessionId: {
             type: String,

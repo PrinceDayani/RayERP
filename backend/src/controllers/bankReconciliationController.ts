@@ -3,42 +3,7 @@ import mongoose from 'mongoose';
 import ChartOfAccount from '../models/ChartOfAccount';
 import { Ledger } from '../models/Ledger';
 import { logger } from '../utils/logger';
-
-interface IBankStatement extends mongoose.Document {
-  accountId: mongoose.Types.ObjectId;
-  statementDate: Date;
-  openingBalance: number;
-  closingBalance: number;
-  transactions: {
-    date: Date;
-    description: string;
-    reference: string;
-    debit: number;
-    credit: number;
-    balance: number;
-  }[];
-  uploadedBy: mongoose.Types.ObjectId;
-  status: 'pending' | 'reconciled' | 'partial';
-}
-
-const BankStatementSchema = new mongoose.Schema<IBankStatement>({
-  accountId: { type: mongoose.Schema.Types.ObjectId, ref: 'Account', required: true },
-  statementDate: { type: Date, required: true },
-  openingBalance: { type: Number, required: true },
-  closingBalance: { type: Number, required: true },
-  transactions: [{
-    date: Date,
-    description: String,
-    reference: String,
-    debit: { type: Number, default: 0 },
-    credit: { type: Number, default: 0 },
-    balance: Number
-  }],
-  uploadedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
-  status: { type: String, enum: ['pending', 'reconciled', 'partial'], default: 'pending' }
-}, { timestamps: true });
-
-const BankStatement = mongoose.model<IBankStatement>('BankStatement', BankStatementSchema);
+import BankStatement from '../models/BankStatement';
 
 interface IReconciliation extends mongoose.Document {
   accountId: mongoose.Types.ObjectId;
@@ -59,7 +24,7 @@ interface IReconciliation extends mongoose.Document {
 }
 
 const ReconciliationSchema = new mongoose.Schema<IReconciliation>({
-  accountId: { type: mongoose.Schema.Types.ObjectId, ref: 'Account', required: true },
+  accountId: { type: mongoose.Schema.Types.ObjectId, ref: 'ChartOfAccount', required: true },
   statementId: { type: mongoose.Schema.Types.ObjectId, ref: 'BankStatement', required: true },
   reconciliationDate: { type: Date, default: Date.now },
   bookBalance: { type: Number, required: true },
@@ -243,15 +208,19 @@ export const completeReconciliation = async (req: Request, res: Response) => {
 export const getReconciliations = async (req: Request, res: Response) => {
   try {
     const { accountId, status } = req.query;
+    const limit = Math.min(Math.max(parseInt(String(req.query.limit), 10) || 50, 1), 100);
+    const page = Math.max(parseInt(String(req.query.page), 10) || 1, 1);
     const query: any = {};
-    if (accountId) query.accountId = accountId;
-    if (status) query.status = status;
+    if (accountId) query.accountId = String(accountId);
+    if (status) query.status = String(status);
 
     const reconciliations = await Reconciliation.find(query)
       .populate('accountId', 'code name')
       .populate('statementId')
       .populate('reconciledBy', 'name email')
-      .sort({ reconciliationDate: -1 });
+      .sort({ reconciliationDate: -1 })
+      .skip((page - 1) * limit)
+      .limit(limit);
 
     res.json({ success: true, data: reconciliations });
   } catch (error) {
@@ -263,13 +232,17 @@ export const getReconciliations = async (req: Request, res: Response) => {
 export const getBankStatements = async (req: Request, res: Response) => {
   try {
     const { accountId } = req.query;
+    const limit = Math.min(Math.max(parseInt(String(req.query.limit), 10) || 50, 1), 100);
+    const page = Math.max(parseInt(String(req.query.page), 10) || 1, 1);
     const query: any = {};
-    if (accountId) query.accountId = accountId;
+    if (accountId) query.accountId = String(accountId);
 
     const statements = await BankStatement.find(query)
       .populate('accountId', 'code name')
       .populate('uploadedBy', 'name email')
-      .sort({ statementDate: -1 });
+      .sort({ statementDate: -1 })
+      .skip((page - 1) * limit)
+      .limit(limit);
 
     res.json({ success: true, data: statements });
   } catch (error) {

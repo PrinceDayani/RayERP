@@ -3,7 +3,7 @@ import io, { Socket } from "socket.io-client";
 import { useEffect, useState } from "react";
 import { checkServerHealth } from "../utils/socketHealth";
 import { logServerStatus } from "../utils/serverStatus";
-import { getSocketConfig, shouldEnableSocket } from "./socketConfig";
+import { getSocketConfig, shouldEnableSocket, socketAuth } from "./socketConfig";
 
 type SocketType = Socket;
 
@@ -80,7 +80,10 @@ export const initializeSocket = async (token?: string): Promise<SocketType | nul
                       authToken.trim() !== '' ? authToken : undefined;
     
     socket = io(API_URL, {
-      auth: validToken ? { token: validToken } : undefined,
+      auth: validToken ? (cb: (data: { token?: string }) => void) => {
+        // Prefer the latest token on reconnect; fall back to the one this call was given
+        socketAuth((fresh) => cb(fresh.token ? fresh : { token: validToken }));
+      } : socketAuth,
       ...config,
       // In production, prefer polling to avoid WebSocket upgrade issues on AWS App Runner
       transports: process.env.NODE_ENV === 'production' ? ['polling'] : config.transports

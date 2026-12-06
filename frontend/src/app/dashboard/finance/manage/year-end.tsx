@@ -7,7 +7,7 @@ import { Badge } from '@/components/ui/badge';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Lock, Unlock } from 'lucide-react';
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL  || process.env.BACKEND_URL;
+import api from '@/lib/api/api';
 
 export default function YearEndClosing() {
   const [years, setYears] = useState([]);
@@ -15,21 +15,22 @@ export default function YearEndClosing() {
   useEffect(() => { fetchYears(); }, []);
 
   const fetchYears = async () => {
-    const token = localStorage.getItem('auth-token');
-    const res = await fetch(`${API_URL}/api/finance-advanced/financial-years`, { headers: { Authorization: `Bearer ${token}` } });
-    setYears((await res.json()).years || []);
+    try {
+      const res = await api.get('/finance-advanced/financial-years');
+      setYears(res.data.years || []);
+    } catch (error: any) {
+      alert(error?.response?.data?.message || 'Failed to load financial years');
+    }
   };
 
   const closeYear = async (yearId: string, yearName: string) => {
     if (!confirm(`Close financial year ${yearName}? This will transfer balances to next year.`)) return;
-    const token = localStorage.getItem('auth-token');
-    const res = await fetch(`${API_URL}/api/finance-advanced/financial-years/close`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ yearId })
-    });
-    const data = await res.json();
-    alert(data.message);
+    try {
+      const { data } = await api.post('/finance-advanced/financial-years/close', { yearId });
+      alert(data.message);
+    } catch (error: any) {
+      alert(error?.response?.data?.message || 'Failed to close financial year');
+    }
     fetchYears();
   };
 

@@ -15,11 +15,12 @@ import { Spinner } from '@/components/ui/spinner';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { Plus, FileText, Trash2, Upload, Download, Copy, AlertTriangle, CheckCircle, Paperclip, X, Save, Zap, FileSpreadsheet, Keyboard, Calculator, Eye, Link } from 'lucide-react';
-import axios from 'axios';
+import api from '@/lib/api/api';
 import { AccountSelector } from './AccountSelector';
 import { ReferenceSelector } from './ReferenceSelector';
 import CreateReference from './CreateReference';
 import { useCurrency } from '@/contexts/CurrencyContext';
+import { useAuth } from '@/contexts/AuthContext';
 import { toast } from '@/hooks/use-toast';
 const API_URL = process.env.NEXT_PUBLIC_API_URL  || process.env.BACKEND_URL;
 
@@ -29,6 +30,9 @@ const JournalEntry = () => {
   const prefilledAccountId = searchParams.get('accountId');
   const { accounts, loading, fetchAccounts, createJournalEntry } = useGeneralLedger();
   const { formatCurrency: formatAmount } = useCurrency();
+  const { user } = useAuth();
+  // Drafts are stored per signed-in user so a shared browser never restores another user's entry
+  const draftKey = user?._id ? `journal-draft:${user._id}` : null;
   
   const [formData, setFormData] = useState({
     date: new Date().toISOString().split('T')[0],
@@ -61,25 +65,29 @@ const JournalEntry = () => {
 
   // Auto-save draft
   useEffect(() => {
+    if (!draftKey) return;
     const timer = setInterval(() => {
       if (formData.lines.some(l => l.accountId || l.debit || l.credit)) {
-        localStorage.setItem('journal-draft', JSON.stringify(formData));
+        localStorage.setItem(draftKey, JSON.stringify(formData));
       }
     }, 30000);
     return () => clearInterval(timer);
-  }, [formData]);
+  }, [formData, draftKey]);
 
-  // Load draft on mount
+  // Load the signed-in user's draft once their identity is known
   useEffect(() => {
-    const draft = localStorage.getItem('journal-draft');
-    if (draft && !editId) {
+    // Remove the old unscoped draft, which any user on this browser could restore
+    localStorage.removeItem('journal-draft');
+    if (!draftKey || editId) return;
+    const draft = localStorage.getItem(draftKey);
+    if (draft) {
       const parsed = JSON.parse(draft);
       if (parsed.lines.some((l: any) => l.accountId)) {
         toast({ title: 'Draft Loaded', description: 'Your previous draft has been restored' });
         setFormData(parsed);
       }
     }
-  }, []);
+  }, [draftKey]);
 
   useCreateEntryShortcut(() => {
     resetForm();
@@ -174,10 +182,7 @@ const JournalEntry = () => {
 
   const loadEntryForEdit = async (id: string) => {
     try {
-      const token = localStorage.getItem('auth-token');
-      const res = await axios.get(`${API_URL}/api/journal-entries/${id}`, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
+      const res = await api.get(`/journal-entries/${id}`);
       const entry = res.data.data || res.data;
       setFormData({
         date: new Date(entry.entryDate || entry.date).toISOString().split('T')[0],
@@ -206,21 +211,16 @@ const JournalEntry = () => {
 
   const fetchTemplates = async () => {
     try {
-      const token = localStorage.getItem('auth-token');
-      const res = await axios.get(`${API_URL}/api/journal-entry-templates`, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
+      const res = await api.get('/journal-entry-templates');
       setTemplates(res.data.data || []);
-    } catch (error) {}
+    } catch (error) {
+      console.error('Failed to load templates:', error);
+    }
   };
 
   const fetchRecentEntries = async () => {
     try {
-      const token = localStorage.getItem('auth-token');
-      if (!token) return;
-      const res = await axios.get(`${API_URL}/api/journal-entries`, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
+      const res = await api.get('/journal-entries');
       const entries = res.data.data || res.data || [];
       setRecentEntries(entries.slice(0, 5));
     } catch (error) {
@@ -362,22 +362,17 @@ const JournalEntry = () => {
     const templateName = prompt('Enter template name:');
     if (!templateName) return;
     try {
-      const token = localStorage.getItem('auth-token');
-      if (!token) {
-        toast({ title: 'Error', description: 'Authentication required', variant: 'destructive' });
-        return;
-      }
-      await axios.post(`${API_URL}/api/journal-entry-templates`, {
+      await api.post('/journal-entry-templates', {
         name: templateName,
         description: formData.description,
         category: 'CUSTOM',
         lines: formData.lines.map(l => ({ account: l.accountId, description: l.description })),
         variables: []
-      }, { headers: { Authorization: `Bearer ${token}` } });
+      });
       toast({ title: 'Success', description: 'Template saved successfully' });
       fetchTemplates();
-    } catch (error) {
-      toast({ title: 'Error', description: 'Failed to save template', variant: 'destructive' });
+    } catch (error: any) {
+      toast({ title: 'Error', description: error?.response?.data?.message || 'Failed to save template', variant: 'destructive' });
     }
   };
 
@@ -417,15 +412,10 @@ const JournalEntry = () => {
       return;
     }
     try {
-      const token = localStorage.getItem('auth-token');
-      if (!token) {
-        toast({ title: 'Error', description: 'Authentication required', variant: 'destructive' });
-        return;
-      }
       const formData = new FormData();
       formData.append('file', csvFile);
-      const res = await axios.post(`${API_URL}/api/journal-entries/bulk-import`, formData, {
-        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'multipart/form-data' }
+      const res = await api.post('/journal-entries/bulk-import', formData, {
+        headers: { 'Content-Type': 'multipart/form-data' }
       });
       toast({ title: 'Success', description: `${res.data.data.length} entries imported successfully` });
       setShowBatchDialog(false);
@@ -477,16 +467,10 @@ const JournalEntry = () => {
 
     setSubmitting(true);
     try {
-      const token = localStorage.getItem('auth-token');
-      if (!token) {
-        toast({ title: 'Error', description: 'Authentication required', variant: 'destructive' });
-        return;
-      }
-      
       const method = editingId ? 'put' : 'post';
-      const url = editingId ? `${API_URL}/api/journal-entries/${editingId}` : `${API_URL}/api/journal-entries`;
+      const url = editingId ? `/journal-entries/${editingId}` : '/journal-entries';
       
-      const res = await axios[method](url, {
+      const res = await api[method](url, {
         ...formData,
         entryDate: formData.date,
         lines: validLines.map(line => ({
@@ -500,20 +484,16 @@ const JournalEntry = () => {
         })),
         totalDebit: totalDebits,
         totalCredit: totalCredits
-      }, { headers: { Authorization: `Bearer ${token}` } });
+      });
 
       const entryId = res.data.data?._id || res.data._id;
       
       try {
-        await axios.post(`${API_URL}/api/general-ledger/journal-entries/${entryId}/post`, {}, {
-          headers: { Authorization: `Bearer ${token}` }
-        });
+        await api.post(`/general-ledger/journal-entries/${entryId}/post`, {});
         
         // Auto-create/allocate references
         try {
-          await axios.post(`${API_URL}/api/reference-payments/auto-create-from-je/${entryId}`, {}, {
-            headers: { Authorization: `Bearer ${token}` }
-          });
+          await api.post(`/reference-payments/auto-create-from-je/${entryId}`, {});
         } catch (refError: any) {
           console.error('Reference creation warning:', refError);
           toast({ title: 'Warning', description: 'Entry posted but reference processing had issues', variant: 'destructive' });
@@ -526,14 +506,14 @@ const JournalEntry = () => {
         for (const file of attachments) {
           const fd = new FormData();
           fd.append('file', file);
-          await axios.post(`${API_URL}/api/journal-entries/${entryId}/attachment`, fd, {
-            headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'multipart/form-data' }
+          await api.post(`/journal-entries/${entryId}/attachment`, fd, {
+            headers: { 'Content-Type': 'multipart/form-data' }
           });
         }
       }
 
       toast({ title: 'Success', description: editingId ? 'Journal entry updated successfully' : 'Journal entry created and posted successfully' });
-      localStorage.removeItem('journal-draft');
+      if (draftKey) localStorage.removeItem(draftKey);
       await fetchRecentEntries();
       resetForm();
       setEditingId(null);
@@ -935,7 +915,7 @@ const JournalEntry = () => {
 
               {/* Action Buttons */}
               <div className="flex justify-between items-center pt-6 border-t">
-                <Button type="button" variant="ghost" size="sm" onClick={() => localStorage.removeItem('journal-draft')}>
+                <Button type="button" variant="ghost" size="sm" onClick={() => { if (draftKey) localStorage.removeItem(draftKey); }}>
                   <Trash2 className="w-4 h-4 mr-2" />Clear Draft
                 </Button>
                 <div className="flex gap-4">

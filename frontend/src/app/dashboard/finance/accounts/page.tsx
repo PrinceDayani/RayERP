@@ -28,8 +28,7 @@ import {
   RefreshCw,
   MapPin
 } from 'lucide-react';
-
-const API_URL = process.env.NEXT_PUBLIC_API_URL || process.env.BACKEND_URL;
+import api from '@/lib/api/api';
 
 interface Account {
   _id: string;
@@ -117,7 +116,6 @@ export default function AccountsPage() {
   const fetchAccounts = async () => {
     try {
       setLoading(true);
-      const token = localStorage.getItem('auth-token');
       const params = new URLSearchParams({
         page: pagination.page.toString(),
         limit: '100',
@@ -125,11 +123,7 @@ export default function AccountsPage() {
         ...(typeFilter && typeFilter !== 'all' && { type: typeFilter })
       });
 
-      const response = await fetch(`${API_URL}/api/accounts?${params}`, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
-
-      const data = await response.json();
+      const { data } = await api.get(`/accounts?${params}`);
       if (data.success && data.data) {
         setAccounts(data.data);
         setPagination(prev => ({ 
@@ -152,16 +146,7 @@ export default function AccountsPage() {
 
   const handleDuplicateAccount = async (account: Account) => {
     try {
-      const token = localStorage.getItem('auth-token');
-      const response = await fetch(`${API_URL}/api/accounts/${account._id}/duplicate`, {
-        method: 'POST',
-        headers: { 
-          'Authorization': `Bearer ${token}`,
-          'Content-Type': 'application/json'
-        }
-      });
-
-      const data = await response.json();
+      const { data } = await api.post(`/accounts/${account._id}/duplicate`);
       if (data.success) {
         toast({
           title: "Success",
@@ -174,7 +159,7 @@ export default function AccountsPage() {
     } catch (error: any) {
       toast({
         title: "Error",
-        description: error.message || "Failed to duplicate account",
+        description: error?.response?.data?.message || error.message || "Failed to duplicate account",
         variant: "destructive"
       });
     }
@@ -184,16 +169,7 @@ export default function AccountsPage() {
     if (!confirm('Are you sure you want to deactivate this account?')) return;
 
     try {
-      const token = localStorage.getItem('auth-token');
-      const response = await fetch(`${API_URL}/api/accounts/${accountId}`, {
-        method: 'DELETE',
-        headers: { 
-          'Authorization': `Bearer ${token}`,
-          'Content-Type': 'application/json'
-        }
-      });
-
-      const data = await response.json();
+      const { data } = await api.delete(`/accounts/${accountId}`);
       if (data.success) {
         toast({
           title: "Success",
@@ -206,7 +182,7 @@ export default function AccountsPage() {
     } catch (error: any) {
       toast({
         title: "Error",
-        description: error.message || "Failed to deactivate account",
+        description: error?.response?.data?.message || error.message || "Failed to deactivate account",
         variant: "destructive"
       });
     }

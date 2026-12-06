@@ -172,7 +172,7 @@ const milestoneBillingSchema = new Schema<IMilestoneBilling>({
   retentionHeld: { type: Number, default: 0, min: 0 },
   retentionReleased: { type: Number, default: 0, min: 0 },
   
-  currency: { type: String, default: 'USD', trim: true, uppercase: true, required: true },
+  currency: { type: String, default: 'INR', trim: true, uppercase: true, required: true },
   
   paymentRecords: [paymentRecordSchema],
   auditTrail: [billingAuditEntrySchema],

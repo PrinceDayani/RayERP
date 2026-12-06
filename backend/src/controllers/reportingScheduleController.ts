@@ -4,6 +4,7 @@ import ReportingSchedule, { IReportTemplate, TemplateFieldType } from '../models
 import Project from '../models/Project';
 import { getAccessibleProjectIdsForUser } from '../middleware/projectAccess.middleware';
 import { logger } from '../utils/logger';
+import { isAdmin } from '../utils/effectivePermissions';
 
 const ALLOWED_FIELD_TYPES: TemplateFieldType[] = ['text', 'number', 'select', 'date', 'photo'];
 const ALLOWED_ACTIVITY_CATEGORIES = ['construction', 'procurement', 'design', 'inspection', 'administrative', 'other'];
@@ -118,10 +119,9 @@ export const upsertReportingSchedule = async (req: Request, res: Response) => {
 
     const isManager = !!project.managers?.some(m => m.toString() === user._id.toString());
     const isOwner = project.owner.toString() === user._id.toString();
-    const userRole = user.role as any;
-    const isAdmin = userRole?.level >= 80 || userRole?.name?.toLowerCase() === 'root';
+    const admin = await isAdmin(user);
 
-    if (!isManager && !isOwner && !isAdmin) {
+    if (!isManager && !isOwner && !admin) {
       return res.status(403).json({ success: false, message: 'Only project managers can configure reporting schedules' });
     }
 

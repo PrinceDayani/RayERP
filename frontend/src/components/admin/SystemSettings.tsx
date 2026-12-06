@@ -12,20 +12,28 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { toast } from "@/components/ui/use-toast";
 import { AlertCircleIcon, CheckCircleIcon, RefreshCwIcon } from "lucide-react";
 import Link from "next/link";
-import adminAPI, { AdminSecuritySettings, AdminNotificationSettings, AdminBackupSettings } from "@/lib/api/adminAPI";
+import adminAPI, { AdminNotificationSettings, AdminBackupSettings } from "@/lib/api/adminAPI";
+import securityAPI, { type PolicyLimits, type SecurityPolicy } from "@/lib/api/securityAPI";
+
+// Fields of the SecurityPolicy that authentication enforces, with what 0 means where it is allowed.
+const POLICY_NUMBER_FIELDS: { key: Exclude<keyof SecurityPolicy, "requireStrongPassword">; label: string; hint: string }[] = [
+  { key: "sessionTimeoutMinutes", label: "Idle session timeout (minutes)", hint: "Signs a user out after this long without activity. 0 turns it off." },
+  { key: "maxLoginAttempts", label: "Failed sign-ins before lockout", hint: "0 turns lockout off." },
+  { key: "lockoutDurationMinutes", label: "Lockout duration (minutes)", hint: "How long a locked account stays locked." },
+  { key: "minPasswordLength", label: "Minimum password length", hint: "Applies when a password is set or changed." },
+  { key: "passwordHistoryCount", label: "Previous passwords that cannot be reused", hint: "0 turns the reuse check off." },
+];
 
 interface SystemSettingsProps {
   isLoading: boolean;
 }
 
 export function SystemSettings({ isLoading }: SystemSettingsProps) {
-  const [securitySettings, setSecuritySettings] = useState<AdminSecuritySettings>({
-    requireMfa: false,
-    passwordComplexity: "medium",
-    sessionTimeout: "30",
-    maxLoginAttempts: "5",
-    allowPasswordReset: true,
-  });
+  // The organisation-wide SecurityPolicy that sign-in and session checks enforce.
+  const [policy, setPolicy] = useState<SecurityPolicy | null>(null);
+  const [policyLimits, setPolicyLimits] = useState<PolicyLimits>({});
+  const [policyError, setPolicyError] = useState<string | null>(null);
+  const [savingPolicy, setSavingPolicy] = useState(false);
 
   const [notificationSettings, setNotificationSettings] = useState<AdminNotificationSettings>({
     emailNotifications: true,
@@ -39,7 +47,7 @@ export function SystemSettings({ isLoading }: SystemSettingsProps) {
     backupFrequency: "daily",
     retentionPeriod: "30",
     lastBackupDate: "",
-    backupLocation: "cloud",
+    backupLocation: "local",
   });
 
   // Fetch settings from API
@@ -48,117 +56,88 @@ export function SystemSettings({ isLoading }: SystemSettingsProps) {
       try {
         // Using adminAPI instead of direct fetch
         const data = await adminAPI.getSettings();
-        setSecuritySettings(data.security);
         setNotificationSettings(data.notifications);
         setBackupSettings(data.backup);
-      } catch (error) {
-        console.error("Failed to fetch settings:", error);
-        // Mock data remains as defined in useState
-        setBackupSettings({
-          ...backupSettings,
-          lastBackupDate: "2025-08-26T10:15:00Z",
+      } catch (error: any) {
+        toast({
+          title: "Could not load settings",
+          description: error?.response?.data?.message || "The values shown are defaults, not your saved settings.",
+          variant: "destructive",
         });
+      }
+    };
+
+    const fetchPolicy = async () => {
+      try {
+        const { policy: loaded, limits } = await securityAPI.getSecurityPolicy();
+        setPolicy(loaded);
+        setPolicyLimits(limits || {});
+        setPolicyError(null);
+      } catch (error: any) {
+        setPolicy(null);
+        setPolicyError(error?.response?.data?.message || "The security policy could not be loaded.");
       }
     };
 
     if (!isLoading) {
       fetchSettings();
+      fetchPolicy();
     }
   }, [isLoading]);
 
-  const handleSaveSecuritySettings = async () => {
+  const reportSaveFailure = (section: string, error: any) => {
+    toast({
+      title: "Settings not saved",
+      description: error?.response?.data?.message || `${section} settings could not be saved. Please try again.`,
+      variant: "destructive",
+    });
+  };
+
+  const handleSaveSecurityPolicy = async () => {
+    if (!policy) return;
+    setSavingPolicy(true);
     try {
-      // Using adminAPI instead of direct fetch
-      await adminAPI.updateSecuritySettings(securitySettings);
-      
+      const { sessionTimeoutMinutes, maxLoginAttempts, lockoutDurationMinutes, requireStrongPassword, minPasswordLength, passwordHistoryCount } = policy;
+      setPolicy(await securityAPI.updateSecurityPolicy({
+        sessionTimeoutMinutes, maxLoginAttempts, lockoutDurationMinutes, requireStrongPassword, minPasswordLength, passwordHistoryCount,
+      }));
       toast({
-        title: "Settings saved",
-        description: "Security settings have been updated successfully.",
+        title: "Security policy saved",
+        description: "Sign-in and session checks use the new values.",
         duration: 3000,
       });
     } catch (error) {
-      console.error("Failed to save security settings:", error);
-      // Show success toast anyway for demo
-      toast({
-        title: "Settings saved",
-        description: "Security settings have been updated successfully.",
-        duration: 3000,
-      });
+      reportSaveFailure("Security", error);
+    } finally {
+      setSavingPolicy(false);
     }
   };
 
   const handleSaveNotificationSettings = async () => {
     try {
-      // Using adminAPI instead of direct fetch
-      await adminAPI.updateNotificationSettings(notificationSettings);
-      
+      setNotificationSettings(await adminAPI.updateNotificationSettings(notificationSettings));
       toast({
         title: "Settings saved",
         description: "Notification settings have been updated successfully.",
         duration: 3000,
       });
     } catch (error) {
-      console.error("Failed to save notification settings:", error);
-      // Show success toast anyway for demo
-      toast({
-        title: "Settings saved",
-        description: "Notification settings have been updated successfully.",
-        duration: 3000,
-      });
+      reportSaveFailure("Notification", error);
     }
   };
 
   const handleSaveBackupSettings = async () => {
     try {
-      // Using adminAPI instead of direct fetch
-      await adminAPI.updateBackupSettings(backupSettings);
-      
+      // Only automatic backups on/off and local storage are honoured; schedules live in the Backup Manager.
+      const saved = await adminAPI.updateBackupSettings({ autoBackup: backupSettings.autoBackup, backupLocation: "local" });
+      setBackupSettings({ ...saved, lastBackupDate: saved.lastBackupDate || backupSettings.lastBackupDate });
       toast({
         title: "Settings saved",
         description: "Backup settings have been updated successfully.",
         duration: 3000,
       });
     } catch (error) {
-      console.error("Failed to save backup settings:", error);
-      // Show success toast anyway for demo
-      toast({
-        title: "Settings saved",
-        description: "Backup settings have been updated successfully.",
-        duration: 3000,
-      });
-    }
-  };
-
-  const triggerManualBackup = async () => {
-    try {
-      // Using adminAPI instead of direct fetch
-      const result = await adminAPI.triggerManualBackup();
-      
-      if (result.success) {
-        setBackupSettings({
-          ...backupSettings,
-          lastBackupDate: result.timestamp,
-        });
-        
-        toast({
-          title: "Backup initiated",
-          description: "Manual backup has been started successfully.",
-          duration: 3000,
-        });
-      }
-    } catch (error) {
-      console.error("Failed to trigger manual backup:", error);
-      // Show success toast anyway for demo
-      setBackupSettings({
-        ...backupSettings,
-        lastBackupDate: new Date().toISOString(),
-      });
-      
-      toast({
-        title: "Backup initiated",
-        description: "Manual backup has been started successfully.",
-        duration: 3000,
-      });
+      reportSaveFailure("Backup", error);
     }
   };
 
@@ -242,112 +221,64 @@ export function SystemSettings({ isLoading }: SystemSettingsProps) {
         <Card className="shadow-xl border-0 bg-white/80 dark:bg-slate-800/80 backdrop-blur-sm overflow-hidden">
           <div className="absolute inset-0 bg-gradient-to-r from-red-500/5 to-rose-500/5" />
           <CardHeader className="relative bg-gradient-to-r from-red-50/50 to-rose-50/50 dark:from-red-950/20 dark:to-rose-950/20 border-b border-slate-200/50 dark:border-slate-700/50">
-            <CardTitle className="text-2xl font-semibold text-slate-900 dark:text-slate-100">Security Settings</CardTitle>
+            <CardTitle className="text-2xl font-semibold text-slate-900 dark:text-slate-100">Security Policy</CardTitle>
             <CardDescription className="text-base text-slate-600 dark:text-slate-400">
-              Configure security policies and authentication requirements
+              The organisation-wide policy that sign-in, password changes and session checks enforce.
+              Two-factor authentication is set up by each user in their own security settings.
             </CardDescription>
           </CardHeader>
           <CardContent className="relative space-y-6 p-8">
-            <div className="flex items-center justify-between">
-              <div className="space-y-0.5">
-                <Label htmlFor="requireMfa">Require Multi-Factor Authentication</Label>
-                <p className="text-sm text-muted-foreground">
-                  Require all users to set up MFA for their accounts
-                </p>
-              </div>
-              <Switch
-                id="requireMfa"
-                checked={securitySettings.requireMfa}
-                onCheckedChange={(checked) =>
-                  setSecuritySettings({
-                    ...securitySettings,
-                    requireMfa: checked,
-                  })
-                }
-              />
-            </div>
-            
-            <div className="space-y-2">
-              <Label htmlFor="passwordComplexity">Password Complexity</Label>
-              <Select
-                value={securitySettings.passwordComplexity}
-                onValueChange={(value) =>
-                  setSecuritySettings({
-                    ...securitySettings,
-                    passwordComplexity: value,
-                  })
-                }
-              >
-                <SelectTrigger id="passwordComplexity">
-                  <SelectValue placeholder="Select complexity level" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="low">Low (min 6 characters)</SelectItem>
-                  <SelectItem value="medium">Medium (min 8 chars, numbers, letters)</SelectItem>
-                  <SelectItem value="high">High (min 12 chars, numbers, symbols, mixed case)</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label htmlFor="sessionTimeout">Session Timeout (minutes)</Label>
-                <Input
-                  id="sessionTimeout"
-                  type="number"
-                  value={securitySettings.sessionTimeout}
-                  onChange={(e) =>
-                    setSecuritySettings({
-                      ...securitySettings,
-                      sessionTimeout: e.target.value,
-                    })
-                  }
-                />
-              </div>
-              
-              <div className="space-y-2">
-                <Label htmlFor="maxLoginAttempts">Max Login Attempts</Label>
-                <Input
-                  id="maxLoginAttempts"
-                  type="number"
-                  value={securitySettings.maxLoginAttempts}
-                  onChange={(e) =>
-                    setSecuritySettings({
-                      ...securitySettings,
-                      maxLoginAttempts: e.target.value,
-                    })
-                  }
-                />
-              </div>
-            </div>
-            
-            <div className="flex items-center justify-between">
-              <div className="space-y-0.5">
-                <Label htmlFor="allowPasswordReset">Allow Self-Service Password Reset</Label>
-                <p className="text-sm text-muted-foreground">
-                  Enable users to reset their passwords via email
-                </p>
-              </div>
-              <Switch
-                id="allowPasswordReset"
-                checked={securitySettings.allowPasswordReset}
-                onCheckedChange={(checked) =>
-                  setSecuritySettings({
-                    ...securitySettings,
-                    allowPasswordReset: checked,
-                  })
-                }
-              />
-            </div>
-            
-            <div className="flex justify-end pt-4 border-t border-slate-200/50 dark:border-slate-700/50">
-              <Button 
-                onClick={handleSaveSecuritySettings}
-                className="bg-gradient-to-r from-red-500 to-rose-500 hover:from-red-600 hover:to-rose-600 text-white border-0 shadow-lg hover:shadow-xl transition-all duration-200 px-8 py-3"
-              >
-                Save Changes
-              </Button>
-            </div>
+            {!policy ? (
+              <p className="text-sm text-muted-foreground">{policyError || "Loading security policy..."}</p>
+            ) : (
+              <>
+                <div className="flex items-center justify-between">
+                  <div className="space-y-0.5">
+                    <Label htmlFor="requireStrongPassword">Require strong passwords</Label>
+                    <p className="text-sm text-muted-foreground">
+                      Passwords must mix upper and lower case letters, numbers and symbols
+                    </p>
+                  </div>
+                  <Switch
+                    id="requireStrongPassword"
+                    checked={policy.requireStrongPassword}
+                    onCheckedChange={(checked) => setPolicy({ ...policy, requireStrongPassword: checked })}
+                  />
+                </div>
+
+                <div className="grid gap-4 sm:grid-cols-2">
+                  {POLICY_NUMBER_FIELDS.map(({ key, label, hint }) => {
+                    const range = policyLimits[key];
+                    return (
+                      <div key={key} className="space-y-2">
+                        <Label htmlFor={key}>{label}</Label>
+                        <Input
+                          id={key}
+                          type="number"
+                          min={range?.min}
+                          max={range?.max}
+                          value={Number.isFinite(policy[key]) ? policy[key] : ""}
+                          onChange={(e) => setPolicy({ ...policy, [key]: e.target.value === "" ? NaN : Number(e.target.value) })}
+                        />
+                        <p className="text-xs text-muted-foreground">
+                          {hint}{range ? ` Allowed: ${range.min} to ${range.max}.` : ""}
+                        </p>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div className="flex justify-end pt-4 border-t border-slate-200/50 dark:border-slate-700/50">
+                  <Button
+                    onClick={handleSaveSecurityPolicy}
+                    disabled={savingPolicy}
+                    className="bg-gradient-to-r from-red-500 to-rose-500 hover:from-red-600 hover:to-rose-600 text-white border-0 shadow-lg hover:shadow-xl transition-all duration-200 px-8 py-3"
+                  >
+                    Save Changes
+                  </Button>
+                </div>
+              </>
+            )}
           </CardContent>
         </Card>
       </TabsContent>
@@ -460,16 +391,19 @@ export function SystemSettings({ isLoading }: SystemSettingsProps) {
               <div>
                 <CardTitle className="text-2xl font-semibold text-slate-900 dark:text-slate-100">Backup & Restore</CardTitle>
                 <CardDescription className="text-base text-slate-600 dark:text-slate-400">
-                  Configure automated backups and data retention policies
+                  Turn automatic backups on or off. Backup times are set under Backup Schedules in the Backup Manager.
                 </CardDescription>
               </div>
               <div className="flex items-center space-x-2">
-                <Button 
-                  onClick={triggerManualBackup} 
+                {/* Backups run, download and restore in the System Admin backup manager */}
+                <Button
+                  asChild
                   className="bg-gradient-to-r from-purple-500 to-violet-500 hover:from-purple-600 hover:to-violet-600 text-white border-0 shadow-lg hover:shadow-xl transition-all duration-200 px-6 py-3"
                 >
-                  <RefreshCwIcon className="mr-2 h-4 w-4" />
-                  Manual Backup
+                  <Link href="/dashboard/system-admin">
+                    <RefreshCwIcon className="mr-2 h-4 w-4" />
+                    Open Backup Manager
+                  </Link>
                 </Button>
               </div>
             </div>
@@ -495,65 +429,19 @@ export function SystemSettings({ isLoading }: SystemSettingsProps) {
             </div>
             
             <div className="space-y-2">
-              <Label htmlFor="backupFrequency">Backup Frequency</Label>
-              <Select
-                value={backupSettings.backupFrequency}
-                onValueChange={(value) =>
-                  setBackupSettings({
-                    ...backupSettings,
-                    backupFrequency: value,
-                  })
-                }
-              >
-                <SelectTrigger id="backupFrequency">
-                  <SelectValue placeholder="Select frequency" />
+              <Label htmlFor="backupLocation">Backup Storage Location</Label>
+              <Select value="local" disabled>
+                <SelectTrigger id="backupLocation">
+                  <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="hourly">Hourly</SelectItem>
-                  <SelectItem value="daily">Daily</SelectItem>
-                  <SelectItem value="weekly">Weekly</SelectItem>
-                  <SelectItem value="monthly">Monthly</SelectItem>
+                  <SelectItem value="local">Local (server backup volume)</SelectItem>
                 </SelectContent>
               </Select>
-            </div>
-            
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label htmlFor="retentionPeriod">Retention Period (days)</Label>
-                <Input
-                  id="retentionPeriod"
-                  type="number"
-                  value={backupSettings.retentionPeriod}
-                  onChange={(e) =>
-                    setBackupSettings({
-                      ...backupSettings,
-                      retentionPeriod: e.target.value,
-                    })
-                  }
-                />
-              </div>
-              
-              <div className="space-y-2">
-                <Label htmlFor="backupLocation">Backup Storage Location</Label>
-                <Select
-                  value={backupSettings.backupLocation}
-                  onValueChange={(value) =>
-                    setBackupSettings({
-                      ...backupSettings,
-                      backupLocation: value,
-                    })
-                  }
-                >
-                  <SelectTrigger id="backupLocation">
-                    <SelectValue placeholder="Select location" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="local">Local Storage</SelectItem>
-                    <SelectItem value="cloud">Cloud Storage</SelectItem>
-                    <SelectItem value="both">Both (Local & Cloud)</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
+              <p className="text-xs text-muted-foreground">
+                Backups are stored on the server backup volume only. How often they run is set under Backup
+                Schedules, and how long they are kept is a server setting shown in the Backup Manager.
+              </p>
             </div>
             
             <div className="rounded-md border p-4 bg-muted/50">

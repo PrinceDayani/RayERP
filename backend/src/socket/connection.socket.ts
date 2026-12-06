@@ -1,5 +1,6 @@
 import { Socket } from "socket.io";
 import { logger } from "../utils/logger";
+import { ADMIN_ROOM } from "./auth.socket";
 
 interface AuthenticatedSocket extends Socket {
   userId?: string;
@@ -24,8 +25,9 @@ export const setupConnectionHandlers = (socket: AuthenticatedSocket) => {
   socket.on("disconnect", (reason) => {
     logger.info(`User disconnected: ${socket.id}, reason: ${reason}`);
     
+    // Presence is visible to administrators only.
     if (socket.userId) {
-      socket.broadcast.emit("user_disconnected", {
+      socket.to(ADMIN_ROOM).emit("user_disconnected", {
         userId: socket.userId,
         socketId: socket.id,
         reason,

@@ -1,4 +1,6 @@
+import mongoose from 'mongoose';
 import JournalEntry from '../models/JournalEntry';
+import InvoiceSequence from '../models/InvoiceSequence';
 
 /**
  * Journal Entry Number Format: TYPE-SOURCE-YYYYMMDD-HHMMSS-XXX
@@ -56,34 +58,38 @@ export const generateJournalEntryNumber = async (
 
 type InvoiceType = 'SALES' | 'PURCHASE';
 
-/**
- * Invoice Number Format: TYPE-YYYYMMDD-HHMMSS-XXX
- * - TYPE: INV (Sales) or PINV (Purchase)
- * - YYYYMMDD: Date (20240115)
- * - HHMMSS: Time (143025)
- * - XXX: Sequential number (001-999)
- */
-
-export const generateInvoiceNumber = async (type: InvoiceType = 'SALES'): Promise<string> => {
+// PREFIX-YYYYMM-NNNNN from an atomic per-prefix, per-month counter in InvoiceSequence.
+const nextSequenceNumber = async (prefix: string, session?: mongoose.ClientSession): Promise<string> => {
   const now = new Date();
-  const dateStr = now.toISOString().slice(0, 10).replace(/-/g, '');
-  const timeStr = now.toTimeString().slice(0, 8).replace(/:/g, '');
-  const typeCode = type === 'SALES' ? 'INV' : 'PINV';
-  const prefix = `${typeCode}-${dateStr}-${timeStr}`;
+  const year = now.getFullYear();
+  const month = now.getMonth() + 1;
 
-  const { Invoice } = await import('../models/Finance');
-  const lastInvoice = await Invoice.findOne({
-    invoiceNumber: { $regex: `^${prefix.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&')}` }
-  })
-    .sort({ invoiceNumber: -1 })
-    .select('invoiceNumber')
-    .lean();
+  const sequence = await InvoiceSequence.findOneAndUpdate(
+    { prefix, year, month },
+    { $inc: { currentNumber: 1 }, lastGeneratedAt: now },
+    { upsert: true, new: true, session }
+  );
 
-  let sequence = 1;
-  if (lastInvoice?.invoiceNumber) {
-    const parts = lastInvoice.invoiceNumber.split('-');
-    sequence = parseInt(parts[parts.length - 1]) + 1;
-  }
-
-  return `${prefix}-${String(sequence).padStart(3, '0')}`;
+  return `${prefix}-${year}${String(month).padStart(2, '0')}-${String(sequence.currentNumber).padStart(5, '0')}`;
 };
+
+/**
+ * Invoice Number Format: PREFIX-YYYYMM-NNNNN
+ * - PREFIX: INV (Sales) or PINV (Purchase); the INV counter is shared with milestone billing invoices
+ */
+export const generateInvoiceNumber = async (
+  type: InvoiceType = 'SALES',
+  session?: mongoose.ClientSession
+): Promise<string> => nextSequenceNumber(type === 'SALES' ? 'INV' : 'PINV', session);
+
+/**
+ * Document Number Format: PREFIX-YYYYMM-NNNNN from the same atomic per-prefix, per-month counter.
+ * For operational documents (PO, GRN, RA bills, work orders, NCRs and so on); use a prefix of
+ * 2-5 capital letters that no other document type uses.
+ */
+export const generateDocumentNumber = (prefix: string, session?: mongoose.ClientSession): Promise<string> =>
+  nextSequenceNumber(prefix, session);
+
+/** Payment Number Format: PAY-YYYYMM-NNNNN */
+export const generatePaymentNumber = async (session?: mongoose.ClientSession): Promise<string> =>
+  nextSequenceNumber('PAY', session);

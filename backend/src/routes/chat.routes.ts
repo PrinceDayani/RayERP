@@ -38,6 +38,10 @@ router.post('/chats', chatController.getOrCreateChat);
 router.post('/chats/message', chatController.sendMessage);
 router.get('/chats/:chatId/messages', chatController.getMessages);
 router.put('/chats/:chatId/read', chatController.markAsRead);
+// Delete own message
+router.delete('/chats/:chatId/messages/:messageId', chatController.deleteMessage);
+// Forward a message to another chat the user belongs to
+router.post('/chats/:chatId/messages/:messageId/forward', chatController.forwardMessage);
 router.get('/users', chatController.getUsers);
 
 export default router;

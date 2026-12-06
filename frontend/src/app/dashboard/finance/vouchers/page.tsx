@@ -14,8 +14,8 @@ import { useToast } from '@/hooks/use-toast';
 import { Plus, Trash2, FileText, Eye, CheckCircle, XCircle, Search, Download, History } from 'lucide-react';
 import { Textarea } from '@/components/ui/textarea';
 import { AccountSelector } from '@/components/finance/AccountSelector';
-
-const API_URL = process.env.NEXT_PUBLIC_API_URL  || process.env.BACKEND_URL;
+import { escapeHtml } from '@/lib/escapeHtml';
+import api from '@/lib/api/api';
 
 export default function VouchersPage() {
   const [vouchers, setVouchers] = useState<any[]>([]);
@@ -60,15 +60,6 @@ export default function VouchersPage() {
   const fetchVouchers = async () => {
     try {
       setLoading(true);
-      
-      if (!API_URL) {
-        throw new Error('API URL is not configured. Please check your .env.local file.');
-      }
-
-      const token = localStorage.getItem('auth-token');
-      if (!token) {
-        throw new Error('Authentication token not found. Please login again.');
-      }
 
       const params = new URLSearchParams();
       params.append('limit', '20');
@@ -79,22 +70,7 @@ export default function VouchersPage() {
       if (filterType !== 'all') params.append('voucherType', filterType);
       if (filterStatus !== 'all') params.append('status', filterStatus);
       
-      const url = `${API_URL}/api/vouchers?${params}`;
-
-      const res = await fetch(url, {
-        headers: {
-          'Authorization': `Bearer ${token}`,
-          'Content-Type': 'application/json'
-        }
-      });
-
-      if (!res.ok) {
-        const errorText = await res.text();
-        console.error('API Error Response:', errorText);
-        throw new Error(`API returned ${res.status}: ${errorText}`);
-      }
-      
-      const data = await res.json();
+      const { data } = await api.get(`/vouchers?${params}`);
 
       if (data.success) {
         setVouchers(data.data || []);
@@ -104,7 +80,7 @@ export default function VouchersPage() {
       }
     } catch (error: any) {
       console.error('Error fetching vouchers:', error);
-      const errorMsg = error.message || 'Failed to load vouchers';
+      const errorMsg = error?.response?.data?.message || error.message || 'Failed to load vouchers';
       toast({ 
         title: 'Error Loading Vouchers', 
         description: errorMsg.includes('fetch') ? 'Cannot connect to server. Please ensure backend is running on port 5000.' : errorMsg,
@@ -117,24 +93,7 @@ export default function VouchersPage() {
 
   const fetchAccounts = async () => {
     try {
-      if (!API_URL) return;
-      
-      const token = localStorage.getItem('auth-token');
-      if (!token) return;
-      
-      const res = await fetch(`${API_URL}/api/general-ledger/accounts`, {
-        headers: { 
-          'Authorization': `Bearer ${token}`,
-          'Content-Type': 'application/json'
-        }
-      });
-      
-      if (!res.ok) {
-        console.error('Failed to fetch accounts:', res.status);
-        return;
-      }
-      
-      const data = await res.json();
+      const { data } = await api.get('/general-ledger/accounts');
       setAccounts(data.accounts || data.data || []);
     } catch (error) {
       console.error('Error fetching accounts:', error);
@@ -143,28 +102,11 @@ export default function VouchersPage() {
 
   const fetchStats = async () => {
     try {
-      if (!API_URL) return;
-      
-      const token = localStorage.getItem('auth-token');
-      if (!token) return;
-      
       const params = new URLSearchParams();
       if (dateFrom) params.append('startDate', dateFrom);
       if (dateTo) params.append('endDate', dateTo);
       
-      const res = await fetch(`${API_URL}/api/vouchers/stats?${params}`, {
-        headers: { 
-          'Authorization': `Bearer ${token}`,
-          'Content-Type': 'application/json'
-        }
-      });
-      
-      if (!res.ok) {
-        console.error('Failed to fetch stats:', res.status);
-        return;
-      }
-      
-      const data = await res.json();
+      const { data } = await api.get(`/vouchers/stats?${params}`);
       
       if (data.success) {
         setStats(data.data || {});
@@ -234,31 +176,16 @@ export default function VouchersPage() {
         payload.invoiceDate = formData.invoiceDate;
       }
 
-      const res = await fetch(`${API_URL}/api/vouchers`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${localStorage.getItem('auth-token')}`
-        },
-        body: JSON.stringify(payload)
-      });
-
-      const data = await res.json();
-
-      if (res.ok) {
-        toast({ title: 'Success', description: 'Voucher created successfully' });
-        setShowCreateDialog(false);
-        resetForm();
-        fetchVouchers();
-        fetchStats();
-      } else {
-        console.error('Server error response:', data);
-        const errorMsg = data.message || data.error || JSON.stringify(data) || 'Failed to create voucher';
-        toast({ title: 'Error', description: errorMsg, variant: 'destructive' });
-      }
-    } catch (error) {
-      console.error('Error creating voucher:', error);
-      toast({ title: 'Error', description: 'Network error. Please try again.', variant: 'destructive' });
+      await api.post('/vouchers', payload);
+      toast({ title: 'Success', description: 'Voucher created successfully' });
+      setShowCreateDialog(false);
+      resetForm();
+      fetchVouchers();
+      fetchStats();
+    } catch (error: any) {
+      const data = error?.response?.data;
+      const errorMsg = data?.message || data?.error || (data ? JSON.stringify(data) : '') || 'Network error. Please try again.';
+      toast({ title: 'Error', description: errorMsg, variant: 'destructive' });
     } finally {
       setSubmitting(false);
     }
@@ -302,11 +229,7 @@ export default function VouchersPage() {
     if (!confirm('Are you sure you want to post this voucher? This action cannot be undone.')) return;
 
     try {
-      const res = await fetch(`${API_URL}/api/vouchers/${id}/post`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${localStorage.getItem('auth-token')}` }
-      });
-      const data = await res.json();
+      const { data } = await api.post(`/vouchers/${id}/post`);
 
       if (data.success) {
         toast({ title: 'Success', description: 'Voucher posted successfully' });
@@ -315,8 +238,8 @@ export default function VouchersPage() {
       } else {
         toast({ title: 'Error', description: data.message, variant: 'destructive' });
       }
-    } catch (error) {
-      toast({ title: 'Error', description: 'Failed to post voucher', variant: 'destructive' });
+    } catch (error: any) {
+      toast({ title: 'Error', description: error?.response?.data?.message || 'Failed to post voucher', variant: 'destructive' });
     }
   };
 
@@ -325,15 +248,7 @@ export default function VouchersPage() {
     if (!reason) return;
 
     try {
-      const res = await fetch(`${API_URL}/api/vouchers/${id}/cancel`, {
-        method: 'POST',
-        headers: { 
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${localStorage.getItem('auth-token')}` 
-        },
-        body: JSON.stringify({ reason })
-      });
-      const data = await res.json();
+      const { data } = await api.post(`/vouchers/${id}/cancel`, { reason });
 
       if (data.success) {
         toast({ title: 'Success', description: 'Voucher cancelled successfully' });
@@ -342,8 +257,8 @@ export default function VouchersPage() {
       } else {
         toast({ title: 'Error', description: data.message, variant: 'destructive' });
       }
-    } catch (error) {
-      toast({ title: 'Error', description: 'Failed to cancel voucher', variant: 'destructive' });
+    } catch (error: any) {
+      toast({ title: 'Error', description: error?.response?.data?.message || 'Failed to cancel voucher', variant: 'destructive' });
     }
   };
 
@@ -351,11 +266,7 @@ export default function VouchersPage() {
     if (!confirm('Are you sure you want to delete this voucher?')) return;
 
     try {
-      const res = await fetch(`${API_URL}/api/vouchers/${id}`, {
-        method: 'DELETE',
-        headers: { Authorization: `Bearer ${localStorage.getItem('auth-token')}` }
-      });
-      const data = await res.json();
+      const { data } = await api.delete(`/vouchers/${id}`);
 
       if (data.success) {
         toast({ title: 'Success', description: 'Voucher deleted successfully' });
@@ -364,8 +275,8 @@ export default function VouchersPage() {
       } else {
         toast({ title: 'Error', description: data.message, variant: 'destructive' });
       }
-    } catch (error) {
-      toast({ title: 'Error', description: 'Failed to delete voucher', variant: 'destructive' });
+    } catch (error: any) {
+      toast({ title: 'Error', description: error?.response?.data?.message || 'Failed to delete voucher', variant: 'destructive' });
     }
   };
 
@@ -375,12 +286,7 @@ export default function VouchersPage() {
 
     try {
       setLoading(true);
-      await Promise.all(selectedVouchers.map(id => 
-        fetch(`${API_URL}/api/vouchers/${id}/post`, {
-          method: 'POST',
-          headers: { Authorization: `Bearer ${localStorage.getItem('auth-token')}` }
-        })
-      ));
+      await Promise.all(selectedVouchers.map(id => api.post(`/vouchers/${id}/post`)));
       toast({ title: 'Success', description: `${selectedVouchers.length} vouchers posted` });
       setSelectedVouchers([]);
       fetchVouchers();
@@ -398,12 +304,7 @@ export default function VouchersPage() {
 
     try {
       setLoading(true);
-      await Promise.all(selectedVouchers.map(id => 
-        fetch(`${API_URL}/api/vouchers/${id}`, {
-          method: 'DELETE',
-          headers: { Authorization: `Bearer ${localStorage.getItem('auth-token')}` }
-        })
-      ));
+      await Promise.all(selectedVouchers.map(id => api.delete(`/vouchers/${id}`)));
       toast({ title: 'Success', description: `${selectedVouchers.length} vouchers deleted` });
       setSelectedVouchers([]);
       fetchVouchers();
@@ -447,6 +348,7 @@ export default function VouchersPage() {
         toast({ title: 'Error', description: 'Please allow popups', variant: 'destructive' });
         return;
       }
+      printWindow.opener = null;
 
       const totalDebit = vouchersToExport.reduce((sum, v) => sum + v.totalAmount, 0);
       const postedCount = vouchersToExport.filter(v => v.status === 'posted').length;
@@ -486,7 +388,7 @@ td { padding: 8px; border-bottom: 1px solid #ddd; font-size: 12px; }
 <div class="meta">
   <div><span class="meta-label">Date:</span> ${new Date().toLocaleDateString('en-IN')}</div>
   <div><span class="meta-label">Time:</span> ${new Date().toLocaleTimeString('en-IN')}</div>
-  ${dateFrom || dateTo ? `<div><span class="meta-label">Period:</span> ${dateFrom || 'Start'} to ${dateTo || 'End'}</div>` : ''}
+  ${dateFrom || dateTo ? `<div><span class="meta-label">Period:</span> ${escapeHtml(dateFrom || 'Start')} to ${escapeHtml(dateTo || 'End')}</div>` : ''}
 </div>
 <div class="summary">
   <div class="summary-card"><div class="summary-label">Total</div><div class="summary-value">${vouchersToExport.length}</div></div>
@@ -500,12 +402,12 @@ td { padding: 8px; border-bottom: 1px solid #ddd; font-size: 12px; }
   </tr></thead>
   <tbody>
     ${vouchersToExport.map(v => `<tr>
-      <td>${v.voucherNumber}</td>
+      <td>${escapeHtml(v.voucherNumber)}</td>
       <td>${new Date(v.date).toLocaleDateString('en-IN')}</td>
-      <td>${v.partyName || '-'}</td>
-      <td>${v.narration}</td>
+      <td>${escapeHtml(v.partyName || '-')}</td>
+      <td>${escapeHtml(v.narration)}</td>
       <td class="amount">${v.totalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
-      <td><span class="status status-${v.status}">${v.status.toUpperCase()}</span></td>
+      <td><span class="status status-${escapeHtml(v.status)}">${escapeHtml(String(v.status).toUpperCase())}</span></td>
     </tr>`).join('')}
   </tbody>
 </table>
@@ -547,10 +449,7 @@ td { padding: 8px; border-bottom: 1px solid #ddd; font-size: 12px; }
 
   const viewVoucher = async (id: string) => {
     try {
-      const res = await fetch(`${API_URL}/api/vouchers/${id}`, {
-        headers: { Authorization: `Bearer ${localStorage.getItem('auth-token')}` }
-      });
-      const data = await res.json();
+      const { data } = await api.get(`/vouchers/${id}`);
       
       if (data.success) {
         setSelectedVoucher(data.data);
@@ -567,10 +466,7 @@ td { padding: 8px; border-bottom: 1px solid #ddd; font-size: 12px; }
   const viewAuditTrail = async (id: string) => {
     try {
       setLoading(true);
-      const res = await fetch(`${API_URL}/api/vouchers/${id}`, {
-        headers: { Authorization: `Bearer ${localStorage.getItem('auth-token')}` }
-      });
-      const data = await res.json();
+      const { data } = await api.get(`/vouchers/${id}`);
       
       if (!data.success) throw new Error(data.message);
       

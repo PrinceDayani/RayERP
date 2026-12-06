@@ -2,6 +2,8 @@ import { Request, Response } from 'express';
 import { GLBudget } from '../models/GLBudget';
 import { BudgetTemplate } from '../models/BudgetTemplate';
 import ChartOfAccount from '../models/ChartOfAccount';
+import { isSelfApproval } from '../middleware/financePermission.middleware';
+import { isAdmin } from '../utils/effectivePermissions';
 
 export const createBudget = async (req: Request, res: Response) => {
   try {
@@ -135,11 +137,19 @@ export const approveBudget = async (req: Request, res: Response) => {
     const budget = await GLBudget.findById(req.params.id);
     
     if (!budget) return res.status(404).json({ success: false, message: 'Budget not found' });
+    if (isSelfApproval(req.user, budget.createdBy)) {
+      return res.status(403).json({ success: false, message: 'You cannot approve a budget you created' });
+    }
 
     const approval = budget.approvals.find(a => a.level === level);
     if (!approval) return res.status(404).json({ success: false, message: 'Approval level not found' });
+    // A level with a named approver can only be decided by that user or an administrator
+    if (approval.approver && String(approval.approver) !== String(req.user._id) && !(await isAdmin(req.user))) {
+      return res.status(403).json({ success: false, message: 'You are not the approver for this level' });
+    }
 
     approval.status = 'approved';
+    approval.approver = req.user._id;
     approval.comments = comments;
     approval.date = new Date();
 

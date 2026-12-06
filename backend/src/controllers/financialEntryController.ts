@@ -2,6 +2,7 @@ import { Request, Response } from 'express';
 import FinancialEntry from '../models/FinancialEntry';
 import Project from '../models/Project';
 import { logger } from '../utils/logger';
+import { isAdmin } from '../utils/effectivePermissions';
 
 // Helper: Recalculate project financial progress
 const recalculateProjectProgress = async (projectId: string) => {
@@ -215,10 +216,9 @@ export const approveFinancialEntry = async (req: Request, res: Response) => {
 
     const isManager = !!project.managers?.some(m => m.toString() === user._id.toString());
     const isOwner = project.owner.toString() === user._id.toString();
-    const userRole = user.role as any;
-    const isAdmin = userRole?.level >= 80 || userRole?.name?.toLowerCase() === 'root';
+    const admin = await isAdmin(user);
 
-    if (!isManager && !isOwner && !isAdmin) {
+    if (!isManager && !isOwner && !admin) {
       return res.status(403).json({ success: false, message: 'Only project managers can approve financial entries' });
     }
 
@@ -263,10 +263,9 @@ export const rejectFinancialEntry = async (req: Request, res: Response) => {
 
     const isManager = !!project.managers?.some(m => m.toString() === user._id.toString());
     const isOwner = project.owner.toString() === user._id.toString();
-    const userRole = user.role as any;
-    const isAdmin = userRole?.level >= 80 || userRole?.name?.toLowerCase() === 'root';
+    const admin = await isAdmin(user);
 
-    if (!isManager && !isOwner && !isAdmin) {
+    if (!isManager && !isOwner && !admin) {
       return res.status(403).json({ success: false, message: 'Only project managers can reject financial entries' });
     }
 

@@ -1,63 +1,24 @@
 import { Request, Response } from 'express';
 import mongoose from 'mongoose';
+import path from 'path';
 import Employee, { EMPLOYEE_TIERS } from './Employee';
 import { loadViewer } from '../../../services/hierarchyService';
 import Task from '../../../models/Task';
 import User from '../../../models/User';
 import { Role } from '../../../models/Role';
-import Department from '../departments/Department';
 import { logger } from '../../../utils/logger';
+import { hasPermission, isAdmin } from '../../../utils/effectivePermissions';
+import { ADMIN_ROOM } from '../../../socket/auth.socket';
+import { resolveHrDocumentPath } from '../../../middleware/upload.middleware';
 // Socket will be imported dynamically to avoid circular dependency
 
-// Helper function to check user permissions
-const checkUserPermission = async (user: any, permission: string): Promise<boolean> => {
-  if (!user) return false;
-  
-  try {
-    const userDoc = await User.findById(user.id).populate('role');
-    if (!userDoc) return false;
-    
-    const userRole = userDoc.role as any;
-    
-    const userPermissions = new Set<string>();
-    
-    // Check for wildcard permission (*)
-    if (userRole?.permissions && userRole.permissions.includes('*')) {
-      return true;
-    }
-    
-    // Add role permissions
-    if (userRole?.permissions) {
-      userRole.permissions.forEach((perm: string) => userPermissions.add(perm));
-    }
-    
-    // Add department permissions
-    const employee = await Employee.findOne({ email: userDoc.email });
-    if (employee) {
-      const departmentNames = employee.departments || (employee.department ? [employee.department] : []);
-      if (departmentNames.length > 0) {
-        const departments = await Department.find({ 
-          name: { $in: departmentNames },
-          status: 'active'
-        });
-        departments.forEach(dept => {
-          if (dept.permissions && dept.permissions.length > 0) {
-            dept.permissions.forEach((perm: string) => userPermissions.add(perm));
-          }
-        });
-      }
-    }
-    
-    return userPermissions.has(permission);
-  } catch (error) {
-    logger.error('Error checking permission', { message: error instanceof Error ? error.message : 'Unknown error' });
-    return false;
-  }
-};
+// Admins, or holders of the permission through their role or a department.
+const checkUserPermission = async (user: any, permission: string): Promise<boolean> =>
+  !!user && ((await isAdmin(user)) || (await hasPermission(user, permission)));
 
 // Pay and banking columns are permission-gated; everything else in the record
 // is visible to anyone holding employees.view.
-const sanitizeEmployee = (employee: any, hasViewSalary: boolean, hasViewBank: boolean) => {
+const sanitizeEmployee =(employee: any, hasViewSalary: boolean, hasViewBank: boolean) => {
   const empObj = typeof employee.toObject === 'function' ? employee.toObject() : employee;
   if (!hasViewSalary) {
     delete empObj.salary;
@@ -72,6 +33,13 @@ const sanitizeEmployee = (employee: any, hasViewSalary: boolean, hasViewBank: bo
     }
   }
   return empObj;
+};
+
+// Employee records carry pay and bank fields, so events go to administrators and the
+// employee's own user, never to every connected client.
+const emitEmployeeEvent = async (event: string, payload: unknown, userId: unknown) => {
+  const { io } = await import('../../../server');
+  io.to(userId ? [ADMIN_ROOM, `user-${userId}`] : ADMIN_ROOM).emit(event, payload);
 };
 
 // Escape user input before it reaches a $regex operator.
@@ -284,8 +252,7 @@ export const createEmployee = async (req: Request, res: Response) => {
       const employee = new Employee(employeeData);
       await employee.save();
       
-      const { io } = await import('../../../server');
-      io.emit('employee:created', employee);
+      await emitEmployeeEvent('employee:created', employee, employee.user);
       
       const { RealTimeEmitter } = await import('../../../utils/realTimeEmitter');
       await RealTimeEmitter.emitDashboardStats();
@@ -362,13 +329,23 @@ const checkReportingLine = async (
   return null;
 };
 
+// Top-level Employee fields an update may set; dotted keys ("salary.basic") are matched on their root
+const PROTECTED_EMPLOYEE_FIELDS = new Set(['_id', '__v', 'createdAt', 'updatedAt']);
+const EMPLOYEE_FIELD_ROOTS = new Set(Object.keys(Employee.schema.paths).map(path => path.split('.')[0]));
+
 export const updateEmployee = async (req: Request, res: Response) => {
   try {
     const user = req.user;
-    const updateData = req.body;
-    
+    const updateData: Record<string, any> = {};
+    for (const [key, value] of Object.entries(req.body || {})) {
+      const root = key.split('.')[0];
+      if (key.startsWith('$') || PROTECTED_EMPLOYEE_FIELDS.has(root) || !EMPLOYEE_FIELD_ROOTS.has(root)) continue;
+      updateData[key] = value;
+    }
+    const touches = (roots: string[]) => Object.keys(updateData).some(key => roots.includes(key.split('.')[0]));
+
     // Check if salary is being updated
-    if (updateData.salary !== undefined || updateData.compensation !== undefined || updateData.salaryHistory !== undefined) {
+    if (touches(['salary', 'compensation', 'salaryHistory'])) {
       const hasEditSalary = await checkUserPermission(user, 'employees.edit_salary');
       if (!hasEditSalary) {
         return res.status(403).json({
@@ -378,7 +355,7 @@ export const updateEmployee = async (req: Request, res: Response) => {
       }
     }
 
-    if (updateData.bankDetails !== undefined || updateData.statutory !== undefined) {
+    if (touches(['bankDetails', 'statutory'])) {
       const hasEditBank = await checkUserPermission(user, 'employees.edit_bank_details');
       if (!hasEditBank) {
         return res.status(403).json({
@@ -439,8 +416,7 @@ export const updateEmployee = async (req: Request, res: Response) => {
       }
     }
     
-    const { io } = await import('../../../server');
-    io.emit('employee:updated', employee);
+    await emitEmployeeEvent('employee:updated', employee, employee.user);
     
     const { RealTimeEmitter } = await import('../../../utils/realTimeEmitter');
     await RealTimeEmitter.emitDashboardStats();
@@ -451,8 +427,13 @@ export const updateEmployee = async (req: Request, res: Response) => {
       userId: req.user?._id?.toString(),
       metadata: { employeeId: employee._id, employeeName: `${employee.firstName} ${employee.lastName}` }
     });
-    
-    res.json({ success: true, data: employee });
+
+    // employees.edit alone does not clear the caller to read pay or bank columns.
+    const [hasViewSalary, hasViewBank] = await Promise.all([
+      checkUserPermission(user, 'employees.view_salary'),
+      checkUserPermission(user, 'employees.view_bank_details')
+    ]);
+    res.json({ success: true, data: sanitizeEmployee(employee, hasViewSalary, hasViewBank) });
   } catch (error: any) {
     res.status(400).json({ success: false, message: 'Error updating employee' });
   }
@@ -468,8 +449,7 @@ export const deleteEmployee = async (req: Request, res: Response) => {
     await User.findByIdAndDelete(employee.user);
     await Employee.findByIdAndDelete(req.params.id);
     
-    const { io } = await import('../../../server');
-    io.emit('employee:deleted', { id: req.params.id });
+    await emitEmployeeEvent('employee:deleted', { id: req.params.id }, employee.user);
     
     const { RealTimeEmitter } = await import('../../../utils/realTimeEmitter');
     await RealTimeEmitter.emitDashboardStats();
@@ -484,6 +464,70 @@ export const deleteEmployee = async (req: Request, res: Response) => {
     res.json({ message: 'Employee and associated user deleted successfully' });
   } catch (error: any) {
     res.status(500).json({ message: 'Error deleting employee', error: error.message });
+  }
+};
+
+// True when [userId] is the employee's supervisor or anywhere up their chain of managers.
+const isAboveInReportingLine = async (
+  employee: { manager?: unknown; supervisor?: unknown },
+  userId: string
+): Promise<boolean> => {
+  if (employee.supervisor) {
+    const supervisor = await Employee.findById(employee.supervisor).select('user').lean();
+    if (supervisor && String(supervisor.user) === userId) return true;
+  }
+  const seen = new Set<string>();
+  let managerId = employee.manager ? String(employee.manager) : null;
+  while (managerId && !seen.has(managerId) && seen.size < 20) {
+    seen.add(managerId);
+    const manager = await Employee.findById(managerId).select('user manager').lean();
+    if (!manager) return false;
+    if (String(manager.user) === userId) return true;
+    managerId = manager.manager ? String(manager.manager) : null;
+  }
+  return false;
+};
+
+/**
+ * GET /api/employees/:id/documents/:documentId/download
+ * Employee documents (ID scans, certificates) are private: the employee, anyone above them in
+ * the reporting line, holders of employees.view, or administrators.
+ */
+export const downloadEmployeeDocument = async (req: Request, res: Response) => {
+  try {
+    const employee = await Employee.findById(req.params.id).select('user manager supervisor documents').lean();
+    const document = employee?.documents?.find(doc => String(doc._id) === req.params.documentId);
+    if (!employee || !document) {
+      return res.status(404).json({ success: false, message: 'Document not found' });
+    }
+
+    const userId = String(req.user!._id);
+    const allowed =
+      String(employee.user) === userId ||
+      (await checkUserPermission(req.user, 'employees.view')) ||
+      (await isAboveInReportingLine(employee, userId));
+    if (!allowed) {
+      return res.status(403).json({ success: false, message: 'Access denied' });
+    }
+
+    const filePath = resolveHrDocumentPath(document.url);
+    if (!filePath) {
+      return res.status(404).json({ success: false, message: 'Document file not found' });
+    }
+
+    // Always a download, typed as recorded at upload (older records: from the file extension).
+    res.attachment(document.name);
+    res.type(document.mimeType || path.extname(filePath) || 'application/octet-stream');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.sendFile(filePath, err => {
+      if (err) {
+        logger.error('Error streaming employee document', { message: err.message });
+        if (!res.headersSent) res.status(500).json({ success: false, message: 'Error downloading document' });
+      }
+    });
+  } catch (error: any) {
+    logger.error('Error downloading employee document', { message: error?.message });
+    res.status(500).json({ success: false, message: 'Error downloading document' });
   }
 };
 
@@ -536,12 +580,18 @@ export const getEmployeeTaskStats = async (req: Request, res: Response) => {
       }
     }
 
-    const employeeId = req.params.id;
-    const total = await Task.countDocuments({ assignedTo: employeeId });
-    const completed = await Task.countDocuments({ assignedTo: employeeId, status: 'completed' });
-    const inProgress = await Task.countDocuments({ assignedTo: employeeId, status: 'in-progress' });
-    const overdue = await Task.countDocuments({ 
-      assignedTo: employeeId,
+    // Task.assignedTo refs User, so count against the employee's User identity.
+    const targetEmployee = await Employee.findById(req.params.id).select('user');
+    if (!targetEmployee) {
+      return res.status(404).json({ success: false, message: 'Employee not found' });
+    }
+
+    const assignee = targetEmployee.user;
+    const total = await Task.countDocuments({ assignedTo: assignee });
+    const completed = await Task.countDocuments({ assignedTo: assignee, status: 'completed' });
+    const inProgress = await Task.countDocuments({ assignedTo: assignee, status: 'in-progress' });
+    const overdue = await Task.countDocuments({
+      assignedTo: assignee,
       dueDate: { $lt: new Date() }, 
       status: { $ne: 'completed' } 
     });

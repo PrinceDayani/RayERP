@@ -14,8 +14,8 @@ import { Badge } from '@/components/ui/badge';
 import { useToast } from '@/hooks/use-toast';
 import { Plus, AlertTriangle, Copy, CheckCircle, XCircle, Clock, Lock } from 'lucide-react';
 import { AccountSelector } from '@/components/finance/AccountSelector';
+import api from '@/lib/api/api';
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000';
 
 export default function GLBudgetsPage() {
   const [budgets, setBudgets] = useState<any[]>([]);
@@ -43,10 +43,7 @@ export default function GLBudgetsPage() {
 
   const fetchBudgets = async () => {
     try {
-      const res = await fetch(`${API_URL}/api/gl-budgets`, {
-        headers: { Authorization: `Bearer ${localStorage.getItem('auth-token')}` }
-      });
-      const data = await res.json();
+      const { data } = await api.get('/gl-budgets');
       setBudgets(data.data || []);
     } catch (error) {
       console.error('Error:', error);
@@ -55,10 +52,7 @@ export default function GLBudgetsPage() {
 
   const fetchAccounts = async () => {
     try {
-      const res = await fetch(`${API_URL}/api/general-ledger/accounts`, {
-        headers: { Authorization: `Bearer ${localStorage.getItem('auth-token')}` }
-      });
-      const data = await res.json();
+      const { data } = await api.get('/general-ledger/accounts');
       setAccounts(data.accounts || []);
     } catch (error) {
       console.error('Error:', error);
@@ -67,10 +61,7 @@ export default function GLBudgetsPage() {
 
   const fetchAlerts = async () => {
     try {
-      const res = await fetch(`${API_URL}/api/gl-budgets/alerts`, {
-        headers: { Authorization: `Bearer ${localStorage.getItem('auth-token')}` }
-      });
-      const data = await res.json();
+      const { data } = await api.get('/gl-budgets/alerts');
       setAlerts(data.data || []);
     } catch (error) {
       console.error('Error:', error);
@@ -90,110 +81,66 @@ export default function GLBudgetsPage() {
     }
     
     try {
-      const res = await fetch(`${API_URL}/api/gl-budgets`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${localStorage.getItem('auth-token')}`
-        },
-        body: JSON.stringify(formData)
+      await api.post('/gl-budgets', formData);
+      toast({ title: 'Success', description: 'Budget created' });
+      setShowDialog(false);
+      setFormData({
+        accountId: '',
+        fiscalYear: new Date().getFullYear().toString(),
+        budgetAmount: '',
+        period: 'yearly',
+        periodBreakdown: []
       });
-      if (res.ok) {
-        toast({ title: 'Success', description: 'Budget created' });
-        setShowDialog(false);
-        setFormData({
-          accountId: '',
-          fiscalYear: new Date().getFullYear().toString(),
-          budgetAmount: '',
-          period: 'yearly',
-          periodBreakdown: []
-        });
-        fetchBudgets();
-      } else {
-        const error = await res.json();
-        toast({ title: 'Error', description: error.message || 'Failed to create budget', variant: 'destructive' });
-      }
-    } catch (error) {
+      fetchBudgets();
+    } catch (error: any) {
       console.error('Error creating budget:', error);
-      toast({ title: 'Error', description: 'Failed to create budget', variant: 'destructive' });
+      toast({ title: 'Error', description: error?.response?.data?.message || 'Failed to create budget', variant: 'destructive' });
     }
   };
 
   const handleRevise = async () => {
     try {
-      const res = await fetch(`${API_URL}/api/gl-budgets/${selectedBudget._id}/revise`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${localStorage.getItem('auth-token')}`
-        },
-        body: JSON.stringify(revisionData)
-      });
-      if (res.ok) {
-        toast({ title: 'Success', description: 'Budget revised' });
-        setShowRevisionDialog(false);
-        fetchBudgets();
-      }
-    } catch (error) {
-      toast({ title: 'Error', description: 'Failed to revise budget', variant: 'destructive' });
+      await api.post(`/gl-budgets/${selectedBudget._id}/revise`, revisionData);
+      toast({ title: 'Success', description: 'Budget revised' });
+      setShowRevisionDialog(false);
+      fetchBudgets();
+    } catch (error: any) {
+      toast({ title: 'Error', description: error?.response?.data?.message || 'Failed to revise budget', variant: 'destructive' });
     }
   };
 
   const handleApprove = async (budgetId: string, level: number) => {
     try {
-      const res = await fetch(`${API_URL}/api/gl-budgets/${budgetId}/approve`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${localStorage.getItem('auth-token')}`
-        },
-        body: JSON.stringify({ level, comments: 'Approved' })
-      });
-      if (res.ok) {
-        toast({ title: 'Success', description: 'Budget approved' });
-        fetchBudgets();
-      }
-    } catch (error) {
-      toast({ title: 'Error', description: 'Failed to approve', variant: 'destructive' });
+      await api.post(`/gl-budgets/${budgetId}/approve`, { level, comments: 'Approved' });
+      toast({ title: 'Success', description: 'Budget approved' });
+      fetchBudgets();
+    } catch (error: any) {
+      toast({ title: 'Error', description: error?.response?.data?.message || 'Failed to approve', variant: 'destructive' });
     }
   };
 
   const handleFreeze = async (budgetId: string) => {
     try {
-      const res = await fetch(`${API_URL}/api/gl-budgets/${budgetId}/freeze`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${localStorage.getItem('auth-token')}` }
-      });
-      if (res.ok) {
-        toast({ title: 'Success', description: 'Budget frozen' });
-        fetchBudgets();
-      }
-    } catch (error) {
-      toast({ title: 'Error', description: 'Failed to freeze', variant: 'destructive' });
+      await api.post(`/gl-budgets/${budgetId}/freeze`);
+      toast({ title: 'Success', description: 'Budget frozen' });
+      fetchBudgets();
+    } catch (error: any) {
+      toast({ title: 'Error', description: error?.response?.data?.message || 'Failed to freeze', variant: 'destructive' });
     }
   };
 
   const copyFromPreviousYear = async () => {
     try {
       const currentYear = new Date().getFullYear();
-      const res = await fetch(`${API_URL}/api/gl-budgets/copy-previous-year`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${localStorage.getItem('auth-token')}`
-        },
-        body: JSON.stringify({
-          fromYear: (currentYear - 1).toString(),
-          toYear: currentYear.toString(),
-          adjustmentPercent: 5
-        })
+      await api.post('/gl-budgets/copy-previous-year', {
+        fromYear: (currentYear - 1).toString(),
+        toYear: currentYear.toString(),
+        adjustmentPercent: 5
       });
-      if (res.ok) {
-        toast({ title: 'Success', description: 'Budgets copied from previous year' });
-        fetchBudgets();
-      }
-    } catch (error) {
-      toast({ title: 'Error', description: 'Failed to copy budgets', variant: 'destructive' });
+      toast({ title: 'Success', description: 'Budgets copied from previous year' });
+      fetchBudgets();
+    } catch (error: any) {
+      toast({ title: 'Error', description: error?.response?.data?.message || 'Failed to copy budgets', variant: 'destructive' });
     }
   };
 

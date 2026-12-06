@@ -1,7 +1,13 @@
-import { Request, Response } from 'express';
+import { NextFunction, Request, Response } from 'express';
+import crypto from 'crypto';
+import { promises as fs } from 'fs';
+import path from 'path';
 import mongoose from 'mongoose';
+import multer from 'multer';
 import Attendance, { IAttendance, IAttendanceLocation } from './Attendance';
 import Employee from '../employees/Employee';
+import Location from '../../organization/locations/Location';
+import { ADMIN_ROOM } from '../../../socket/auth.socket';
 import {
   Scope,
   hasFlexibleHours,
@@ -32,8 +38,37 @@ const TEAM_EMPLOYEE_CAP = 500;
 const MAX_OFFLINE_AGE_MS = DAY_MS;
 const CLOCK_SKEW_MS = 5 * 60 * 1000;
 const OBJECT_ID = /^[a-f\d]{24}$/i;
+const REQUEST_ID = /^[A-Za-z0-9_-]{16,64}$/;
+const EARTH_RADIUS_M = 6_371_000;
+const PHOTO_MAX_BYTES = 5 * 1024 * 1024;
+
+// Attendance photos are personal data: they live under the private uploads root (the persistent
+// volume in production), never under the statically served public/uploads, and are read back
+// only through getAttendancePhoto.
+const UPLOAD_ROOT = path.join(process.cwd(), 'uploads');
+const PHOTO_DIR = 'attendance';
+const STORED_PHOTO = /^attendance\/[a-f\d]{24}-(in|out)-[a-f\d]{16}\.(jpg|png|webp)$/;
+const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+// The file's own bytes decide its type; the client's declared content type is not trusted.
+const PHOTO_TYPES: { ext: string; matches: (b: Buffer) => boolean }[] = [
+  { ext: 'jpg', matches: b => b.length > 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff },
+  { ext: 'png', matches: b => b.length > 8 && b.subarray(0, 8).equals(PNG_SIGNATURE) },
+  { ext: 'webp', matches: b => b.length > 12 && b.toString('ascii', 0, 4) === 'RIFF' && b.toString('ascii', 8, 12) === 'WEBP' }
+];
 
 type Parsed<T> = { ok: true; value?: T } | { ok: false; message: string };
+
+// Retry key from the field app (Idempotency-Key header, or clientRequestId in the body). A repeat
+// with the same key gets the record the first attempt created instead of "Already checked in".
+const parseRequestId = (req: Request): Parsed<string> => {
+  const raw = req.get('Idempotency-Key') ?? req.body?.clientRequestId;
+  if (raw === undefined || raw === null || raw === '') return { ok: true };
+  if (typeof raw !== 'string' || !REQUEST_ID.test(raw)) {
+    return { ok: false, message: 'Idempotency-Key must be 16-64 letters, digits, dashes or underscores' };
+  }
+  return { ok: true, value: raw };
+};
 
 // Offline entries carry the time the phone recorded them. The phone clock is untrusted, so the
 // time must fall within the last 24 hours; such records are flagged and always go to approval.
@@ -49,8 +84,12 @@ const parseCapturedAt = (raw: unknown): Parsed<Date> => {
   return { ok: true, value: new Date(Math.min(at.getTime(), now)) };
 };
 
-const parseLocation = (raw: unknown, capturedAt: Date): Parsed<IAttendanceLocation> => {
-  if (raw === undefined || raw === null) return { ok: true };
+// [required] is set for self-service marks (the field app always sends its GPS fix); a manager
+// marking someone else from the web has no fix to send.
+const parseLocation = (raw: unknown, capturedAt: Date, required: boolean): Parsed<IAttendanceLocation> => {
+  if (raw === undefined || raw === null) {
+    return required ? { ok: false, message: 'location is required to mark your own attendance' } : { ok: true };
+  }
   if (typeof raw !== 'object') return { ok: false, message: 'location must be an object' };
   const { lat, lng, accuracy, address, isMocked } = raw as Record<string, unknown>;
   if (typeof lat !== 'number' || !Number.isFinite(lat) || lat < -90 || lat > 90) {
@@ -81,7 +120,71 @@ const parseLocation = (raw: unknown, capturedAt: Date): Parsed<IAttendanceLocati
   };
 };
 
-// Socket events are broadcast to every connected client, so location never rides along.
+type Geofence = { lat: number; lng: number; radiusMeters: number };
+
+const toRadians = (degrees: number) => (degrees * Math.PI) / 180;
+
+// Great-circle (haversine) distance in metres.
+const distanceMeters = (a: { lat: number; lng: number }, b: { lat: number; lng: number }): number => {
+  const dLat = toRadians(b.lat - a.lat);
+  const dLng = toRadians(b.lng - a.lng);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(toRadians(a.lat)) * Math.cos(toRadians(b.lat)) * Math.sin(dLng / 2) ** 2;
+  return 2 * EARTH_RADIUS_M * Math.asin(Math.min(1, Math.sqrt(h)));
+};
+
+// Employee.workLocation names a Location; a Location may carry geofence { lat, lng, radiusMeters }.
+const geofenceFor = async (employeeId: string): Promise<Geofence | null> => {
+  const employee = await Employee.findById(employeeId).select('workLocation').lean();
+  if (!employee?.workLocation) return null;
+  const site = await Location.findOne({ name: employee.workLocation, active: true })
+    .select('geofence')
+    .lean<{ geofence?: Partial<Geofence> }>();
+  const fence = site?.geofence;
+  if (
+    !fence ||
+    typeof fence.lat !== 'number' || !Number.isFinite(fence.lat) ||
+    typeof fence.lng !== 'number' || !Number.isFinite(fence.lng) ||
+    typeof fence.radiusMeters !== 'number' || !(fence.radiusMeters > 0)
+  ) {
+    return null;
+  }
+  return { lat: fence.lat, lng: fence.lng, radiusMeters: fence.radiusMeters };
+};
+
+// Marks outside the work location's geofence are flagged for the approver, never refused: every
+// self-service mark already waits for approval. A fix counts as outside only when it is beyond the
+// radius even after allowing for its own accuracy.
+const withGeofence = async (employeeId: string, location: IAttendanceLocation): Promise<IAttendanceLocation> => {
+  const fence = await geofenceFor(employeeId);
+  if (!fence) return location;
+  const distance = Math.round(distanceMeters(location, fence));
+  return {
+    ...location,
+    distanceMeters: distance,
+    outsideGeofence: distance - (location.accuracy ?? 0) > fence.radiusMeters
+  };
+};
+
+// Attendance events go to admins, the employee and, for requests awaiting review, the employee's
+// manager; never to every connected client. A failed emit is logged and never fails the request.
+const emitAttendance = async (event: string, employeeRef: unknown, payload: unknown, toManager = false) => {
+  try {
+    const employeeId = (employeeRef as { _id?: unknown } | null)?._id ?? employeeRef;
+    const employee = await Employee.findById(employeeId).select('user manager').lean();
+    const rooms = [ADMIN_ROOM];
+    if (employee?.user) rooms.push(`user-${employee.user}`);
+    if (toManager && employee?.manager) {
+      const managerUser = await userIdForEmployee(employee.manager);
+      if (managerUser) rooms.push(`user-${managerUser}`);
+    }
+    const { io } = await import('../../../server');
+    io.to(rooms).emit(event, payload);
+  } catch (error) {
+    logger.warn('Attendance socket event not sent', { event, message: (error as Error)?.message });
+  }
+};
+
+// Location never rides along on socket events.
 const broadcastPayload = (attendance: IAttendance) => {
   const payload = attendance.toObject();
   delete payload.checkInLocation;
@@ -90,23 +193,35 @@ const broadcastPayload = (attendance: IAttendance) => {
 };
 
 // body.employee lets level>=80 users act for someone else (the permission middleware limits everyone
-// else to their own id); without it the caller's own Employee record is used. Sends the error response itself.
-const resolveEmployeeId = async (req: Request, res: Response): Promise<string | null> => {
+// else to their own id); without it the caller's own Employee record is used. [self] is true when the
+// record is the caller's own. Sends the error response itself.
+const resolveEmployeeId = async (req: Request, res: Response): Promise<{ id: string; self: boolean } | null> => {
+  const own = await Employee.findOne({ user: req.user._id }).select('_id').lean();
   const requested = req.body?.employee;
   if (requested !== undefined && requested !== null && requested !== '') {
     if (typeof requested !== 'string' || !OBJECT_ID.test(requested)) {
       res.status(400).json({ message: 'Invalid employee id' });
       return null;
     }
-    return requested;
+    return { id: requested, self: own !== null && String(own._id) === requested };
   }
-  const own = await Employee.findOne({ user: req.user._id }).select('_id').lean();
   if (!own) {
     res.status(403).json({ message: 'Employee record not found' });
     return null;
   }
-  return String(own._id);
+  return { id: String(own._id), self: true };
 };
+
+const isDuplicateKey = (error: unknown) => (error as { code?: number } | null)?.code === 11000;
+
+const savedMark = (employee: string, filter: Record<string, string>) =>
+  Attendance.findOne({ employee, ...filter })
+    .select('+checkInLocation +checkOutLocation')
+    .populate('employee', 'firstName lastName employeeId');
+
+const savedCheckIn = (employee: string, requestId: string) => savedMark(employee, { checkInRequestId: requestId });
+
+const savedCheckOut = (employee: string, requestId: string) => savedMark(employee, { checkOutRequestId: requestId });
 
 const scopeOf = async (req: Request): Promise<Scope> => scopeFor(await loadViewer(String(req.user._id)));
 
@@ -334,17 +449,29 @@ export const checkIn = async (req: Request, res: Response) => {
     if (project && !mongoose.Types.ObjectId.isValid(project)) {
       return res.status(400).json({ message: 'Invalid project id' });
     }
+    const requestId = parseRequestId(req);
+    if (requestId.ok === false) {
+      return res.status(400).json({ message: requestId.message });
+    }
+    const resolved = await resolveEmployeeId(req, res);
+    if (!resolved) return;
+    const employee = resolved.id;
+
+    // A retry of a check-in the server already saved (e.g. the reply timed out) succeeds with that record.
+    const repeat = requestId.value ? await savedCheckIn(employee, requestId.value) : null;
+    if (repeat) {
+      return res.json({ message: 'Check-in already recorded', attendance: repeat });
+    }
+
     const captured = parseCapturedAt(req.body?.capturedAt);
     if (captured.ok === false) {
       return res.status(400).json({ message: captured.message });
     }
     const checkInTime = captured.value ?? new Date();
-    const location = parseLocation(req.body?.location, checkInTime);
+    const location = parseLocation(req.body?.location, checkInTime, resolved.self);
     if (location.ok === false) {
       return res.status(400).json({ message: location.message });
     }
-    const employee = await resolveEmployeeId(req, res);
-    if (!employee) return;
 
     const today = startOfZonedDay(checkInTime);
 
@@ -363,8 +490,9 @@ export const checkIn = async (req: Request, res: Response) => {
       project: project || undefined,
       date: today,
       checkIn: checkInTime,
-      checkInLocation: location.value,
+      checkInLocation: location.value && await withGeofence(employee, location.value),
       capturedOffline: captured.value !== undefined,
+      checkInRequestId: requestId.value,
       status,
       totalHours: 0,
       breakTime: 0,
@@ -373,12 +501,19 @@ export const checkIn = async (req: Request, res: Response) => {
       requestedBy: employee,
       entrySource: 'manual'
     });
-    
-    await attendance.save();
+
+    try {
+      await attendance.save();
+    } catch (error) {
+      // Two copies of the same request raced past the checks above; the first one's record wins.
+      const winner = isDuplicateKey(error) && requestId.value ? await savedCheckIn(employee, requestId.value) : null;
+      if (winner) return res.json({ message: 'Check-in already recorded', attendance: winner });
+      if (isDuplicateKey(error)) return res.status(400).json({ message: 'Already checked in today' });
+      throw error;
+    }
     await attendance.populate('employee', 'firstName lastName employeeId');
     
-    const { io } = await import('../../../server');
-    io.emit('attendance:checkin-requested', broadcastPayload(attendance));
+    void emitAttendance('attendance:checkin-requested', attendance.employee, broadcastPayload(attendance), true);
     
     res.status(201).json({
       message: 'Check-in request submitted for approval',
@@ -392,17 +527,29 @@ export const checkIn = async (req: Request, res: Response) => {
 
 export const checkOut = async (req: Request, res: Response) => {
   try {
+    const requestId = parseRequestId(req);
+    if (requestId.ok === false) {
+      return res.status(400).json({ message: requestId.message });
+    }
+    const resolved = await resolveEmployeeId(req, res);
+    if (!resolved) return;
+    const employee = resolved.id;
+
+    // A retry of a check-out the server already saved succeeds with that record.
+    const repeat = requestId.value ? await savedCheckOut(employee, requestId.value) : null;
+    if (repeat) {
+      return res.json({ message: 'Check-out already recorded', attendance: repeat });
+    }
+
     const captured = parseCapturedAt(req.body?.capturedAt);
     if (captured.ok === false) {
       return res.status(400).json({ message: captured.message });
     }
     const checkOutTime = captured.value ?? new Date();
-    const location = parseLocation(req.body?.location, checkOutTime);
+    const location = parseLocation(req.body?.location, checkOutTime, resolved.self);
     if (location.ok === false) {
       return res.status(400).json({ message: location.message });
     }
-    const employee = await resolveEmployeeId(req, res);
-    if (!employee) return;
 
     const today = startOfZonedDay(checkOutTime);
 
@@ -427,7 +574,8 @@ export const checkOut = async (req: Request, res: Response) => {
     const breakTimeHours = (attendance.breakTime || 0) / 60;
 
     attendance.checkOut = checkOutTime;
-    attendance.checkOutLocation = location.value;
+    attendance.checkOutLocation = location.value && await withGeofence(employee, location.value);
+    attendance.checkOutRequestId = requestId.value;
     if (captured.value) attendance.capturedOffline = true;
     attendance.totalHours = Math.max(0, totalHours - breakTimeHours);
     
@@ -445,8 +593,7 @@ export const checkOut = async (req: Request, res: Response) => {
     await attendance.save();
     await attendance.populate('employee', 'firstName lastName employeeId');
     
-    const { io } = await import('../../../server');
-    io.emit('attendance:checkout-requested', broadcastPayload(attendance));
+    void emitAttendance('attendance:checkout-requested', attendance.employee, broadcastPayload(attendance), true);
     
     res.json({
       message: attendance.isManualEntry ? 'Check-out request submitted for approval' : 'Checked out successfully',
@@ -455,6 +602,111 @@ export const checkOut = async (req: Request, res: Response) => {
   } catch (error) {
     logger.error('Check-out error', { message: error.message });
     res.status(400).json({ message: 'Error checking out', error: error.message });
+  }
+};
+
+const photoUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: PHOTO_MAX_BYTES, files: 1, fields: 2 }
+}).single('photo');
+
+// Multipart parser for uploadAttendancePhoto; turns multer's limit errors into 4xx replies.
+export const receiveAttendancePhoto = (req: Request, res: Response, next: NextFunction) => {
+  photoUpload(req, res, (error: unknown) => {
+    if (!error) return next();
+    if (error instanceof multer.MulterError) {
+      return error.code === 'LIMIT_FILE_SIZE'
+        ? res.status(413).json({ message: 'Photo must be 5 MB or smaller' })
+        : res.status(400).json({ message: `Invalid photo upload: ${error.message}` });
+    }
+    next(error);
+  });
+};
+
+// Stamped photo for the caller's own check-in or check-out, matched by the Idempotency-Key that
+// mark was sent with, so it can follow later from the phone's offline queue. A repeat is a no-op.
+export const uploadAttendancePhoto = async (req: Request, res: Response) => {
+  try {
+    const requestId = parseRequestId(req);
+    if (requestId.ok === false) {
+      return res.status(400).json({ message: requestId.message });
+    }
+    if (!requestId.value) {
+      return res.status(400).json({ message: 'Idempotency-Key of the check-in or check-out is required' });
+    }
+    const file = req.file;
+    if (!file) {
+      return res.status(400).json({ message: 'photo file is required' });
+    }
+    const type = PHOTO_TYPES.find(t => t.matches(file.buffer));
+    if (!type) {
+      return res.status(415).json({ message: 'Photo must be a JPEG, PNG or WebP image' });
+    }
+
+    const own = await Employee.findOne({ user: req.user._id }).select('_id').lean();
+    if (!own) {
+      return res.status(403).json({ message: 'Employee record not found' });
+    }
+    const attendance = await Attendance.findOne({
+      employee: own._id,
+      $or: [{ checkInRequestId: requestId.value }, { checkOutRequestId: requestId.value }]
+    }).select('checkInRequestId checkInPhoto checkOutPhoto');
+    if (!attendance) {
+      return res.status(404).json({ message: 'No check-in or check-out matches this photo' });
+    }
+
+    const slot = attendance.checkInRequestId === requestId.value ? 'checkInPhoto' : 'checkOutPhoto';
+    if (attendance[slot]) {
+      return res.json({ message: 'Photo already uploaded', attendance });
+    }
+
+    const stored = `${PHOTO_DIR}/${attendance._id}-${slot === 'checkInPhoto' ? 'in' : 'out'}-${crypto.randomBytes(8).toString('hex')}.${type.ext}`;
+    await fs.mkdir(path.join(UPLOAD_ROOT, PHOTO_DIR), { recursive: true });
+    await fs.writeFile(path.join(UPLOAD_ROOT, stored), file.buffer, { flag: 'wx' });
+
+    const updated = await Attendance.findOneAndUpdate(
+      { _id: attendance._id, [slot]: { $exists: false } },
+      { $set: { [slot]: stored } },
+      { new: true }
+    ).select('checkInPhoto checkOutPhoto');
+    if (!updated) {
+      // A concurrent copy of this upload got there first; keep its file.
+      await fs.unlink(path.join(UPLOAD_ROOT, stored));
+      return res.json({ message: 'Photo already uploaded', attendance });
+    }
+
+    logger.info('Attendance photo stored', { attendanceId: String(attendance._id), slot, bytes: file.size });
+    res.status(201).json({ message: 'Photo uploaded', attendance: updated });
+  } catch (error) {
+    logger.error('Attendance photo upload error', { message: (error as Error)?.message });
+    res.status(500).json({ message: 'Error uploading photo' });
+  }
+};
+
+// Approvers view a check-in (kind=checkin) or check-out (kind=checkout) photo of someone in their scope.
+export const getAttendancePhoto = async (req: Request, res: Response) => {
+  try {
+    const { id, kind } = req.params;
+    if (!OBJECT_ID.test(id) || (kind !== 'checkin' && kind !== 'checkout')) {
+      return res.status(404).json({ message: 'Photo not found' });
+    }
+    const attendance = await Attendance.findById(id).select('employee checkInPhoto checkOutPhoto').lean();
+    // Out-of-scope records answer 404 too, so ids of other people's records are not confirmed.
+    if (!attendance || !inScope(await scopeOf(req), attendance.employee)) {
+      return res.status(404).json({ message: 'Photo not found' });
+    }
+    const stored = kind === 'checkin' ? attendance.checkInPhoto : attendance.checkOutPhoto;
+    if (!stored || !STORED_PHOTO.test(stored)) {
+      return res.status(404).json({ message: 'Photo not found' });
+    }
+    res.sendFile(stored, { root: UPLOAD_ROOT, headers: { 'Cache-Control': 'private, no-store' } }, error => {
+      if (!error) return;
+      logger.warn('Attendance photo could not be sent', { attendanceId: id, kind, code: (error as NodeJS.ErrnoException).code });
+      if (!res.headersSent) res.status(404).json({ message: 'Photo not found' });
+    });
+  } catch (error) {
+    logger.error('Attendance photo read error', { message: (error as Error)?.message });
+    res.status(500).json({ message: 'Error reading photo' });
   }
 };
 
@@ -506,8 +758,9 @@ export const getAttendanceStats = async (req: Request, res: Response) => {
 export const requestAttendance = async (req: Request, res: Response) => {
   try {
     const { date, status, checkIn, checkOut, notes, project } = req.body;
-    const employee = await resolveEmployeeId(req, res);
-    if (!employee) return;
+    const resolved = await resolveEmployeeId(req, res);
+    if (!resolved) return;
+    const employee = resolved.id;
 
     if (project && !mongoose.Types.ObjectId.isValid(project)) {
       return res.status(400).json({ message: 'Invalid project id' });
@@ -558,8 +811,7 @@ export const requestAttendance = async (req: Request, res: Response) => {
     await attendance.save();
     await attendance.populate('employee', 'firstName lastName employeeId');
     
-    const { io } = await import('../../../server');
-    io.emit('attendance:requested', attendance);
+    void emitAttendance('attendance:requested', attendance.employee, attendance, true);
     
     res.status(201).json({
       message: 'Attendance request submitted for approval',
@@ -608,8 +860,7 @@ export const approveAttendance = async (req: Request, res: Response) => {
     await attendance.populate('employee', 'firstName lastName employeeId');
     await attendance.populate('approvedBy', 'firstName lastName employeeId');
     
-    const { io } = await import('../../../server');
-    io.emit('attendance:approved', attendance);
+    void emitAttendance('attendance:approved', attendance.employee, attendance);
 
     const employeeUserId = await userIdForEmployee((attendance.employee as any)?._id ?? attendance.employee);
     if (employeeUserId) {
@@ -698,8 +949,7 @@ export const syncCardData = async (req: Request, res: Response) => {
     await attendance.save();
     await attendance.populate('employee', 'firstName lastName employeeId');
     
-    const { io } = await import('../../../server');
-    io.emit('attendance:card-sync', attendance);
+    void emitAttendance('attendance:card-sync', attendance.employee, attendance);
     
     res.json(attendance);
   } catch (error) {
@@ -743,8 +993,7 @@ export const updateAttendance = async (req: Request, res: Response) => {
     await attendance.save();
     await attendance.populate('employee', 'firstName lastName employeeId');
     
-    const { io } = await import('../../../server');
-    io.emit('attendance:updated', attendance);
+    void emitAttendance('attendance:updated', attendance.employee, attendance);
     res.json({ success: true, data: attendance });
   } catch (error) {
     logger.error('Error updating attendance', { message: error.message });
@@ -762,9 +1011,8 @@ export const deleteAttendance = async (req: Request, res: Response) => {
     }
     await attendance.deleteOne();
     
-    const { io } = await import('../../../server');
-    io.emit('attendance:deleted', { id });
-    io.emit('attendance:updated', { deleted: id });
+    void emitAttendance('attendance:deleted', attendance.employee, { id });
+    void emitAttendance('attendance:updated', attendance.employee, { deleted: id });
     res.json({ message: 'Attendance record deleted successfully' });
   } catch (error) {
     logger.error('Error deleting attendance', { message: error.message });

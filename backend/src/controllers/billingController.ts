@@ -4,20 +4,26 @@ import BOQ from '../models/BOQ';
 import Project from '../models/Project';
 import InvoiceSequence from '../models/InvoiceSequence';
 import JournalEntry from '../models/JournalEntry';
-import { hasProjectAccess } from '../modules/projects/permissions/permissionController';
+import {
+  accessibleProjectsFilter,
+  checkProjectApproval,
+  ensureProjectAccess,
+  hasProjectAccess
+} from '../modules/projects/permissions/permissionController';
 import { calculateMilestoneProgress } from '../utils/boqCalculations';
 
 export const getAllBillings = async (req: Request, res: Response) => {
   try {
     const { status, approvalStatus, projectId, page = '1', limit = '50' } = req.query;
     
-    const query: any = {};
+    // Only billings of projects the caller can access.
+    const query: any = { $and: [await accessibleProjectsFilter(req.user)] };
     if (status) query.status = status;
     if (approvalStatus) query.approvalStatus = approvalStatus;
     if (projectId) query.project = projectId;
     
-    const pageNum = parseInt(page as string, 10);
-    const limitNum = parseInt(limit as string, 10);
+    const pageNum = Math.max(1, parseInt(page as string, 10) || 1);
+    const limitNum = Math.min(100, Math.max(1, parseInt(limit as string, 10) || 50));
     const skip = (pageNum - 1) * limitNum;
     
     const [billings, total] = await Promise.all([
@@ -102,10 +108,10 @@ export const createMilestoneBilling = async (req: Request, res: Response) => {
       currency: currency || boq.currency || 'USD',
       paymentTerms,
       notes,
-      createdBy: req.user?.userId,
+      createdBy: req.user?._id,
       auditTrail: [{
         action: 'created',
-        performedBy: req.user?.userId,
+        performedBy: req.user?._id,
         timestamp: new Date(),
         notes: `Billing created for milestone: ${milestoneName}`
       }]
@@ -180,6 +186,7 @@ export const getBillingById = async (req: Request, res: Response) => {
     if (!billing) {
       return res.status(404).json({ message: 'Billing not found' });
     }
+    if (!(await ensureProjectAccess(req, res, (billing.project as any)?._id ?? billing.project))) return;
     
     res.json({ billing });
   } catch (error: any) {
@@ -224,6 +231,8 @@ export const submitForApproval = async (req: Request, res: Response) => {
       return res.status(404).json({ message: 'Billing not found' });
     }
     
+    if (!(await ensureProjectAccess(req, res, billing.project))) return;
+    
     if (billing.status !== 'draft') {
       return res.status(400).json({ message: 'Only draft billings can be submitted for approval' });
     }
@@ -262,19 +271,20 @@ export const approveBilling = async (req: Request, res: Response) => {
       return res.status(400).json({ message: 'Only pending billings can be approved' });
     }
     
-    if (billing.createdBy.toString() === req.user?.userId?.toString()) {
+    const refusal = await checkProjectApproval(req.user, billing.project, 'billing.approve', billing.createdBy);
+    if (refusal) {
       await session.abortTransaction();
-      return res.status(403).json({ message: 'Cannot approve own billing - segregation of duties violation' });
+      return res.status(403).json({ message: refusal });
     }
     
     billing.status = 'approved';
     billing.approvalStatus = 'approved';
-    billing.approvedBy = req.user?.userId;
+    billing.approvedBy = req.user?._id;
     billing.approvedDate = new Date();
     
     billing.auditTrail.push({
       action: 'approved',
-      performedBy: req.user?.userId,
+      performedBy: req.user?._id,
       timestamp: new Date(),
       notes: 'Billing approved'
     });
@@ -304,6 +314,11 @@ export const rejectBilling = async (req: Request, res: Response) => {
     if (billing.status !== 'pending-approval') {
       return res.status(400).json({ message: 'Only pending billings can be rejected' });
     }
+
+    const refusal = await checkProjectApproval(req.user, billing.project, 'billing.approve');
+    if (refusal) {
+      return res.status(403).json({ message: refusal });
+    }
     
     billing.status = 'draft';
     billing.approvalStatus = 'rejected';
@@ -328,6 +343,11 @@ export const generateInvoice = async (req: Request, res: Response) => {
     if (!billing) {
       await session.abortTransaction();
       return res.status(404).json({ message: 'Billing not found' });
+    }
+    
+    if (!(await hasProjectAccess(req.user?._id, billing.project.toString()))) {
+      await session.abortTransaction();
+      return res.status(403).json({ message: 'Access denied' });
     }
     
     if (billing.status !== 'approved') {
@@ -363,7 +383,7 @@ export const generateInvoice = async (req: Request, res: Response) => {
     
     billing.auditTrail.push({
       action: 'invoiced',
-      performedBy: req.user?.userId,
+      performedBy: req.user?._id,
       timestamp: new Date(),
       notes: `Invoice ${invoiceNumber} generated`
     });
@@ -460,7 +480,7 @@ export const recordPayment = async (req: Request, res: Response) => {
         totalCredit: amount,
         sourceType: 'INVOICE',
         sourceId: billing._id,
-        createdBy: req.user?.userId,
+        createdBy: req.user?._id,
         approvalStatus: 'APPROVED'
       });
       
@@ -498,7 +518,7 @@ export const recordPayment = async (req: Request, res: Response) => {
     
     billing.auditTrail.push({
       action: 'payment_recorded',
-      performedBy: req.user?.userId,
+      performedBy: req.user?._id,
       timestamp: new Date(),
       notes: `Payment of ${amount} recorded - ${paymentReference}`
     });
@@ -524,6 +544,7 @@ export const addPaymentSchedule = async (req: Request, res: Response) => {
     if (!billing) {
       return res.status(404).json({ message: 'Billing not found' });
     }
+    if (!(await ensureProjectAccess(req, res, billing.project))) return;
     
     billing.paymentSchedules.push(scheduleData);
     await billing.save();
@@ -543,6 +564,7 @@ export const updatePaymentSchedule = async (req: Request, res: Response) => {
     if (!billing) {
       return res.status(404).json({ message: 'Billing not found' });
     }
+    if (!(await ensureProjectAccess(req, res, billing.project))) return;
     
     const schedule = billing.paymentSchedules.find(s => (s as any)._id?.toString() === scheduleId);
     if (!schedule) {
@@ -561,6 +583,7 @@ export const updatePaymentSchedule = async (req: Request, res: Response) => {
 export const getBillingAnalytics = async (req: Request, res: Response) => {
   try {
     const { projectId } = req.params;
+    if (!(await ensureProjectAccess(req, res, projectId))) return;
     
     const billings = await MilestoneBilling.find({ project: projectId });
     
@@ -599,6 +622,11 @@ export const reconcilePayment = async (req: Request, res: Response) => {
       return res.status(404).json({ message: 'Billing not found' });
     }
     
+    if (!(await hasProjectAccess(req.user?._id, billing.project.toString()))) {
+      await session.abortTransaction();
+      return res.status(403).json({ message: 'Access denied' });
+    }
+    
     const payment = billing.paymentRecords.find(p => p.paymentId === paymentId);
     if (!payment) {
       await session.abortTransaction();
@@ -615,7 +643,7 @@ export const reconcilePayment = async (req: Request, res: Response) => {
     
     billing.auditTrail.push({
       action: 'payment_recorded',
-      performedBy: req.user?.userId,
+      performedBy: req.user?._id,
       timestamp: new Date(),
       notes: `Payment ${paymentId} reconciled`
     });
@@ -639,11 +667,12 @@ export const getAuditTrail = async (req: Request, res: Response) => {
     
     const billing = await MilestoneBilling.findById(id)
       .populate('auditTrail.performedBy', 'name email')
-      .select('auditTrail status invoiceNumber');
+      .select('auditTrail status invoiceNumber project');
     
     if (!billing) {
       return res.status(404).json({ message: 'Billing not found' });
     }
+    if (!(await ensureProjectAccess(req, res, billing.project))) return;
     
     const pageNum = parseInt(page as string, 10);
     const limitNum = parseInt(limit as string, 10);

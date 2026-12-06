@@ -3,19 +3,27 @@ import { createRecurringEntry, getRecurringEntries, updateRecurringEntry, delete
 import { protect } from '../middleware/auth.middleware';
 import { validateRecurringEntry, validateSkipNext, validateVariables, validateApprovalConfig, validateBatchApprove } from '../middleware/validation.middleware';
 import { logger } from '../utils/logger';
+import { requireFinanceAccess, isSelfApproval } from '../middleware/financePermission.middleware';
+import { isAdmin, isRoot } from '../utils/effectivePermissions';
 
 const router = express.Router();
 
 router.use(protect);
 
-router.post('/', createRecurringEntry);
-router.get('/', getRecurringEntries);
-router.put('/:id', updateRecurringEntry);
-router.delete('/:id', deleteRecurringEntry);
-router.post('/process', processRecurringEntries);
+// Features without an implementation answer 501 instead of a made-up result.
+const notImplemented = (feature: string) => (req: express.Request, res: express.Response) => {
+  res.status(501).json({ success: false, code: 'NOT_IMPLEMENTED', message: `${feature} is not implemented` });
+};
+
+router.post('/', requireFinanceAccess('journal.create'), createRecurringEntry);
+router.get('/', requireFinanceAccess('journal.view'), getRecurringEntries);
+router.put('/:id', requireFinanceAccess('journal.edit'), updateRecurringEntry);
+router.delete('/:id', requireFinanceAccess('journal.delete'), deleteRecurringEntry);
+// Turns due schedules into draft journal entries now (the hourly job does the same)
+router.post('/process', requireFinanceAccess('journal.create'), processRecurringEntries);
 
 // Enterprise Features
-router.post('/:id/skip-next', validateSkipNext, async (req, res) => {
+router.post('/:id/skip-next', requireFinanceAccess('journal.edit'), validateSkipNext, async (req, res) => {
   const session = await require('mongoose').startSession();
   session.startTransaction();
   try {
@@ -44,17 +52,18 @@ router.post('/:id/skip-next', validateSkipNext, async (req, res) => {
   }
 });
 
-router.get('/:id/history', protect, async (req, res) => {
+router.get('/:id/history', requireFinanceAccess('journal.view'), async (req, res) => {
   try {
+    // Generated entries carry reference REC-<schedule id>
     const JournalEntry = require('../models/JournalEntry').default;
-    const entries = await JournalEntry.find({ recurringEntryId: req.params.id }).sort({ date: -1 }).limit(50);
+    const entries = await JournalEntry.find({ reference: `REC-${String(req.params.id)}` }).sort({ entryDate: -1 }).limit(50);
     res.json({ success: true, data: entries });
   } catch (error: any) {
     res.status(500).json({ success: false, message: error.message });
   }
 });
 
-router.get('/failed', protect, async (req, res) => {
+router.get('/failed', requireFinanceAccess('journal.view'), async (req, res) => {
   try {
     const RecurringEntry = require('../models/RecurringEntry').RecurringEntry;
     const failed = await RecurringEntry.find({ 'lastRunStatus': 'failed', isActive: true });
@@ -64,51 +73,27 @@ router.get('/failed', protect, async (req, res) => {
   }
 });
 
-router.post('/:id/retry', protect, async (req, res) => {
+router.post('/:id/retry', requireFinanceAccess('journal.edit'), async (req, res) => {
   try {
     const entry = await require('../models/RecurringEntry').RecurringEntry.findById(req.params.id);
     if (!entry) return res.status(404).json({ success: false, message: 'Entry not found' });
     if (entry.retryCount >= entry.maxRetries) return res.status(400).json({ success: false, message: 'Max retries exceeded' });
+    // Due now, so the next hourly run (or POST /process) picks it up
     entry.retryCount += 1;
+    entry.nextRunDate = new Date();
     await entry.save();
-    res.json({ success: true, message: 'Retry initiated', retryCount: entry.retryCount });
+    res.json({ success: true, message: 'Retry scheduled for the next run', retryCount: entry.retryCount });
   } catch (error: any) {
     res.status(500).json({ success: false, message: error.message });
   }
 });
 
-// Smart Scheduling
-router.post('/:id/custom-schedule', protect, async (req, res) => {
-  try {
-    const { cronExpression, customSchedule } = req.body;
-    const entry = await require('../models/RecurringEntry').RecurringEntry.findById(req.params.id);
-    if (!entry) return res.status(404).json({ success: false, message: 'Entry not found' });
-    entry.frequency = 'custom';
-    entry.cronExpression = cronExpression;
-    entry.customSchedule = customSchedule;
-    await entry.save();
-    res.json({ success: true, message: 'Custom schedule set' });
-  } catch (error: any) {
-    res.status(500).json({ success: false, message: error.message });
-  }
-});
-
-router.post('/:id/holiday-calendar', protect, async (req, res) => {
-  try {
-    const { calendar, businessDaysOnly } = req.body;
-    const entry = await require('../models/RecurringEntry').RecurringEntry.findById(req.params.id);
-    if (!entry) return res.status(404).json({ success: false, message: 'Entry not found' });
-    entry.holidayCalendar = calendar;
-    entry.businessDaysOnly = businessDaysOnly;
-    await entry.save();
-    res.json({ success: true, message: 'Holiday calendar configured' });
-  } catch (error: any) {
-    res.status(500).json({ success: false, message: error.message });
-  }
-});
+// Smart Scheduling: the scheduler supports daily/weekly/monthly/quarterly/yearly only
+router.post('/:id/custom-schedule', notImplemented('Custom cron schedules'));
+router.post('/:id/holiday-calendar', notImplemented('Holiday-aware scheduling'));
 
 // Dynamic Variables
-router.post('/:id/variables', validateVariables, async (req, res) => {
+router.post('/:id/variables', requireFinanceAccess('journal.edit'), validateVariables, async (req, res) => {
   try {
     const { entryIndex, formula, variables } = req.body;
     const entry = await require('../models/RecurringEntry').RecurringEntry.findById(req.params.id);
@@ -122,19 +107,10 @@ router.post('/:id/variables', validateVariables, async (req, res) => {
   }
 });
 
-router.get('/evaluate-formula', protect, async (req, res) => {
-  try {
-    const { formula, variables } = req.query;
-    // Evaluate formula with variables (e.g., "10% of revenue")
-    const result = 10000; // Mock calculation
-    res.json({ success: true, data: { formula, result, variables } });
-  } catch (error: any) {
-    res.status(500).json({ success: false, message: error.message });
-  }
-});
+router.get('/evaluate-formula', notImplemented('Recurring formula evaluation'));
 
 // Approval Chains
-router.post('/:id/approval-config', validateApprovalConfig, async (req, res) => {
+router.post('/:id/approval-config', requireFinanceAccess('journal.edit'), validateApprovalConfig, async (req, res) => {
   try {
     const { approvalRequired, approvalThreshold, approvers, autoApprove } = req.body;
     const entry = await require('../models/RecurringEntry').RecurringEntry.findById(req.params.id);
@@ -150,7 +126,7 @@ router.post('/:id/approval-config', validateApprovalConfig, async (req, res) => 
   }
 });
 
-router.get('/pending-approvals', protect, async (req, res) => {
+router.get('/pending-approvals', requireFinanceAccess('journal.approve'), async (req, res) => {
   try {
     const entries = await require('../models/RecurringEntry').RecurringEntry.find({ approvalStatus: 'pending', approvers: req.user._id });
     res.json({ success: true, data: entries });
@@ -159,10 +135,19 @@ router.get('/pending-approvals', protect, async (req, res) => {
   }
 });
 
-router.post('/:id/approve', protect, async (req, res) => {
+// Approving needs journal.approve; the creator cannot approve their own schedule (Root excepted),
+// and when approvers are named only they (or an administrator) may approve.
+router.post('/:id/approve', requireFinanceAccess('journal.approve'), async (req, res) => {
   try {
     const entry = await require('../models/RecurringEntry').RecurringEntry.findById(req.params.id);
     if (!entry) return res.status(404).json({ success: false, message: 'Entry not found' });
+    if (isSelfApproval(req.user, entry.createdBy)) {
+      return res.status(403).json({ success: false, message: 'You cannot approve a recurring entry you created' });
+    }
+    const approvers: any[] = entry.approvers || [];
+    if (approvers.length > 0 && !approvers.some(id => String(id) === String(req.user._id)) && !(await isAdmin(req.user))) {
+      return res.status(403).json({ success: false, message: 'You are not an approver for this recurring entry' });
+    }
     entry.approvalStatus = 'approved';
     await entry.save();
     res.json({ success: true, message: 'Entry approved' });
@@ -171,18 +156,22 @@ router.post('/:id/approve', protect, async (req, res) => {
   }
 });
 
-router.post('/batch-approve', validateBatchApprove, async (req, res) => {
+router.post('/batch-approve', requireFinanceAccess('journal.approve'), validateBatchApprove, async (req, res) => {
   try {
     const { entryIds } = req.body;
-    await require('../models/RecurringEntry').RecurringEntry.updateMany({ _id: { $in: entryIds } }, { approvalStatus: 'approved' });
-    res.json({ success: true, message: `${entryIds.length} entries approved` });
+    const RecurringEntry = require('../models/RecurringEntry').RecurringEntry;
+    // Own schedules are never batch-approved (Root excepted)
+    const filter: any = { _id: { $in: entryIds } };
+    if (!isRoot(req.user)) filter.createdBy = { $ne: req.user._id };
+    const result = await RecurringEntry.updateMany(filter, { approvalStatus: 'approved' });
+    res.json({ success: true, message: `${result.modifiedCount} entries approved` });
   } catch (error: any) {
     res.status(500).json({ success: false, message: error.message });
   }
 });
 
 // Version Control
-router.get('/:id/versions', protect, async (req, res) => {
+router.get('/:id/versions', requireFinanceAccess('journal.view'), async (req, res) => {
   try {
     const entry = await require('../models/RecurringEntry').RecurringEntry.findById(req.params.id).populate('versionHistory.changedBy', 'name email');
     if (!entry) return res.status(404).json({ success: false, message: 'Entry not found' });
@@ -192,29 +181,8 @@ router.get('/:id/versions', protect, async (req, res) => {
   }
 });
 
-router.post('/:id/rollback', protect, async (req, res) => {
-  try {
-    const { version } = req.body;
-    const entry = await require('../models/RecurringEntry').RecurringEntry.findById(req.params.id);
-    if (!entry) return res.status(404).json({ success: false, message: 'Entry not found' });
-    const targetVersion = entry.versionHistory.find(v => v.version === version);
-    if (!targetVersion) return res.status(404).json({ success: false, message: 'Version not found' });
-    // Rollback logic
-    res.json({ success: true, message: `Rolled back to version ${version}` });
-  } catch (error: any) {
-    res.status(500).json({ success: false, message: error.message });
-  }
-});
+router.post('/:id/rollback', notImplemented('Recurring entry version rollback'));
 
-router.post('/:id/impact-analysis', protect, async (req, res) => {
-  try {
-    const { changes } = req.body;
-    // Analyze impact of proposed changes
-    const impact = { affectedEntries: 5, estimatedAmount: 50000, riskLevel: 'medium' };
-    res.json({ success: true, data: impact });
-  } catch (error: any) {
-    res.status(500).json({ success: false, message: error.message });
-  }
-});
+router.post('/:id/impact-analysis', notImplemented('Recurring entry impact analysis'));
 
 export default router;

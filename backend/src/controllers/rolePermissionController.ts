@@ -2,42 +2,27 @@ import { Request, Response } from 'express';
 import { Role } from '../models/Role';
 import User from '../models/User';
 import { logger } from '../utils/logger';
+import { isRoot, roleLevel } from '../utils/effectivePermissions';
 
 export const reduceRolePermissions = async (req: Request, res: Response) => {
   try {
     const { roleId } = req.params;
     const { permissionsToRemove } = req.body;
 
-    const currentUser = await User.findById(req.user?.id).populate('role');
-    if (!currentUser) {
-      return res.status(401).json({ message: 'User not found' });
-    }
-
-    const currentUserRole = currentUser.role as any;
-    const currentUserLevel = currentUserRole?.level || 0;
-    const isRoot = currentUserRole?.name?.toLowerCase() === 'root';
-
-    if (!isRoot && currentUserLevel <= 80) {
-      return res.status(403).json({ 
-        message: 'Requires role level above 80 to reduce permissions' 
-      });
-    }
-
+    // Access (administrator or roles.edit) is checked by the route.
     const role = await Role.findById(roleId);
     if (!role) {
       return res.status(404).json({ message: 'Role not found' });
-    }
-
-    if (!isRoot && role.level <= 80) {
-      return res.status(403).json({ 
-        message: 'Can only reduce permissions for roles with level > 80' 
-      });
     }
 
     if (role.name?.toLowerCase() === 'root') {
       return res.status(403).json({ 
         message: 'Cannot modify Root role permissions' 
       });
+    }
+
+    if (!isRoot(req.user) && role.level >= roleLevel(req.user)) {
+      return res.status(403).json({ message: 'You cannot modify a role at or above your own level' });
     }
 
     if (!permissionsToRemove || !Array.isArray(permissionsToRemove) || permissionsToRemove.length === 0) {
@@ -70,21 +55,7 @@ export const getUsersByRoleLevel = async (req: Request, res: Response) => {
   try {
     const { minLevel } = req.query;
 
-    const currentUser = await User.findById(req.user?.id).populate('role');
-    if (!currentUser) {
-      return res.status(401).json({ message: 'User not found' });
-    }
-
-    const currentUserRole = currentUser.role as any;
-    const currentUserLevel = currentUserRole?.level || 0;
-    const isRoot = currentUserRole?.name?.toLowerCase() === 'root';
-
-    if (!isRoot && currentUserLevel <= 80) {
-      return res.status(403).json({ 
-        message: 'Requires role level above 80' 
-      });
-    }
-
+    // Access (administrator or users.view) is checked by the route.
     const level = minLevel ? parseInt(minLevel as string) : 80;
     if (isNaN(level)) {
       return res.status(400).json({ message: 'Invalid minLevel parameter' });

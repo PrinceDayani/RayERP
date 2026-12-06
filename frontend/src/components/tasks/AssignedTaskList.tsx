@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { CheckCircle, Clock, AlertCircle } from "lucide-react";
 import { useAuth } from '@/contexts/AuthContext';
 import { useUserAssignments } from '@/hooks/useUserAssignments';
+import { tasksAPI } from '@/lib/api/tasksAPI';
 
 interface Task {
   id: string;
@@ -30,10 +31,8 @@ export function AssignedTaskList() {
     
     const fetchTasks = async () => {
       try {
-        const taskPromises = taskAssignments.map(async (assignment) => {
-          const response = await fetch(`/api/tasks/${assignment.resourceId}`);
-          return response.json();
-        });
+        // Through the API client: the old relative fetch hit the web app, not the API, and sent no token
+        const taskPromises = taskAssignments.map((assignment) => tasksAPI.getById(assignment.resourceId));
         
         const taskData = await Promise.all(taskPromises);
         setTasks(taskData);

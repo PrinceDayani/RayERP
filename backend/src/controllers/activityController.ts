@@ -12,6 +12,7 @@ import { ACTIVITY_BATCH_SIZE, ACTIVITY_EXPORT_LIMIT, CACHE_TTL } from '../consta
 import { getCache, setCache, deleteCachePattern } from '../utils/redis';
 import { addHashToActivity, verifyActivityIntegrity, verifyChainIntegrity } from '../utils/activityIntegrity';
 import { logger } from '../utils/logger';
+import { emitToProjectAudience } from '../middleware/projectAccess.middleware';
 
 // Activity cache - now using Redis with fallback
 const clearActivityCache = async () => {
@@ -123,9 +124,11 @@ export const createActivity = async (req: AuthRequest, res: Response) => {
 
     await clearActivityCache();
 
-    // Emit real-time update
+    // Emit real-time update to the actor and administrators, plus the project's members
+    // when the entry is visible to the project.
     if (io) {
-      io.emit('activity:created', activity);
+      const shareWithProject = activity.projectId && !['private', 'management'].includes(activity.visibility);
+      await emitToProjectAudience(io, shareWithProject ? activity.projectId : null, 'activity:created', activity, [activity.user]);
     }
 
     res.status(201).json({

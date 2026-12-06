@@ -21,7 +21,7 @@ export interface IJournalTemplate extends Document {
 }
 
 const JournalTemplateLineSchema = new Schema<IJournalTemplateLine>({
-  accountId: { type: Schema.Types.ObjectId, ref: 'Account', required: true },
+  accountId: { type: Schema.Types.ObjectId, ref: 'ChartOfAccount', required: true },
   debitFormula: String,
   creditFormula: String,
   description: { type: String, required: true },

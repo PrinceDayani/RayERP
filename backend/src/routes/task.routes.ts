@@ -23,6 +23,7 @@ import {
   startTimeTracking,
   stopTimeTracking,
   addAttachment,
+  downloadAttachment,
   removeAttachment,
   addTag,
   removeTag,
@@ -57,8 +58,7 @@ import {
 import {
   getCalendarView,
   getTimelineView,
-  exportICalendar,
-  syncGoogleCalendar
+  exportICalendar
 } from '../controllers/taskCalendarController';
 import {
   getTaskAnalytics,
@@ -76,12 +76,12 @@ import {
   bulkPriorityChange,
   bulkAddTags,
   bulkSetDueDate,
-  bulkClone,
-  bulkArchive
+  bulkClone
 } from '../controllers/taskBulkController';
+import { NextFunction, Request, Response } from 'express';
 import { authenticateToken } from '../middleware/auth.middleware';
-import { requirePermission } from '../middleware/rbac.middleware';
-import { requireTaskPermission } from '../middleware/taskPermission.middleware';
+import { requireAnyPermission, requirePermission } from '../middleware/rbac.middleware';
+import { requireNewTaskProjectAccess, requireTaskAccess, requireTaskPermission } from '../middleware/taskPermission.middleware';
 import { upload } from '../middleware/upload.middleware';
 import {
   validateObjectId,
@@ -95,7 +95,16 @@ const router = Router();
 
 router.use(authenticateToken);
 
-// Stats route must come before parameterized routes
+// Creating a task for someone else also needs tasks.assign.
+const requireAssignWhenDelegating = (req: Request, res: Response, next: NextFunction) => {
+  const assignee = req.body?.assignedTo;
+  if (!assignee || String(assignee) === String(req.user?._id)) return next();
+  return requireTaskPermission('tasks.assign')(req, res, next);
+};
+
+// Express matches routes in declaration order, so every static path is declared
+// before the /:id routes, which would otherwise capture it and fail id validation.
+
 router.get('/stats', requirePermission('tasks.view'), async (req, res) => {
   try {
     const { getTaskStats } = await import('../utils/taskUtils');
@@ -106,86 +115,28 @@ router.get('/stats', requirePermission('tasks.view'), async (req, res) => {
   }
 });
 
-// Id/title pairs for dropdowns; declared before /:id so it is not
-// swallowed by the id route.
+// Id/title pairs for dropdowns.
 router.get('/minimal', requirePermission('tasks.view'), getTasksMinimal);
-router.get('/', requireTaskPermission('tasks.view_all', false), getAllTasks);
-router.get('/:id', validateObjectId(), requirePermission('tasks.view'), getTaskById);
+router.get('/', requireAnyPermission(['tasks.view', 'tasks.view_all']), getAllTasks);
 router.post('/', 
-  requireTaskPermission('tasks.assign', false),
+  requireTaskPermission('tasks.create', false),
+  requireAssignWhenDelegating,
+  requireNewTaskProjectAccess,
   validateRequiredFields(['title', 'description', 'assignedTo', 'assignedBy']),
   validateTaskStatus,
   validatePriority,
   createTask
 );
-router.put('/:id', 
-  validateObjectId(),
-  requirePermission('tasks.edit'),
-  validateTaskStatus,
-  validatePriority,
-  updateTask
-);
-router.delete('/:id', validateObjectId(), requirePermission('tasks.delete'), deleteTask);
-router.post('/:id/comments', 
-  validateObjectId(),
-  validateRequiredFields(['comment', 'user']),
-  addTaskComment
-);
-router.get('/:id/timeline', validateObjectId(), getTaskTimeline);
-router.post('/:id/timeline', 
-  validateObjectId(),
-  validateRequiredFields(['type', 'description', 'user']),
-  addTimelineEntry
-);
-router.patch('/:id/status', 
-  validateObjectId(),
-  requireTaskPermission('tasks.change_status', true),
-  validateRequiredFields(['status']),
-  validateTaskStatus,
-  updateTaskStatus
-);
 
-router.post('/:id/clone', validateObjectId(), cloneTask);
-// Asks the parent project's owner and managers for an assignment. Grants nothing itself.
-router.post('/:id/access-request',
-  validateObjectId(),
-  strictLimiter,
-  validateRequiredFields(['reason']),
-  requestTaskAccess
-);
-router.patch('/bulk', validateRequiredFields(['taskIds', 'updates']), bulkUpdateTasks);
-router.post('/:id/watchers', validateObjectId(), validateRequiredFields(['userId']), addWatcher);
-router.delete('/:id/watchers', validateObjectId(), validateRequiredFields(['userId']), removeWatcher);
+// Templates
 router.get('/templates/all', getTaskTemplates);
-router.post('/templates/:id/create', validateObjectId(), createFromTemplate);
-router.post('/:id/templates/save', validateObjectId(), validateRequiredFields(['templateName']), saveAsTemplate);
-router.put('/templates/:id', validateObjectId(), updateTemplate);
-router.delete('/templates/:id', validateObjectId(), deleteTemplate);
+router.post('/templates/:id/create', validateObjectId(), requirePermission('tasks.create'), createFromTemplate);
+router.put('/templates/:id', validateObjectId(), requirePermission('tasks.edit'), requireTaskAccess, updateTemplate);
+router.delete('/templates/:id', validateObjectId(), requirePermission('tasks.delete'), requireTaskAccess, deleteTemplate);
 
-router.post('/:id/time/start', validateObjectId(), validateRequiredFields(['user']), startTimeTracking);
-router.post('/:id/time/stop', validateObjectId(), validateRequiredFields(['user']), stopTimeTracking);
-router.post('/:id/attachments', validateObjectId(), upload.single('file'), addAttachment);
-router.delete('/:id/attachments/:attachmentId', validateObjectId(), removeAttachment);
-router.post('/:id/tags', validateObjectId(), validateRequiredFields(['name']), addTag);
-router.delete('/:id/tags', validateObjectId(), validateRequiredFields(['name']), removeTag);
-
-// Subtasks & Checklist
-router.post('/:id/subtasks', validateObjectId(), validateRequiredFields(['title', 'description', 'assignedTo', 'assignedBy']), addSubtask);
-router.delete('/:id/subtasks/:subtaskId', validateObjectId(), deleteSubtask);
-router.post('/:id/checklist', validateObjectId(), validateRequiredFields(['text']), addChecklistItem);
-router.patch('/:id/checklist', validateObjectId(), validateRequiredFields(['itemId', 'completed']), updateChecklistItem);
-router.delete('/:id/checklist/:itemId', validateObjectId(), deleteChecklistItem);
-router.get('/:id/subtasks/progress', validateObjectId(), getSubtaskProgress);
-
-// Dependencies
-router.post('/:id/dependencies', validateObjectId(), validateRequiredFields(['dependsOn']), addDependency);
-router.delete('/:id/dependencies/:dependencyId', validateObjectId(), removeDependency);
+// Dependency graph
 router.get('/dependencies/graph', getDependencyGraph);
 router.get('/dependencies/critical-path', getCriticalPath);
-router.get('/:id/dependencies/blocked', validateObjectId(), checkBlockedTasks);
-
-// Recurring
-router.post('/:id/recurring', validateObjectId(), validateRequiredFields(['pattern', 'enabled']), setRecurring);
 
 // Search
 router.get('/search', advancedSearch);
@@ -198,7 +149,6 @@ router.get('/search/suggestions', getSearchSuggestions);
 router.get('/calendar/view', getCalendarView);
 router.get('/calendar/timeline', getTimelineView);
 router.get('/calendar/export', exportICalendar);
-router.post('/calendar/sync/google', validateRequiredFields(['accessToken', 'calendarId']), syncGoogleCalendar);
 
 // Analytics
 router.get('/analytics', getTaskAnalytics);
@@ -207,21 +157,93 @@ router.get('/analytics/project', getProjectAnalytics);
 
 // Gantt Chart
 router.get('/gantt', getGanttChartData);
-router.patch('/gantt/:id', validateObjectId(), updateGanttTask);
+router.patch('/gantt/:id', validateObjectId(), requirePermission('tasks.edit'), updateGanttTask);
 
-// Bulk Operations
-router.delete('/bulk/delete', validateRequiredFields(['taskIds']), bulkDelete);
-router.patch('/bulk/assign', validateRequiredFields(['taskIds', 'assignedTo']), bulkAssign);
-router.patch('/bulk/status', validateRequiredFields(['taskIds', 'status']), bulkStatusChange);
-router.patch('/bulk/priority', validateRequiredFields(['taskIds', 'priority']), bulkPriorityChange);
-router.patch('/bulk/tags', validateRequiredFields(['taskIds', 'tags']), bulkAddTags);
-router.patch('/bulk/due-date', validateRequiredFields(['taskIds', 'dueDate']), bulkSetDueDate);
-router.post('/bulk/clone', validateRequiredFields(['taskIds']), bulkClone);
-router.patch('/bulk/archive', validateRequiredFields(['taskIds']), bulkArchive);
+// Bulk Operations: the permission is checked here, access to each task in the controller.
+router.patch('/bulk', requireAnyPermission(['tasks.edit', 'tasks.change_status', 'tasks.assign']), validateRequiredFields(['taskIds', 'updates']), bulkUpdateTasks);
+router.delete('/bulk/delete', requirePermission('tasks.delete'), validateRequiredFields(['taskIds']), bulkDelete);
+router.patch('/bulk/assign', requirePermission('tasks.assign'), validateRequiredFields(['taskIds', 'assignedTo']), bulkAssign);
+router.patch('/bulk/status', requireAnyPermission(['tasks.change_status', 'tasks.edit']), validateRequiredFields(['taskIds', 'status']), bulkStatusChange);
+router.patch('/bulk/priority', requirePermission('tasks.edit'), validateRequiredFields(['taskIds', 'priority']), bulkPriorityChange);
+router.patch('/bulk/tags', requirePermission('tasks.edit'), validateRequiredFields(['taskIds', 'tags']), bulkAddTags);
+router.patch('/bulk/due-date', requirePermission('tasks.edit'), validateRequiredFields(['taskIds', 'dueDate']), bulkSetDueDate);
+router.post('/bulk/clone', requirePermission('tasks.create'), validateRequiredFields(['taskIds']), bulkClone);
+
+// --- Single-task routes: each checks access to the task, except GET /:id (which returns a
+// reduced view for department access) and the access request. ---
+router.get('/:id', validateObjectId(), requirePermission('tasks.view'), getTaskById);
+router.put('/:id', 
+  validateObjectId(),
+  requireTaskAccess,
+  requirePermission('tasks.edit'),
+  validateTaskStatus,
+  validatePriority,
+  updateTask
+);
+router.delete('/:id', validateObjectId(), requireTaskAccess, requirePermission('tasks.delete'), deleteTask);
+router.post('/:id/comments', 
+  validateObjectId(),
+  requireTaskAccess,
+  validateRequiredFields(['comment', 'user']),
+  addTaskComment
+);
+router.get('/:id/timeline', validateObjectId(), requireTaskAccess, getTaskTimeline);
+// The entry's author is the authenticated user.
+router.post('/:id/timeline', 
+  validateObjectId(),
+  requireTaskAccess,
+  validateRequiredFields(['type', 'description']),
+  addTimelineEntry
+);
+router.patch('/:id/status', 
+  validateObjectId(),
+  requireTaskAccess,
+  requireTaskPermission('tasks.change_status', true),
+  validateRequiredFields(['status']),
+  validateTaskStatus,
+  updateTaskStatus
+);
+
+router.post('/:id/clone', validateObjectId(), requireTaskAccess, requirePermission('tasks.create'), cloneTask);
+// Asks the parent project's owner and managers for an assignment. Grants nothing itself.
+router.post('/:id/access-request',
+  validateObjectId(),
+  strictLimiter,
+  validateRequiredFields(['reason']),
+  requestTaskAccess
+);
+router.post('/:id/watchers', validateObjectId(), requireTaskAccess, validateRequiredFields(['userId']), addWatcher);
+router.delete('/:id/watchers', validateObjectId(), requireTaskAccess, validateRequiredFields(['userId']), removeWatcher);
+router.post('/:id/templates/save', validateObjectId(), requireTaskAccess, validateRequiredFields(['templateName']), saveAsTemplate);
+
+router.post('/:id/time/start', validateObjectId(), requireTaskAccess, validateRequiredFields(['user']), startTimeTracking);
+router.post('/:id/time/stop', validateObjectId(), requireTaskAccess, validateRequiredFields(['user']), stopTimeTracking);
+router.post('/:id/attachments', validateObjectId(), requireTaskAccess, upload.single('file'), addAttachment);
+router.delete('/:id/attachments/:attachmentId', validateObjectId(), requireTaskAccess, removeAttachment);
+// Authenticated download; task attachments are not served statically.
+router.get('/:id/attachments/:attachmentId/download', validateObjectId(), validateObjectId('attachmentId'), requireTaskAccess, downloadAttachment);
+router.post('/:id/tags', validateObjectId(), requireTaskAccess, validateRequiredFields(['name']), addTag);
+router.delete('/:id/tags', validateObjectId(), requireTaskAccess, validateRequiredFields(['name']), removeTag);
+
+// Subtasks & Checklist
+router.post('/:id/subtasks', validateObjectId(), requireTaskAccess, validateRequiredFields(['title', 'description', 'assignedTo', 'assignedBy']), addSubtask);
+router.delete('/:id/subtasks/:subtaskId', validateObjectId(), requireTaskAccess, deleteSubtask);
+router.post('/:id/checklist', validateObjectId(), requireTaskAccess, validateRequiredFields(['text']), addChecklistItem);
+router.patch('/:id/checklist', validateObjectId(), requireTaskAccess, validateRequiredFields(['itemId', 'completed']), updateChecklistItem);
+router.delete('/:id/checklist/:itemId', validateObjectId(), requireTaskAccess, deleteChecklistItem);
+router.get('/:id/subtasks/progress', validateObjectId(), requireTaskAccess, getSubtaskProgress);
+
+// Dependencies
+router.post('/:id/dependencies', validateObjectId(), requireTaskAccess, validateRequiredFields(['dependsOn']), addDependency);
+router.delete('/:id/dependencies/:dependencyId', validateObjectId(), requireTaskAccess, removeDependency);
+router.get('/:id/dependencies/blocked', validateObjectId(), requireTaskAccess, checkBlockedTasks);
+
+// Recurring
+router.post('/:id/recurring', validateObjectId(), requireTaskAccess, validateRequiredFields(['pattern', 'enabled']), setRecurring);
 
 // Custom Fields
-router.post('/:id/custom-fields', validateObjectId(), validateRequiredFields(['fieldName', 'fieldType']), addCustomField);
-router.delete('/:id/custom-fields/:fieldName', validateObjectId(), removeCustomField);
-router.patch('/:id/custom-fields/:fieldName', validateObjectId(), validateRequiredFields(['value']), updateCustomField);
+router.post('/:id/custom-fields', validateObjectId(), requireTaskAccess, validateRequiredFields(['fieldName', 'fieldType']), addCustomField);
+router.delete('/:id/custom-fields/:fieldName', validateObjectId(), requireTaskAccess, removeCustomField);
+router.patch('/:id/custom-fields/:fieldName', validateObjectId(), requireTaskAccess, validateRequiredFields(['value']), updateCustomField);
 
 export default router;

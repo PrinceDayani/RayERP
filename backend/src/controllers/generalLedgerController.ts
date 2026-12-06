@@ -452,7 +452,9 @@ export const getJournalEntry = async (req: Request, res: Response) => {
 // Get journal entries
 export const getJournalEntries = async (req: Request, res: Response) => {
   try {
-    const { page = 1, limit = 50, startDate, endDate } = req.query;
+    const { startDate, endDate } = req.query;
+    const page = Math.max(parseInt(String(req.query.page), 10) || 1, 1);
+    const limit = Math.min(Math.max(parseInt(String(req.query.limit), 10) || 50, 1), 100);
     
     const matchStage: any = {};
     if (startDate && endDate) {
@@ -1678,7 +1680,8 @@ export const recalculateBalances = async (req: Request, res: Response) => {
       await account.save();
     }
     
-    const journalEntries = await JournalEntry.find().sort({ entryDate: 1, date: 1 });
+    // Only posted entries move balances; drafts, cancelled and reversed entries are left alone
+    const journalEntries = await JournalEntry.find({ $or: [{ status: 'POSTED' }, { isPosted: true }] }).sort({ entryDate: 1 });
     
     let updatedCount = 0;
     for (const entry of journalEntries) {
@@ -1700,11 +1703,6 @@ export const recalculateBalances = async (req: Request, res: Response) => {
         account.balance = newBalance;
         updatedCount++;
       }
-      
-      if (!entry.isPosted) {
-        entry.isPosted = true;
-        await entry.save();
-      }
     }
     
     res.json({ 
@@ -1721,64 +1719,3 @@ export const recalculateBalances = async (req: Request, res: Response) => {
     });
   }
 };
-
-
-export const exportInvoice = async (req: Request, res: Response) => {
-  try {
-    const { entryIds, format, accountId, from, to } = req.body;
-    
-    if (!entryIds || !Array.isArray(entryIds) || entryIds.length === 0) {
-      return res.status(400).json({ message: 'Entry IDs are required' });
-    }
-
-    const account = await ChartOfAccount.findById(accountId);
-    if (!account) {
-      return res.status(404).json({ message: 'Account not found' });
-    }
-
-    // Get journal entries for selected IDs
-    const entries = await JournalEntry.find({
-      _id: { $in: entryIds }
-    }).populate('lines.account', 'code name').sort({ entryDate: 1 });
-
-    // Generate simple text invoice
-    let content = `INVOICE\n\n`;
-    content += `Account: ${account.code} - ${account.name}\n`;
-    if (from) content += `From Filter: ${from}\n`;
-    if (to) content += `To Filter: ${to}\n`;
-    content += `Generated: ${new Date().toLocaleDateString()}\n\n`;
-    content += `${'='.repeat(80)}\n\n`;
-    
-    let totalDebit = 0, totalCredit = 0;
-    
-    for (const entry of entries) {
-      const line = entry.lines.find((l: any) => l.account?._id?.toString() === accountId || l.account?.toString() === accountId);
-      if (line) {
-        content += `Date: ${entry.entryDate?.toLocaleDateString() || entry.entryDate?.toLocaleDateString()}\n`;
-        content += `Entry: ${entry.entryNumber}\n`;
-        content += `Description: ${line.description || entry.description}\n`;
-        content += `Debit: ${line.debit.toFixed(2)} | Credit: ${line.credit.toFixed(2)}\n`;
-        content += `${'-'.repeat(80)}\n`;
-        totalDebit += line.debit;
-        totalCredit += line.credit;
-      }
-    }
-    
-    content += `\nTotal Debit: ${totalDebit.toFixed(2)}\n`;
-    content += `Total Credit: ${totalCredit.toFixed(2)}\n`;
-    content += `Net: ${(totalDebit - totalCredit).toFixed(2)}\n`;
-
-    res.setHeader('Content-Type', format === 'pdf' ? 'application/pdf' : 'image/jpeg');
-    res.setHeader('Content-Disposition', `attachment; filename=invoice-${Date.now()}.${format}`);
-    res.send(Buffer.from(content));
-  } catch (error) {
-    logger.error('Error exporting invoice:', error);
-    res.status(500).json({ message: 'Error exporting invoice' });
-  }
-};
-
-
-
-
-
-

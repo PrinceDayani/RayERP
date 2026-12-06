@@ -1,4 +1,4 @@
-import { apiClient } from '../api';
+import api from './api';
 
 export interface TaxRecord {
   _id: string;
@@ -33,72 +33,55 @@ export const taxAPI = {
     page?: number;
     limit?: number;
   }) => {
-    const queryParams = new URLSearchParams();
-    if (params) {
-      Object.entries(params).forEach(([key, value]) => {
-        if (value !== undefined) {
-          queryParams.append(key, value.toString());
-        }
-      });
-    }
-    const query = queryParams.toString();
-    return apiClient.get(`/api/tax-management${query ? `?${query}` : ''}`);
+    const response = await api.get('/tax-management', { params });
+    return response.data;
   },
 
   // Get single tax record
   getTaxRecord: async (id: string) => {
-    return apiClient.get(`/api/tax-management/${id}`);
+    const response = await api.get(`/tax-management/${id}`);
+    return response.data;
   },
 
   // Create tax record
   createTaxRecord: async (data: CreateTaxRecord) => {
-    return apiClient.post('/api/tax-management', data);
+    const response = await api.post('/tax-management', data);
+    return response.data;
   },
 
   // Update tax record
   updateTaxRecord: async (id: string, data: Partial<CreateTaxRecord>) => {
-    const token = typeof window !== 'undefined' ? localStorage.getItem('auth-token') : null;
-    const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/tax-management/${id}`, {
-      method: 'PUT',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(token && { 'Authorization': `Bearer ${token}` })
-      },
-      body: JSON.stringify(data)
-    });
-    return response.json();
+    const response = await api.put(`/tax-management/${id}`, data);
+    return response.data;
   },
 
   // Delete tax record
   deleteTaxRecord: async (id: string) => {
-    const token = typeof window !== 'undefined' ? localStorage.getItem('auth-token') : null;
-    const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/tax-management/${id}`, {
-      method: 'DELETE',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(token && { 'Authorization': `Bearer ${token}` })
-      }
-    });
-    return response.json();
+    const response = await api.delete(`/tax-management/${id}`);
+    return response.data;
   },
 
   // Get tax statistics
   getTaxStats: async () => {
-    return apiClient.get('/api/tax-management/stats');
+    const response = await api.get('/tax-management/stats');
+    return response.data;
   },
 
   // Get tax liabilities
   getTaxLiabilities: async () => {
-    return apiClient.get('/api/tax-management/liabilities');
+    const response = await api.get('/tax-management/liabilities');
+    return response.data;
   },
 
   // Calculate TDS
   calculateTDS: async (amount: number, rate: number) => {
-    return apiClient.post('/api/tax-management/calculate-tds', { amount, rate });
+    const response = await api.post('/tax-management/calculate-tds', { amount, rate });
+    return response.data;
   },
 
   // Calculate income tax
   calculateIncomeTax: async (income: number, deductions?: number) => {
-    return apiClient.post('/api/tax-management/calculate-income-tax', { income, deductions });
+    const response = await api.post('/tax-management/calculate-income-tax', { income, deductions });
+    return response.data;
   }
 };

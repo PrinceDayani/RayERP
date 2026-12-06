@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../app_scope.dart';
@@ -26,6 +28,7 @@ class HomeShell extends StatefulWidget {
 class _HomeShellState extends State<HomeShell> {
   late final AppScope _scope = AppScope.of(context);
   late final AppLifecycleListener _lifecycle;
+  Timer? _retryTimer;
   MyRole _role = MyRole.unknown;
   String _tab = 'today';
 
@@ -38,6 +41,7 @@ class _HomeShellState extends State<HomeShell> {
 
   @override
   void dispose() {
+    _retryTimer?.cancel();
     _lifecycle.dispose();
     _scope.notifications.stop();
     super.dispose();
@@ -46,7 +50,7 @@ class _HomeShellState extends State<HomeShell> {
   Future<void> _start() async {
     _scope.notifications.start();
     await _scope.offlineQueue.loadFor(_scope.session.user!.id);
-    await _syncOffline();
+    await _syncOffline(force: true);
     await _loadRole();
   }
 
@@ -69,15 +73,26 @@ class _HomeShellState extends State<HomeShell> {
     _loadRole();
   }
 
-  /// Sends check-ins recorded without network. Runs at launch and whenever the app comes back.
-  Future<void> _syncOffline() async {
-    if (_scope.offlineQueue.items.isEmpty) return;
+  /// Sends check-ins recorded without network and photos waiting to upload. Runs at launch, when
+  /// the app comes back, and when a failed attempt's backoff runs out; [force] (launch, or the user
+  /// asking) skips the backoff.
+  Future<void> _syncOffline({bool force = false}) async {
+    if (!mounted || _scope.offlineQueue.items.isEmpty) return;
     final l10n = context.l10n;
-    final outcome = await _scope.offlineQueue.sync(_scope.attendance);
+    final outcome = await _scope.offlineQueue.sync(_scope.attendance, force: force);
     if (outcome.synced > 0) AppScope.showMessage(l10n.syncedCount(outcome.synced));
     for (final message in outcome.rejected) {
       AppScope.showMessage(l10n.syncRejected(message));
     }
+    _scheduleRetry();
+  }
+
+  void _scheduleRetry() {
+    _retryTimer?.cancel();
+    final at = _scope.offlineQueue.retryAt;
+    if (at == null || !mounted) return;
+    final wait = at.difference(DateTime.now());
+    _retryTimer = Timer(wait.isNegative ? Duration.zero : wait, () => _syncOffline());
   }
 
   Future<void> _signOut() async {
@@ -113,7 +128,7 @@ class _HomeShellState extends State<HomeShell> {
 
     final tabs = <({String id, String title, IconData icon, IconData selected, Widget page})>[
       if (personal)
-        (id: 'today', title: l10n.tabToday, icon: Icons.today_outlined, selected: Icons.today, page: TodayScreen(onSyncRequested: _syncOffline)),
+        (id: 'today', title: l10n.tabToday, icon: Icons.today_outlined, selected: Icons.today, page: TodayScreen(onSyncRequested: () => _syncOffline(force: true))),
       if (reviewer)
         (
           id: 'team',

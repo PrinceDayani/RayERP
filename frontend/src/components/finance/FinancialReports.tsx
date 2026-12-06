@@ -13,10 +13,10 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Textarea } from '@/components/ui/textarea';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
-import { Checkbox } from '@/components/ui/checkbox';
-import { Progress } from '@/components/ui/progress';
-import { FileText, Download, TrendingUp, Eye, FileSpreadsheet, FileJson, Printer, StickyNote, BarChart3, PieChart as PieChartIcon, Save, Clock, HelpCircle, History, Mail, Palette, Calculator, Target } from 'lucide-react';
+import { FileText, Download, TrendingUp, Eye, FileSpreadsheet, FileJson, Printer, StickyNote, BarChart3, PieChart as PieChartIcon, Save, Clock, HelpCircle, History, Calculator, Target } from 'lucide-react';
 import { PieChart, Pie, Cell, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, Legend, ResponsiveContainer, LineChart, Line } from 'recharts';
+import api from '@/lib/api/api';
+import { escapeHtml } from '@/lib/escapeHtml';
 
 interface Account {
   _id: string;
@@ -78,11 +78,7 @@ const FinancialReports = () => {
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const [savedTemplates, setSavedTemplates] = useState<any[]>([]);
   const [reportHistory, setReportHistory] = useState<any[]>([]);
-  const [showScheduleDialog, setShowScheduleDialog] = useState(false);
   const [showHistoryDialog, setShowHistoryDialog] = useState(false);
-  const [showBatchDialog, setShowBatchDialog] = useState(false);
-  const [selectedReports, setSelectedReports] = useState<string[]>([]);
-  const [scheduleConfig, setScheduleConfig] = useState({ frequency: 'weekly', email: '', enabled: false });
   const [showKpiDialog, setShowKpiDialog] = useState(false);
   const [showForecastDialog, setShowForecastDialog] = useState(false);
   const [customKpis, setCustomKpis] = useState<any[]>([]);
@@ -153,21 +149,7 @@ const FinancialReports = () => {
         params.set('asOfDate', filters.endDate);
       }
 
-      const url = `/api/financial-reports/${endpoint}?${params.toString()}`;
-
-      const response = await fetch(url, {
-        headers: { 
-          'Authorization': `Bearer ${localStorage.getItem('auth-token')}`,
-          'Content-Type': 'application/json'
-        }
-      });
-
-      if (!response.ok) {
-        const errorData = await response.json().catch(() => ({ message: 'Network error' }));
-        throw new Error(errorData.message || `Server error: ${response.status}`);
-      }
-
-      const data = await response.json();
+      const { data } = await api.get(`/financial-reports/${endpoint}?${params.toString()}`);
       
       if (!data.success) {
         throw new Error(data.message || 'Failed to generate report');
@@ -193,21 +175,16 @@ const FinancialReports = () => {
             startDate: filters.compareStartDate,
             endDate: filters.compareEndDate
           });
-          const compareResponse = await fetch(`/api/financial-reports/${endpoint}?${compareParams.toString()}`, {
-            headers: { 'Authorization': `Bearer ${localStorage.getItem('auth-token')}` }
-          });
-          if (compareResponse.ok) {
-            const compareResult = await compareResponse.json();
-            if (compareResult.success) {
-              setCompareData(compareResult.data);
-            }
+          const { data: compareResult } = await api.get(`/financial-reports/${endpoint}?${compareParams.toString()}`);
+          if (compareResult.success) {
+            setCompareData(compareResult.data);
           }
         } catch (err) {
           console.warn('Comparison data unavailable');
         }
       }
-    } catch (err) {
-      const message = err instanceof Error ? err.message : 'Failed to generate report';
+    } catch (err: any) {
+      const message = err?.response?.data?.message || (err instanceof Error ? err.message : 'Failed to generate report');
       setError(message);
     } finally {
       setLoading(false);
@@ -271,6 +248,7 @@ const FinancialReports = () => {
   const createPrintVersion = () => {
     const printWindow = window.open('', '_blank');
     if (!printWindow) return;
+    printWindow.opener = null;
     
     const printContent = generatePrintHTML();
     printWindow.document.open();
@@ -300,7 +278,7 @@ const FinancialReports = () => {
     <!DOCTYPE html>
     <html>
     <head>
-      <title>${reportTitle} - ${period}</title>
+      <title>${escapeHtml(reportTitle)} - ${escapeHtml(period)}</title>
       <style>
         @media print { @page { margin: 0.5in; size: A4; } }
         * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -328,8 +306,8 @@ const FinancialReports = () => {
     <body>
       <div class="header">
         <div class="company">${companyName}</div>
-        <div class="report-title">${reportTitle}</div>
-        <div class="period">${period}</div>
+        <div class="report-title">${escapeHtml(reportTitle)}</div>
+        <div class="period">${escapeHtml(period)}</div>
         <div style="font-size: 10px; margin-top: 5px;">Generated on: ${new Date().toLocaleString()}</div>
       </div>
       ${generateReportContent()}
@@ -360,7 +338,7 @@ const FinancialReports = () => {
             <thead><tr><th>Account Name</th><th>Code</th><th class="text-right">Amount (₹)</th></tr></thead>
             <tbody>
               ${reportData.revenue?.accounts?.map(acc => 
-                `<tr><td>${acc.name}</td><td>${acc.code}</td><td class="text-right">${acc.balance.toLocaleString('en-IN')}</td></tr>`
+                `<tr><td>${escapeHtml(acc.name)}</td><td>${escapeHtml(acc.code)}</td><td class="text-right">${acc.balance.toLocaleString('en-IN')}</td></tr>`
               ).join('') || ''}
               <tr class="total-row"><td colspan="2">Total Revenue</td><td class="text-right">${reportData.revenue?.total.toLocaleString('en-IN') || '0'}</td></tr>
             </tbody>
@@ -373,7 +351,7 @@ const FinancialReports = () => {
             <thead><tr><th>Account Name</th><th>Code</th><th class="text-right">Amount (₹)</th></tr></thead>
             <tbody>
               ${reportData.expenses?.accounts?.map(acc => 
-                `<tr><td>${acc.name}</td><td>${acc.code}</td><td class="text-right">${acc.balance.toLocaleString('en-IN')}</td></tr>`
+                `<tr><td>${escapeHtml(acc.name)}</td><td>${escapeHtml(acc.code)}</td><td class="text-right">${acc.balance.toLocaleString('en-IN')}</td></tr>`
               ).join('') || ''}
               <tr class="total-row"><td colspan="2">Total Expenses</td><td class="text-right">${reportData.expenses?.total.toLocaleString('en-IN') || '0'}</td></tr>
             </tbody>
@@ -396,7 +374,7 @@ const FinancialReports = () => {
               <thead><tr><th>Account Name</th><th class="text-right">Amount (₹)</th></tr></thead>
               <tbody>
                 ${reportData.assets?.accounts?.map(acc => 
-                  `<tr><td>${acc.name}</td><td class="text-right">${acc.balance.toLocaleString('en-IN')}</td></tr>`
+                  `<tr><td>${escapeHtml(acc.name)}</td><td class="text-right">${acc.balance.toLocaleString('en-IN')}</td></tr>`
                 ).join('') || ''}
                 <tr class="total-row"><td>Total Assets</td><td class="text-right">${reportData.assets?.total.toLocaleString('en-IN') || '0'}</td></tr>
               </tbody>
@@ -408,10 +386,10 @@ const FinancialReports = () => {
               <thead><tr><th>Account Name</th><th class="text-right">Amount (₹)</th></tr></thead>
               <tbody>
                 ${reportData.liabilities?.accounts?.map(acc => 
-                  `<tr><td>${acc.name}</td><td class="text-right">${acc.balance.toLocaleString('en-IN')}</td></tr>`
+                  `<tr><td>${escapeHtml(acc.name)}</td><td class="text-right">${acc.balance.toLocaleString('en-IN')}</td></tr>`
                 ).join('') || ''}
                 ${reportData.equity?.accounts?.map(acc => 
-                  `<tr><td>${acc.name}</td><td class="text-right">${acc.balance.toLocaleString('en-IN')}</td></tr>`
+                  `<tr><td>${escapeHtml(acc.name)}</td><td class="text-right">${acc.balance.toLocaleString('en-IN')}</td></tr>`
                 ).join('') || ''}
                 <tr class="total-row"><td>Total Liab. & Equity</td><td class="text-right">${((reportData.liabilities?.total || 0) + (reportData.equity?.total || 0)).toLocaleString('en-IN')}</td></tr>
               </tbody>
@@ -430,7 +408,7 @@ const FinancialReports = () => {
             <thead><tr><th>Account Code</th><th>Account Name</th><th class="text-right">Debit (₹)</th><th class="text-right">Credit (₹)</th></tr></thead>
             <tbody>
               ${accounts.map(acc => 
-                `<tr><td>${acc.code}</td><td>${acc.name}</td><td class="text-right">${acc.balance >= 0 ? acc.balance.toLocaleString('en-IN') : '-'}</td><td class="text-right">${acc.balance < 0 ? Math.abs(acc.balance).toLocaleString('en-IN') : '-'}</td></tr>`
+                `<tr><td>${escapeHtml(acc.code)}</td><td>${escapeHtml(acc.name)}</td><td class="text-right">${acc.balance >= 0 ? acc.balance.toLocaleString('en-IN') : '-'}</td><td class="text-right">${acc.balance < 0 ? Math.abs(acc.balance).toLocaleString('en-IN') : '-'}</td></tr>`
               ).join('')}
               <tr class="total-row"><td colspan="2">TOTAL</td><td class="text-right">${totalDebit.toLocaleString('en-IN')}</td><td class="text-right">${totalCredit.toLocaleString('en-IN')}</td></tr>
             </tbody>
@@ -455,7 +433,7 @@ const FinancialReports = () => {
             <tbody>
               ${invoices.map((inv: any) => {
                 const days = Math.floor((new Date().getTime() - new Date(inv.dueDate).getTime()) / (1000 * 60 * 60 * 24));
-                return `<tr><td>${inv.customerId?.name || 'N/A'}</td><td>${inv.invoiceNumber}</td><td>${new Date(inv.invoiceDate).toLocaleDateString('en-IN')}</td><td class="text-right">${(inv.balanceAmount || inv.totalAmount - (inv.paidAmount || 0)).toLocaleString('en-IN')}</td><td class="text-right">${days} days</td></tr>`;
+                return `<tr><td>${escapeHtml(inv.customerId?.name || 'N/A')}</td><td>${escapeHtml(inv.invoiceNumber)}</td><td>${new Date(inv.invoiceDate).toLocaleDateString('en-IN')}</td><td class="text-right">${(inv.balanceAmount || inv.totalAmount - (inv.paidAmount || 0)).toLocaleString('en-IN')}</td><td class="text-right">${days} days</td></tr>`;
               }).join('')}
             </tbody>
           </table>
@@ -478,7 +456,7 @@ const FinancialReports = () => {
             <thead><tr><th>Vendor</th><th>Bill #</th><th>Date</th><th class="text-right">Amount (₹)</th><th class="text-right">Due Date</th></tr></thead>
             <tbody>
               ${bills.map((bill: any) => 
-                `<tr><td>${bill.vendorId?.name || 'N/A'}</td><td>${bill.billNumber || bill.invoiceNumber}</td><td>${new Date(bill.invoiceDate || bill.billDate || bill.date).toLocaleDateString('en-IN')}</td><td class="text-right">${(bill.balanceAmount || bill.totalAmount - (bill.paidAmount || 0)).toLocaleString('en-IN')}</td><td class="text-right">${new Date(bill.dueDate).toLocaleDateString('en-IN')}</td></tr>`
+                `<tr><td>${escapeHtml(bill.vendorId?.name || 'N/A')}</td><td>${escapeHtml(bill.billNumber || bill.invoiceNumber)}</td><td>${new Date(bill.invoiceDate || bill.billDate || bill.date).toLocaleDateString('en-IN')}</td><td class="text-right">${(bill.balanceAmount || bill.totalAmount - (bill.paidAmount || 0)).toLocaleString('en-IN')}</td><td class="text-right">${new Date(bill.dueDate).toLocaleDateString('en-IN')}</td></tr>`
               ).join('')}
             </tbody>
           </table>
@@ -493,7 +471,7 @@ const FinancialReports = () => {
             <thead><tr><th>Date</th><th>Account</th><th>Description</th><th class="text-right">Debit (₹)</th><th class="text-right">Credit (₹)</th><th class="text-right">Balance (₹)</th></tr></thead>
             <tbody>
               ${entries.map((entry: any) => 
-                `<tr><td>${new Date(entry.date).toLocaleDateString('en-IN')}</td><td>${entry.accountId?.code} - ${entry.accountId?.name}</td><td>${entry.description}</td><td class="text-right">${entry.debit > 0 ? entry.debit.toLocaleString('en-IN') : '-'}</td><td class="text-right">${entry.credit > 0 ? entry.credit.toLocaleString('en-IN') : '-'}</td><td class="text-right">${entry.balance.toLocaleString('en-IN')}</td></tr>`
+                `<tr><td>${new Date(entry.date).toLocaleDateString('en-IN')}</td><td>${escapeHtml(entry.accountId?.code)} - ${escapeHtml(entry.accountId?.name)}</td><td>${escapeHtml(entry.description)}</td><td class="text-right">${entry.debit > 0 ? entry.debit.toLocaleString('en-IN') : '-'}</td><td class="text-right">${entry.credit > 0 ? entry.credit.toLocaleString('en-IN') : '-'}</td><td class="text-right">${entry.balance.toLocaleString('en-IN')}</td></tr>`
               ).join('')}
             </tbody>
           </table>
@@ -541,7 +519,7 @@ const FinancialReports = () => {
             <thead><tr><th>Category</th><th>Account</th><th class="text-right">Amount (₹)</th><th class="text-right">% of Total</th></tr></thead>
             <tbody>
               ${expenses.map((item: any) => 
-                `<tr><td>${item.category || 'General'}</td><td>${item.account}</td><td class="text-right">${item.total.toLocaleString('en-IN')}</td><td class="text-right">${total > 0 ? ((item.total / total) * 100).toFixed(1) : '0.0'}%</td></tr>`
+                `<tr><td>${escapeHtml(item.category || 'General')}</td><td>${escapeHtml(item.account)}</td><td class="text-right">${item.total.toLocaleString('en-IN')}</td><td class="text-right">${total > 0 ? ((item.total / total) * 100).toFixed(1) : '0.0'}%</td></tr>`
               ).join('')}
             </tbody>
           </table>
@@ -561,7 +539,7 @@ const FinancialReports = () => {
             <thead><tr><th>Category</th><th>Account</th><th class="text-right">Amount (₹)</th><th class="text-right">% of Total</th></tr></thead>
             <tbody>
               ${revenue.map((item: any) => 
-                `<tr><td>${item.category || 'Sales'}</td><td>${item.account}</td><td class="text-right">${item.total.toLocaleString('en-IN')}</td><td class="text-right">${total > 0 ? ((item.total / total) * 100).toFixed(1) : '0.0'}%</td></tr>`
+                `<tr><td>${escapeHtml(item.category || 'Sales')}</td><td>${escapeHtml(item.account)}</td><td class="text-right">${item.total.toLocaleString('en-IN')}</td><td class="text-right">${total > 0 ? ((item.total / total) * 100).toFixed(1) : '0.0'}%</td></tr>`
               ).join('')}
             </tbody>
           </table>
@@ -621,24 +599,17 @@ const FinancialReports = () => {
     
     try {
       setError(null);
-      const response = await fetch(`/api/financial-reports/account-transactions/${account._id}?startDate=${filters.startDate}&endDate=${filters.endDate}`, {
-        headers: { 'Authorization': `Bearer ${localStorage.getItem('auth-token')}` }
+      const { data: result } = await api.get(`/financial-reports/account-transactions/${account._id}`, {
+        params: { startDate: filters.startDate, endDate: filters.endDate }
       });
-      
-      if (!response.ok) {
-        const errorData = await response.json().catch(() => ({ message: 'Failed to fetch transactions' }));
-        throw new Error(errorData.message || `Failed to fetch transactions: ${response.status}`);
-      }
-      
-      const result = await response.json();
       if (!result.success) {
         throw new Error(result.message || 'Failed to load transactions');
       }
       
       setDrilldownData({ account, transactions: result.data?.transactions || [] });
       setShowDrilldown(true);
-    } catch (err) {
-      const message = err instanceof Error ? err.message : 'Failed to load transactions';
+    } catch (err: any) {
+      const message = err?.response?.data?.message || (err instanceof Error ? err.message : 'Failed to load transactions');
       setError(message);
     }
   };
@@ -679,66 +650,34 @@ const FinancialReports = () => {
     }
   }, []);
 
-  const scheduleReport = async () => {
-    if (!scheduleConfig.email || !scheduleConfig.frequency) {
-      setError('Please provide email and frequency');
-      return;
-    }
-    try {
-      // Mock implementation - in production this would call backend
-      const schedule = {
-        id: Date.now(),
-        email: scheduleConfig.email,
-        frequency: scheduleConfig.frequency,
-        reportType: filters.reportType,
-        filters: { ...filters },
-        createdAt: new Date().toISOString()
-      };
-      const existing = JSON.parse(localStorage.getItem('scheduled-reports') || '[]');
-      localStorage.setItem('scheduled-reports', JSON.stringify([schedule, ...existing]));
-      setShowScheduleDialog(false);
-      alert(`Report scheduled successfully! Will be sent ${scheduleConfig.frequency} to ${scheduleConfig.email}`);
-    } catch (err) {
-      setError('Failed to schedule report');
-    }
-  };
-
-  const batchExport = async () => {
-    if (selectedReports.length === 0) {
-      setError('Please select at least one report type');
-      return;
-    }
-    try {
-      // Mock batch export - in production would call backend
-      setShowBatchDialog(false);
-      setSelectedReports([]);
-      alert(`Successfully exported ${selectedReports.length} reports`);
-    } catch (err) {
-      setError('Batch export failed');
-    }
-  };
-
   const generateForecast = async () => {
-    if (!reportData || trendPeriods < 2) {
-      setError('Generate a report first and select at least 2 periods');
+    if (trendPeriods < 2) {
+      setError('Select at least 2 periods');
       return;
     }
     try {
-      // Mock forecast calculation
-      const revenue = reportData.revenue?.total || 0;
-      const expenses = reportData.expenses?.total || 0;
-      const netIncome = reportData.netIncome || 0;
-      
-      const trend = Math.random() * 20 - 10; // -10% to +10%
-      const nextPeriod = netIncome * (1 + trend / 100);
-      const confidence = Math.max(60, Math.min(95, 85 - Math.abs(trend) * 2));
-      
+      // Linear projection from the actual net income of the last N completed months
+      const now = new Date();
+      const start = new Date(now.getFullYear(), now.getMonth() - trendPeriods, 1);
+      const end = new Date(now.getFullYear(), now.getMonth(), 0);
+      const toDate = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      const response = await api.get('/financial-reports/multi-period', {
+        params: { startDate: toDate(start), endDate: toDate(end), periodType: 'monthly' }
+      });
+      const periods: any[] = response.data?.data || [];
+      if (periods.length < 2) {
+        setForecastData(null);
+        setError('Not enough monthly history to project a trend');
+        return;
+      }
+      const values = periods.map(p => Number(p.netIncome) || 0);
+      const last = values[values.length - 1];
+      const avgChange = (last - values[0]) / (values.length - 1);
       setForecastData({
-        trend,
-        nextPeriod,
-        confidence,
-        periods: trendPeriods,
-        baseValue: netIncome
+        trend: last !== 0 ? (avgChange / Math.abs(last)) * 100 : 0,
+        nextPeriod: last + avgChange,
+        periods: values.length,
+        baseValue: last
       });
     } catch (err) {
       setError('Forecast generation failed');
@@ -1529,31 +1468,11 @@ const FinancialReports = () => {
             <TooltipProvider>
               <Tooltip>
                 <TooltipTrigger asChild>
-                  <Button onClick={() => setShowScheduleDialog(true)} variant="outline" size="sm">
-                    <Mail className="w-4 h-4 mr-2" />Schedule
-                  </Button>
-                </TooltipTrigger>
-                <TooltipContent>Schedule automated email reports</TooltipContent>
-              </Tooltip>
-            </TooltipProvider>
-            <TooltipProvider>
-              <Tooltip>
-                <TooltipTrigger asChild>
                   <Button onClick={() => setShowHistoryDialog(true)} variant="outline" size="sm">
                     <History className="w-4 h-4 mr-2" />History
                   </Button>
                 </TooltipTrigger>
                 <TooltipContent>View report history</TooltipContent>
-              </Tooltip>
-            </TooltipProvider>
-            <TooltipProvider>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <Button onClick={() => setShowBatchDialog(true)} variant="outline" size="sm">
-                    <Palette className="w-4 h-4 mr-2" />Batch
-                  </Button>
-                </TooltipTrigger>
-                <TooltipContent>Export multiple reports</TooltipContent>
               </Tooltip>
             </TooltipProvider>
             <TooltipProvider>
@@ -1790,17 +1709,6 @@ const FinancialReports = () => {
         </DialogContent>
       </Dialog>
 
-      <Dialog open={showScheduleDialog} onOpenChange={setShowScheduleDialog}>
-        <DialogContent>
-          <DialogHeader><DialogTitle>Schedule Report</DialogTitle></DialogHeader>
-          <div className="space-y-4">
-            <div><Label>Email</Label><Input value={scheduleConfig.email} onChange={(e) => setScheduleConfig({...scheduleConfig, email: e.target.value})} placeholder="user@company.com" /></div>
-            <div><Label>Frequency</Label><Select value={scheduleConfig.frequency} onValueChange={(v) => setScheduleConfig({...scheduleConfig, frequency: v})}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="daily">Daily</SelectItem><SelectItem value="weekly">Weekly</SelectItem><SelectItem value="monthly">Monthly</SelectItem></SelectContent></Select></div>
-            <div className="flex justify-end gap-2"><Button variant="outline" onClick={() => setShowScheduleDialog(false)}>Cancel</Button><Button onClick={scheduleReport}>Schedule</Button></div>
-          </div>
-        </DialogContent>
-      </Dialog>
-
       <Dialog open={showHistoryDialog} onOpenChange={setShowHistoryDialog}>
         <DialogContent className="max-w-2xl">
           <DialogHeader><DialogTitle>Report History</DialogTitle></DialogHeader>
@@ -1811,22 +1719,6 @@ const FinancialReports = () => {
                 <Button size="sm" onClick={() => {setReportData(report.data); setShowHistoryDialog(false);}}>Load</Button>
               </div>
             ))}
-          </div>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog open={showBatchDialog} onOpenChange={setShowBatchDialog}>
-        <DialogContent>
-          <DialogHeader><DialogTitle>Batch Export</DialogTitle></DialogHeader>
-          <div className="space-y-4">
-            <Label>Select Reports:</Label>
-            {['profit-loss', 'balance-sheet', 'cash-flow', 'trial-balance'].map(type => (
-              <div key={type} className="flex items-center space-x-2">
-                <Checkbox checked={selectedReports.includes(type)} onCheckedChange={(checked) => setSelectedReports(prev => checked ? [...prev, type] : prev.filter(r => r !== type))} />
-                <Label className="capitalize">{type.replace('-', ' ')}</Label>
-              </div>
-            ))}
-            <div className="flex justify-end gap-2"><Button variant="outline" onClick={() => setShowBatchDialog(false)}>Cancel</Button><Button onClick={batchExport} disabled={selectedReports.length === 0}>Export ({selectedReports.length})</Button></div>
           </div>
         </DialogContent>
       </Dialog>
@@ -1885,19 +1777,18 @@ const FinancialReports = () => {
               <div className="space-y-3">
                 <div className="grid grid-cols-3 gap-4">
                   <div className="text-center p-3 border rounded">
-                    <p className="text-sm text-gray-600">Trend</p>
+                    <p className="text-sm text-gray-600">Avg. monthly change</p>
                     <p className={`text-lg font-bold ${forecastData.trend > 0 ? 'text-green-600' : 'text-red-600'}`}>
                       {forecastData.trend > 0 ? '↗' : '↘'} {Math.abs(forecastData.trend).toFixed(1)}%
                     </p>
                   </div>
                   <div className="text-center p-3 border rounded">
-                    <p className="text-sm text-gray-600">Next Period</p>
-                    <p className="text-lg font-bold">₹{forecastData.nextPeriod?.toLocaleString('en-IN')}</p>
+                    <p className="text-sm text-gray-600">Next month (projected net income)</p>
+                    <p className="text-lg font-bold">₹{forecastData.nextPeriod?.toLocaleString('en-IN', { maximumFractionDigits: 0 })}</p>
                   </div>
                   <div className="text-center p-3 border rounded">
-                    <p className="text-sm text-gray-600">Confidence</p>
-                    <Progress value={forecastData.confidence || 75} className="mt-1" />
-                    <p className="text-xs text-gray-500">{forecastData.confidence || 75}%</p>
+                    <p className="text-sm text-gray-600">Based on</p>
+                    <p className="text-lg font-bold">{forecastData.periods} months of actuals</p>
                   </div>
                 </div>
               </div>

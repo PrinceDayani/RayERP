@@ -10,6 +10,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { LineChart, Line, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend, AreaChart, Area } from "recharts";
 import { checkBackendHealth, checkAuthToken } from "@/utils/healthCheck";
 import Link from "next/link";
+import api from "@/lib/api/api";
 
 export default function BudgetAnalyticsPage() {
   const [budgets, setBudgets] = useState<Budget[]>([]);
@@ -49,46 +50,28 @@ export default function BudgetAnalyticsPage() {
   const fetchBudgets = async () => {
     setLoading(true);
     try {
-      const token = localStorage.getItem('auth-token');
-      
-      if (!token) {
-        console.error('No authentication token found');
-        alert('Please log in to access budgets');
-        return;
-      }
-
-      const [budgetRes, projectRes] = await Promise.all([
-        fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/budgets/all`, {
-          headers: { 
-            'Authorization': `Bearer ${token}`,
-            'Content-Type': 'application/json'
-          }
-        }),
-        fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/projects`, {
-          headers: { 
-            'Authorization': `Bearer ${token}`,
-            'Content-Type': 'application/json'
-          }
-        })
+      const [budgetRes, projectRes] = await Promise.allSettled([
+        api.get('/budgets/all'),
+        api.get('/projects')
       ]);
 
-      if (budgetRes.ok) {
-        const data = await budgetRes.json();
+      if (budgetRes.status === 'fulfilled') {
+        const data = budgetRes.value.data;
         // Handle different response formats
         const budgetsArray = Array.isArray(data) ? data : (data.data || data.budgets || []);
         setBudgets(budgetsArray);
       } else {
-        const errorText = await budgetRes.text();
-        console.error('Budget fetch failed:', budgetRes.status, errorText);
-        alert(`Failed to fetch budgets: ${budgetRes.status} - ${errorText}`);
+        const err: any = budgetRes.reason;
+        console.error('Budget fetch failed:', err?.response?.status, err?.response?.data?.message);
+        alert(`Failed to fetch budgets: ${err?.response?.data?.message || err?.message || 'Unknown error'}`);
       }
       
-      if (projectRes.ok) {
-        const projectData = await projectRes.json();
+      if (projectRes.status === 'fulfilled') {
+        const projectData = projectRes.value.data;
         setProjects(projectData.data || projectData);
       } else {
-        const errorText = await projectRes.text();
-        console.error('Project fetch failed:', projectRes.status, errorText);
+        const err: any = projectRes.reason;
+        console.error('Project fetch failed:', err?.response?.status, err?.response?.data?.message);
       }
     } catch (error) {
       console.error("Error fetching data:", error);

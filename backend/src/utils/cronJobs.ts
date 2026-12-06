@@ -1,108 +1,65 @@
 import cron from 'node-cron';
-import axios from 'axios';
 import { logger } from './logger';
-import { RecurringEntry } from '../models/RecurringEntry';
-import JournalEntry from '../models/JournalEntry';
+import { cronOptions, exclusive } from './jobLock';
+import { Bill } from '../models/Bill';
+import Notification from '../models/Notification';
+import { processDueRecurringEntries } from './recurringJobsScheduler';
+import { findUserIdsWithPermission } from './budgetSocketEvents';
 
-const API_BASE = process.env.API_BASE_URL || process.env.BACKEND_URL || 'http://localhost:5000';
-
-const calculateNextRunDate = (startDate: Date, frequency: string): Date => {
-  const next = new Date(startDate);
-  switch (frequency) {
-    case 'daily': next.setDate(next.getDate() + 1); break;
-    case 'weekly': next.setDate(next.getDate() + 7); break;
-    case 'monthly': next.setMonth(next.getMonth() + 1); break;
-    case 'quarterly': next.setMonth(next.getMonth() + 3); break;
-    case 'yearly': next.setFullYear(next.getFullYear() + 1); break;
-  }
-  return next;
-};
-
+// Daily at 9 AM: one notification per bills.view holder summarising unpaid bills due within 7 days
 export const scheduleBillReminders = () => {
-  cron.schedule('0 9 * * *', async () => {
-    try {
-      logger.info('Running bill reminders');
-      await axios.post(`${API_BASE}/api/bills/reminders/send`);
-    } catch (error) {
-      logger.error('Bill reminders error:', error);
+  cron.schedule('0 9 * * *', exclusive('bill-reminders', 'day', async () => {
+    const now = new Date();
+    const dueSoon = await Bill.find({
+      status: { $in: ['pending', 'partial'] },
+      dueDate: { $lte: new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000) }
+    }).select('dueDate balanceAmount totalAmount').lean();
+    if (dueSoon.length === 0) {
+      logger.info('Bill reminders: no unpaid bills due within 7 days');
+      return;
     }
-  });
-};
 
-export const scheduleRecurringBills = () => {
-  cron.schedule('0 1 * * *', async () => {
-    try {
-      logger.info('Processing recurring bills');
-      await axios.post(`${API_BASE}/api/bills/recurring/process`);
-    } catch (error) {
-      logger.error('Recurring bills error:', error);
+    const overdue = dueSoon.filter(b => b.dueDate && b.dueDate < now).length;
+    const outstanding = dueSoon.reduce((sum, b: any) => sum + (b.balanceAmount ?? b.totalAmount ?? 0), 0);
+    const recipients = await findUserIdsWithPermission('bills.view');
+    for (const userId of recipients) {
+      await Notification.create({
+        userId,
+        type: 'warning',
+        title: 'Bills due',
+        message: `${dueSoon.length} unpaid bill(s) due within 7 days (${overdue} overdue), outstanding ${outstanding.toFixed(2)}`,
+        priority: overdue > 0 ? 'high' : 'medium'
+      });
     }
-  });
+    logger.info('Bill reminders sent', { bills: dueSoon.length, recipients: recipients.length });
+  }), cronOptions());
 };
 
 export const scheduleRecurringEntries = () => {
-  // Run every hour to check for recurring entries
-  cron.schedule('0 * * * *', async () => {
-    try {
-      logger.info('Processing recurring journal entries');
-      const today = new Date();
-      const entries = await RecurringEntry.find({
-        isActive: true,
-        nextRunDate: { $lte: today },
-        $or: [{ endDate: { $exists: false } }, { endDate: { $gte: today } }]
-      }).populate('entries.accountId');
-
-      let processed = 0;
-      for (const entry of entries) {
-        try {
-          await JournalEntry.create({
-            date: today,
-            description: `${entry.name} - Auto-generated`,
-            reference: `REC-${entry._id}`,
-            entries: entry.entries.map(e => ({
-              accountId: e.accountId,
-              debit: e.debit,
-              credit: e.credit,
-              description: e.description
-            })),
-            createdBy: entry.createdBy,
-            status: 'posted'
-          });
-
-          entry.lastRunDate = today;
-          entry.nextRunDate = calculateNextRunDate(today, entry.frequency);
-          await entry.save();
-          processed++;
-        } catch (error) {
-          logger.error(`Error processing recurring entry ${entry._id}:`, error);
-        }
-      }
-      
-      if (processed > 0) {
-        logger.info(`✅ Processed ${processed} recurring entries`);
-      }
-    } catch (error) {
-      logger.error('Recurring entries processing error:', error);
+  // Run every hour to turn due recurring schedules into draft journal entries; once across all
+  // server instances, since a second run would create the same entries twice.
+  cron.schedule('0 * * * *', exclusive('recurring-journal-entries', 'hour', async () => {
+    const processed = await processDueRecurringEntries();
+    if (processed.length > 0) {
+      logger.info('Processed recurring entries', { count: processed.length });
     }
-  });
+  }), cronOptions());
 };
 
 export const scheduleReportingReminders = () => {
-  // Run every 15 minutes to check for overdue reports and send reminders
-  cron.schedule('*/15 * * * *', async () => {
-    try {
-      const { checkOverdueReports } = await import('../services/reportingReminderService');
-      await checkOverdueReports();
-    } catch (error) {
-      logger.error('Reporting reminder check error:', error);
-    }
-  });
+  // Run every 15 minutes (APP_TIMEZONE) to check for overdue reports and send reminders, once
+  // across all server instances. Each reminder and escalation is also sent at most once a day.
+  cron.schedule('*/15 * * * *', exclusive('reporting-reminders', 'minute', async () => {
+    const { checkOverdueReports } = await import('../services/reportingReminderService');
+    const results = await checkOverdueReports();
+    logger.info('Reporting reminder check completed', results);
+  }), cronOptions());
 };
 
 export const scheduleWorkflowJobs = () => {
   // Every 15 minutes: escalate SLA-breached steps and advance elapsed timer steps.
   // Both operations are idempotent (escalation flags slaBreached, timers complete once).
-  cron.schedule('*/15 * * * *', async () => {
+  cron.schedule('*/15 * * * *', exclusive('workflow-sla-timers', 'minute', async () => {
     const startedAt = Date.now();
     try {
       const { WorkflowEngine } = await import('../services/workflowEngine');
@@ -127,12 +84,11 @@ export const scheduleWorkflowJobs = () => {
     } catch (error) {
       logger.error('Workflow cron error:', error);
     }
-  });
+  }), cronOptions());
 };
 
 export const initializeCronJobs = () => {
   scheduleBillReminders();
-  scheduleRecurringBills();
   scheduleRecurringEntries();
   scheduleReportingReminders();
   scheduleWorkflowJobs();

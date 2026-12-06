@@ -4,6 +4,7 @@ import { register, login, verifyTwoFactorLogin, loginWithPhone, requestEmailOtp,
 import { listPendingUsers, approveUser, rejectUser } from '../controllers/userApprovalController';
 import { protect, requireAdminOrRoot } from '../middleware/auth.middleware';
 import { authorizeMinLevel } from '../middleware/role.middleware';
+import { requirePermission } from '../middleware/rbac.middleware';
 import { updateUserRole, getAllUsers } from '../controllers/userController';
 import { validateCsrfToken } from '../middleware/csrf.middleware';
 import {
@@ -89,7 +90,8 @@ router.get('/sessions/user/:userId', protect, requireAdminOrRoot, generalLimiter
 router.delete('/sessions/:sessionId', protect, requireAdminOrRoot, generalLimiter, revokeUserSession);
 router.delete('/sessions/user/:userId/all', protect, requireAdminOrRoot, generalLimiter, revokeAllUserSessions);
 
-router.post('/register', protect, authLimiter, register);
+// Create a user on behalf of a signed-in user who holds users.create
+router.post('/register', protect, authLimiter, requirePermission('users.create'), register);
 
 // Public self-registration; account is created inert and awaits Admin/Root approval
 router.post('/signup', authLimiter, publicSignup);

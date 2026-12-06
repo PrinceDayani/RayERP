@@ -15,8 +15,7 @@ export default function InvoiceAnalyticsPage() {
   const fetchAnalytics = async () => {
     try {
       setLoading(true);
-      const response = await analyticsApi.getInvoiceAnalytics();
-      const result = await response.json();
+      const result = await analyticsApi.getInvoiceAnalytics();
       if (result.success) setData(result.data);
     } catch (error) {
       console.error('Failed to fetch analytics:', error);

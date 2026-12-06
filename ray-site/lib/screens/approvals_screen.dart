@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../app_scope.dart';
@@ -287,6 +288,19 @@ class _PendingCard extends StatelessWidget {
   final VoidCallback onApprove;
   final VoidCallback onReject;
 
+  void _openPhoto(BuildContext context, MarkKind kind) {
+    final l10n = context.l10n;
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => _AttendancePhotoScreen(
+          record: record,
+          kind: kind,
+          title: kind == MarkKind.checkIn ? l10n.checkInPhoto : l10n.checkOutPhoto,
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -327,6 +341,24 @@ class _PendingCard extends StatelessWidget {
                   style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
                 ),
               ),
+            if (record.hasCheckInPhoto || record.hasCheckOutPhoto)
+              Wrap(
+                spacing: 8,
+                children: [
+                  if (record.hasCheckInPhoto)
+                    TextButton.icon(
+                      onPressed: () => _openPhoto(context, MarkKind.checkIn),
+                      icon: const Icon(Icons.photo_outlined, size: 18),
+                      label: Text(l10n.checkInPhoto),
+                    ),
+                  if (record.hasCheckOutPhoto)
+                    TextButton.icon(
+                      onPressed: () => _openPhoto(context, MarkKind.checkOut),
+                      icon: const Icon(Icons.photo_outlined, size: 18),
+                      label: Text(l10n.checkOutPhoto),
+                    ),
+                ],
+              ),
             const SizedBox(height: 16),
             Row(
               children: [
@@ -352,6 +384,56 @@ class _PendingCard extends StatelessWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// The stamped photo uploaded with a check-in or check-out, fetched with the approver's session.
+class _AttendancePhotoScreen extends StatefulWidget {
+  const _AttendancePhotoScreen({required this.record, required this.kind, required this.title});
+
+  final AttendanceRecord record;
+  final MarkKind kind;
+  final String title;
+
+  @override
+  State<_AttendancePhotoScreen> createState() => _AttendancePhotoScreenState();
+}
+
+class _AttendancePhotoScreenState extends State<_AttendancePhotoScreen> {
+  late final AppScope _scope = AppScope.of(context);
+  Uint8List? _bytes;
+  Object? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() => _error = null);
+    try {
+      final bytes = await _scope.attendance.photo(widget.record.id, widget.kind);
+      if (mounted) setState(() => _bytes = bytes);
+    } on Exception catch (e) {
+      if (mounted) setState(() => _error = e);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bytes = _bytes;
+    final error = _error;
+    return Scaffold(
+      appBar: AppBar(title: Text(widget.title)),
+      body: SafeArea(
+        child: bytes != null
+            ? InteractiveViewer(child: Center(child: Image.memory(bytes, fit: BoxFit.contain)))
+            : error != null
+                ? ErrorRetry(message: describeError(context.l10n, error), onRetry: _load)
+                : const Center(child: CircularProgressIndicator()),
       ),
     );
   }

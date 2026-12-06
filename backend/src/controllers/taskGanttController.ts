@@ -4,6 +4,8 @@ import { logger } from '../utils/logger';
 import { calculateCriticalPath, persistCriticalPath } from '../utils/criticalPath';
 import Project from '../models/Project';
 import mongoose from 'mongoose';
+import { emitToTaskAudience, resolveProjectAccess } from '../middleware/projectAccess.middleware';
+import { resolveBulkTaskAccess } from '../middleware/taskPermission.middleware';
 
 export const getGanttChartData = async (req: Request, res: Response) => {
   try {
@@ -11,6 +13,11 @@ export const getGanttChartData = async (req: Request, res: Response) => {
 
     if (!projectId || !mongoose.Types.ObjectId.isValid(projectId as string)) {
       return res.status(400).json({ success: false, message: 'A valid project ID is required' });
+    }
+
+    const denial = await resolveProjectAccess(req.user, projectId as string);
+    if (denial) {
+      return res.status(denial.status).json({ success: false, message: denial.message });
     }
 
     const project = await Project.findById(projectId).select('startDate name').lean();
@@ -103,6 +110,9 @@ export const updateGanttTask = async (req: Request, res: Response) => {
     const { id } = req.params;
     const { start_date, end_date, progress } = req.body;
     
+    const access = await resolveBulkTaskAccess(req.user, [id]);
+    if ('status' in access) return res.status(access.status).json({ message: access.message });
+
     const task = await Task.findById(id);
     if (!task) return res.status(404).json({ message: 'Task not found' });
     
@@ -119,7 +129,7 @@ export const updateGanttTask = async (req: Request, res: Response) => {
     await task.save();
     
     const { io } = await import('../server');
-    io.emit('task:gantt:updated', { taskId: id, start_date, end_date, progress });
+    await emitToTaskAudience(io, task, 'task:gantt:updated', { taskId: id, start_date, end_date, progress });
     
     res.json({ success: true, task });
   } catch (error) {

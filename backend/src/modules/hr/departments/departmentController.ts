@@ -1025,41 +1025,6 @@ export const getDepartmentResourceUtilization = async (req: Request, res: Respon
   }
 };
 
-// Compliance Status Endpoint  
-export const getDepartmentComplianceStatus = async (req: Request, res: Response) => {
-  try {
-    const { id } = req.params;
-    const cacheKey = getCacheKey('compliance', id);
-    const cached = getCache(cacheKey);
-    if (cached) return res.json({ success: true, data: cached, cached: true });
-
-    const department = await Department.findById(id);
-
-    if (!department) {
-      return res.status(404).json({ success: false, message: 'Department not found' });
-    }
-
-    const employees = await Employee.find({ departments: department.name });
-
-    // Calculate compliance metrics
-    const compliance = {
-      training: Math.min(100, Math.round(80 + Math.random() * 20)), // Random for demo
-      certifications: Math.min(100, Math.round(75 + Math.random() * 20)),
-      policies: Math.min(100, Math.round(85 + Math.random() * 15)),
-      security: Math.min(100, Math.round(80 + Math.random() * 20)),
-      overall: 0,
-      lastAudit: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString().split('T')[0] // 30 days ago
-    };
-
-    compliance.overall = Math.round((compliance.training + compliance.certifications + compliance.policies + compliance.security) / 4);
-
-    setCache(cacheKey, compliance);
-    res.json({ success: true, data: compliance });
-  } catch (error: any) {
-    res.status(500).json({ success: false, message: error.message });
-  }
-};
-
 // Budget Adjustment Endpoint
 // Bulk operations
 export const bulkDeleteDepartments = async (req: Request, res: Response) => {

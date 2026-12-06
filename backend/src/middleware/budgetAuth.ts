@@ -1,38 +1,27 @@
 import { Request, Response, NextFunction } from 'express';
-import { Types } from 'mongoose';
+import { hasAnyPermission, hasPermission } from '../utils/effectivePermissions';
+import { logger } from '../utils/logger';
 
-interface UserPayload {
-  id?: string;
-  email?: string;
-  permissions?: string[];
-  role?: string | { name: string } | Types.ObjectId;
-  [key: string]: any; // Allow additional properties
-}
-
-type AuthRequest = Request & {
-  user?: UserPayload;
-}
-
-const hasPermission = (user: any, permission: string): boolean => {
-  if (!user) return false;
-  const permissions = user.permissions || [];
-  return permissions.includes('*') || permissions.includes(permission);
-};
-
+// Role and department permissions, with the Root / wildcard bypass.
 export const requirePermission = (permission: string) => {
-  return (req: AuthRequest, res: Response, next: NextFunction) => {
-    if (!req.user) {
-      return res.status(401).json({ success: false, message: 'Authentication required' });
-    }
+  return async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      if (!req.user) {
+        return res.status(401).json({ success: false, message: 'Authentication required' });
+      }
 
-    if (!hasPermission(req.user, permission)) {
-      return res.status(403).json({ 
-        success: false, 
-        message: `Permission denied: ${permission} required` 
-      });
-    }
+      if (!(await hasPermission(req.user, permission))) {
+        return res.status(403).json({
+          success: false,
+          message: `Permission denied: ${permission} required`
+        });
+      }
 
-    next();
+      next();
+    } catch (error: any) {
+      logger.error('Budget permission error', { message: error?.message });
+      res.status(500).json({ success: false, message: 'Error checking permissions' });
+    }
   };
 };
 
@@ -45,17 +34,22 @@ export const canAllocateBudgets = requirePermission('budgets.allocate');
 export const canTrackBudgets = requirePermission('budgets.track');
 
 // Legacy compatibility
-export const canManageBudgets = (req: AuthRequest, res: Response, next: NextFunction) => {
-  if (!req.user) {
-    return res.status(401).json({ success: false, message: 'Authentication required' });
-  }
+export const canManageBudgets = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    if (!req.user) {
+      return res.status(401).json({ success: false, message: 'Authentication required' });
+    }
 
-  if (hasPermission(req.user, 'budgets.create') || hasPermission(req.user, 'budgets.edit')) {
-    return next();
-  }
+    if (await hasAnyPermission(req.user, ['budgets.create', 'budgets.edit'])) {
+      return next();
+    }
 
-  return res.status(403).json({ 
-    success: false, 
-    message: 'Permission denied: budgets.create or budgets.edit required' 
-  });
+    return res.status(403).json({
+      success: false,
+      message: 'Permission denied: budgets.create or budgets.edit required'
+    });
+  } catch (error: any) {
+    logger.error('Budget permission error', { message: error?.message });
+    res.status(500).json({ success: false, message: 'Error checking permissions' });
+  }
 };

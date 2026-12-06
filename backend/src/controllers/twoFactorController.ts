@@ -14,6 +14,9 @@ import {
   TOTP_ISSUER
 } from '../services/accountSecurity.service';
 
+// Non-empty string inputs only: objects would reach bcrypt and the TOTP check
+const isText = (value: unknown): value is string => typeof value === 'string' && value.length > 0;
+
 const keyMissingResponse = (res: Response) =>
   res.status(503).json({
     success: false,
@@ -53,7 +56,7 @@ export const setupTwoFactor = async (req: Request, res: Response) => {
   try {
     const { password } = req.body;
 
-    if (!password) {
+    if (!isText(password)) {
       return res.status(400).json({ success: false, message: 'Confirm your password to begin enrolment' });
     }
 
@@ -100,7 +103,7 @@ export const enableTwoFactor = async (req: Request, res: Response) => {
   try {
     const { code } = req.body;
 
-    if (!code) {
+    if (!isText(code)) {
       return res.status(400).json({ success: false, message: 'Enter the code from your authenticator app' });
     }
 
@@ -149,7 +152,7 @@ export const disableTwoFactor = async (req: Request, res: Response) => {
   try {
     const { password, code, recoveryCode } = req.body;
 
-    if (!password || (!code && !recoveryCode)) {
+    if (!isText(password) || (!isText(code) && !isText(recoveryCode))) {
       return res.status(400).json({
         success: false,
         message: 'Confirm your password and an authenticator or recovery code'
@@ -170,7 +173,7 @@ export const disableTwoFactor = async (req: Request, res: Response) => {
       return res.status(401).json({ success: false, message: 'Password is incorrect' });
     }
 
-    const verified = recoveryCode
+    const verified = isText(recoveryCode)
       ? consumeRecoveryCode(recoveryCode, user.twoFactor.recoveryCodes || []) !== null
       : await verifyTotp(code, decryptSecret(user.twoFactor.secret));
 
@@ -198,7 +201,7 @@ export const regenerateRecoveryCodes = async (req: Request, res: Response) => {
   try {
     const { password, code } = req.body;
 
-    if (!password || !code) {
+    if (!isText(password) || !isText(code)) {
       return res.status(400).json({
         success: false,
         message: 'Confirm your password and a code from your authenticator app'

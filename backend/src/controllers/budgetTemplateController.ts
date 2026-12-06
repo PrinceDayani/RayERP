@@ -7,7 +7,7 @@ import mongoose from 'mongoose';
 export const createTemplate = async (req: Request, res: Response) => {
   try {
     const { templateName, description, category, structure, tags, isPublic } = req.body;
-    const userId = req.user?.userId;
+    const userId = req.user._id;
 
     const template = await BudgetTemplate.create({
       templateName,
@@ -37,7 +37,7 @@ export const createTemplateFromBudget = async (req: Request, res: Response) => {
   try {
     const { budgetId } = req.params;
     const { templateName, description, isPublic } = req.body;
-    const userId = req.user?.userId;
+    const userId = req.user._id;
 
     const budget = await Budget.findById(budgetId);
     if (!budget) {
@@ -75,7 +75,7 @@ export const createTemplateFromBudget = async (req: Request, res: Response) => {
 export const getAllTemplates = async (req: Request, res: Response) => {
   try {
     const { category, isPublic, search } = req.query;
-    const userId = req.user?.userId;
+    const userId = req.user._id;
 
     const filter: any = { isActive: true };
 
@@ -134,7 +134,7 @@ export const updateTemplate = async (req: Request, res: Response) => {
   try {
     const { templateId } = req.params;
     const { templateName, description, structure, tags, isPublic } = req.body;
-    const userId = req.user?.userId;
+    const userId = req.user._id;
 
     const template = await BudgetTemplate.findById(templateId);
     if (!template) {
@@ -170,7 +170,7 @@ export const updateTemplate = async (req: Request, res: Response) => {
 export const deleteTemplate = async (req: Request, res: Response) => {
   try {
     const { templateId } = req.params;
-    const userId = req.user?.userId;
+    const userId = req.user._id;
 
     const template = await BudgetTemplate.findById(templateId);
     if (!template) {
@@ -195,7 +195,7 @@ export const cloneBudgetFromTemplate = async (req: Request, res: Response) => {
   try {
     const { templateId } = req.params;
     const { budgetName, fiscalYear, departmentId, projectId, totalAmount } = req.body;
-    const userId = req.user?.userId;
+    const userId = req.user._id;
 
     const template = await BudgetTemplate.findById(templateId);
     if (!template) {
@@ -247,7 +247,7 @@ export const cloneBudget = async (req: Request, res: Response) => {
   try {
     const { budgetId } = req.params;
     const { budgetName, fiscalYear, departmentId, projectId } = req.body;
-    const userId = req.user?.userId;
+    const userId = req.user._id;
 
     const sourceBudget = await Budget.findById(budgetId);
     if (!sourceBudget) {

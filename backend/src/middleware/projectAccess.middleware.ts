@@ -3,23 +3,21 @@ import mongoose from 'mongoose';
 import Project from '../models/Project';
 import ProjectPermission from '../models/ProjectPermission';
 import { logger } from '../utils/logger';
+import { hasPermission, isAdmin } from '../utils/effectivePermissions';
+import { ADMIN_ROOM } from '../socket/auth.socket';
 
 type AnyUser = {
   _id: mongoose.Types.ObjectId | string;
   role?: any;
 };
 
-export const isPrivilegedRole = (user: AnyUser): boolean => {
-  const role = user.role;
-  if (!role || typeof role !== 'object') return false;
-  const name = 'name' in role ? role.name : null;
-  const permissions = ('permissions' in role ? role.permissions : []) as string[];
-  const level = ('level' in role ? Number(role.level) : 0) || 0;
-  if (name === 'Root' || name === 'Superadmin') return true;
-  if (permissions.includes('*') || permissions.includes('projects.view_all')) return true;
-  if (level >= 80) return true;
-  return false;
-};
+/** Root, administrators and holders of projects.view_all see every project. */
+export const canViewAllProjects = async (user: AnyUser): Promise<boolean> =>
+  (await isAdmin(user)) || (await hasPermission(user, 'projects.view_all'));
+
+/** Root, administrators and holders of projects.edit_all may edit or delete any project. */
+export const canEditAllProjects = async (user: AnyUser): Promise<boolean> =>
+  (await isAdmin(user)) || (await hasPermission(user, 'projects.edit_all'));
 
 export const getAccessibleProjectIdsForUser = async (
   user: AnyUser
@@ -28,7 +26,7 @@ export const getAccessibleProjectIdsForUser = async (
     return { all: false, ids: [] };
   }
 
-  if (isPrivilegedRole(user)) {
+  if (await canViewAllProjects(user)) {
     return { all: true, ids: [] };
   }
 
@@ -61,6 +59,80 @@ export const getAccessibleProjectIdsForUser = async (
   return { all: false, ids: Array.from(idSet.values()) };
 };
 
+type RoomEmitter = { to: (rooms: string | string[]) => { emit: (event: string, payload: any) => any } };
+
+const refId = (value: any): string | null => {
+  const id = value && typeof value === 'object' && value._id ? value._id : value;
+  return id ? id.toString() : null;
+};
+
+/**
+ * Socket rooms allowed to see live events of the given projects: `user-<id>` for each owner,
+ * manager and team member, each extra user (task assignee, creator, watchers), and the admin
+ * room. A project may be passed as an id or as a document without its membership fields; those
+ * are loaded in one query.
+ */
+const projectAudienceRooms = async (projects: any[], extraUserIds: any[] = []): Promise<string[]> => {
+  const userIds = new Set<string>();
+  const add = (value: any) => {
+    const id = refId(value);
+    if (id) userIds.add(id);
+  };
+
+  const toLoad: string[] = [];
+  for (const project of projects) {
+    if (!project) continue;
+    if (typeof project === 'object' && (project.owner !== undefined || project.managers !== undefined || project.team !== undefined)) {
+      [project.owner, ...(project.managers || []), ...(project.team || [])].forEach(add);
+    } else {
+      const id = refId(project);
+      if (id && mongoose.Types.ObjectId.isValid(id)) toLoad.push(id);
+    }
+  }
+  if (toLoad.length > 0) {
+    const loaded = await Project.find({ _id: { $in: toLoad } }).select('owner managers team').lean();
+    loaded.forEach((p: any) => [p.owner, ...(p.managers || []), ...(p.team || [])].forEach(add));
+  }
+  extraUserIds.forEach(add);
+
+  return [ADMIN_ROOM, ...Array.from(userIds).map(id => `user-${id}`)];
+};
+
+/** Emits a project event to the project's owner, managers and team, extra users, and administrators. */
+export const emitToProjectAudience = async (
+  io: RoomEmitter,
+  project: any,
+  event: string,
+  payload: any,
+  extraUserIds: any[] = []
+): Promise<void> => {
+  try {
+    io.to(await projectAudienceRooms([project], extraUserIds)).emit(event, payload);
+  } catch (error: any) {
+    logger.error('Project event emit failed', { event, message: error?.message });
+  }
+};
+
+/**
+ * Emits a task event to the audience of each task's project plus each task's assignee, creator
+ * and watchers, and administrators. Tasks may be documents or ids (loaded here).
+ */
+export const emitToTaskAudience = async (io: RoomEmitter, tasks: any, event: string, payload: any): Promise<void> => {
+  try {
+    const list: any[] = (Array.isArray(tasks) ? tasks : [tasks]).filter(Boolean);
+    const ids = list.filter(t => typeof t !== 'object' || t instanceof mongoose.Types.ObjectId).map(refId);
+    const docs = list.filter(t => typeof t === 'object' && !(t instanceof mongoose.Types.ObjectId));
+    if (ids.length > 0) {
+      const Task = (await import('../models/Task')).default;
+      docs.push(...(await Task.find({ _id: { $in: ids } }).select('project assignedTo assignedBy watchers').lean()));
+    }
+    const extra = docs.flatMap(t => [t.assignedTo, t.assignedBy, ...(t.watchers || [])]);
+    io.to(await projectAudienceRooms(docs.map(t => t.project), extra)).emit(event, payload);
+  } catch (error: any) {
+    logger.error('Task event emit failed', { event, message: error?.message });
+  }
+};
+
 /**
  * Resolve whether a user may act on a project. Returns null when access is
  * allowed, otherwise the HTTP status and message to reply with, so the project
@@ -74,10 +146,7 @@ export const resolveProjectAccess = async (
     return { status: 401, message: 'Authentication required' };
   }
 
-  const roleName = typeof user.role === 'object' && 'name' in user.role ? user.role.name : null;
-  const rolePermissions = (typeof user.role === 'object' && 'permissions' in user.role ? user.role.permissions : []) as string[];
-
-  if (roleName === 'Root' || rolePermissions.includes('projects.view_all') || rolePermissions.includes('*')) {
+  if (await canViewAllProjects(user)) {
     return null;
   }
 
@@ -147,8 +216,7 @@ export const checkProjectManagementAccess = async (req: Request, res: Response, 
       return res.status(401).json({ success: false, message: 'Authentication required' });
     }
 
-    const userRole = (user.role as any);
-    if (userRole?.name !== 'Root' && userRole?.name !== 'Superadmin') {
+    if (!(await isAdmin(user))) {
       return res.status(403).json({ success: false, message: 'Access denied' });
     }
 

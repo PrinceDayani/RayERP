@@ -1,44 +1,24 @@
 import { Request, Response, NextFunction } from 'express';
-import User from '../../../models/User';
 import Employee from '../employees/Employee';
-import Leave from './Leave';
 import { logger } from '../../../utils/logger';
+import { hasPermission, isAdmin } from '../../../utils/effectivePermissions';
 
 export const requireLeavePermission = (permission: string, allowSelfOnly = false) => {
   return async (req: Request, res: Response, next: NextFunction) => {
     try {
       if (!req.user) return res.status(401).json({ message: 'Authentication required' });
 
-      const userId = req.user.id;
-      const user = await User.findById(userId).populate('role');
-      if (!user) return res.status(401).json({ message: 'User not found' });
-      
-      const userRole = user.role as any;
-      // Root, Director bypass all checks
-      if (userRole?.level >= 80) return next();
+      if (await isAdmin(req.user)) return next();
 
-      const Employee = (await import('../employees/Employee')).default;
-      const Department = (await import('../departments/Department')).default;
-      
-      const employee = await Employee.findOne({ user: userId });
+      const employee = await Employee.findOne({ user: req.user._id });
       if (!employee) {
         return res.status(403).json({ message: 'Employee record not found' });
       }
 
-      // Get department permissions
-      const departmentNames = employee.departments || (employee.department ? [employee.department] : []);
-      let hasPermission = false;
-      
-      if (departmentNames.length > 0) {
-        const departments = await Department.find({ name: { $in: departmentNames }, status: 'active' });
-        hasPermission = departments.some(dept => 
-          dept.permissions && dept.permissions.includes(permission)
-        );
-      }
-
-      if (!hasPermission) {
-        return res.status(403).json({ 
-          message: 'Department permission required',
+      // Role and department permissions together.
+      if (!(await hasPermission(req.user, permission))) {
+        return res.status(403).json({
+          message: 'Insufficient permissions',
           required: permission
         });
       }
@@ -72,18 +52,9 @@ export const requireLeaveManagerPermission = (permission: string) => {
     try {
       if (!req.user) return res.status(401).json({ message: 'Authentication required' });
 
-      const userId = req.user.id;
-      const user = await User.findById(userId).populate('role');
-      if (!user) return res.status(401).json({ message: 'User not found' });
-      
-      const userRole = user.role as any;
-      // Root, Director bypass all checks
-      if (userRole?.level >= 80) return next();
+      if (await isAdmin(req.user)) return next();
 
-      const Employee = (await import('../employees/Employee')).default;
-      const Department = (await import('../departments/Department')).default;
-      
-      const employee = await Employee.findOne({ user: userId });
+      const employee = await Employee.findOne({ user: req.user._id });
       if (!employee) {
         return res.status(403).json({ message: 'Employee record not found' });
       }
@@ -101,24 +72,11 @@ export const requireLeaveManagerPermission = (permission: string) => {
          employee.position.toLowerCase().includes('lead') ||
          employee.position.toLowerCase().includes('head'));
 
-      if (!isManager) {
-        // Check department permissions for manager-level permissions
-        const departmentNames = employee.departments || (employee.department ? [employee.department] : []);
-        let hasManagerPermission = false;
-        
-        if (departmentNames.length > 0) {
-          const departments = await Department.find({ name: { $in: departmentNames }, status: 'active' });
-          hasManagerPermission = departments.some(dept => 
-            dept.permissions && dept.permissions.includes(permission)
-          );
-        }
-
-        if (!hasManagerPermission) {
-          return res.status(403).json({ 
-            message: 'Manager-level permission required',
-            required: permission
-          });
-        }
+      if (!isManager && !(await hasPermission(req.user, permission))) {
+        return res.status(403).json({
+          message: 'Manager-level permission required',
+          required: permission
+        });
       }
 
       next();

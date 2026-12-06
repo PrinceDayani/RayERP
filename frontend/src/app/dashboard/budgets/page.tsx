@@ -10,8 +10,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/u
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Progress } from '@/components/ui/progress';
 import { Skeleton } from '@/components/ui/skeleton';
-import { Plus, Search, Eye, Edit, Trash2, Coins, TrendingUp, Clock, CheckCircle, XCircle, Send, RefreshCw, Download, BarChart3, Copy, Star, Command, TrendingDown, AlertTriangle, Activity, PieChart, Calendar, Target } from 'lucide-react';
-import { getAllBudgets, createBudget, requestBudgetDeletion, approveBudgetDeletion, submitForApproval, sendToReview, getBudgetAnalytics, getPendingApprovals, syncProjectBudgets } from '@/lib/api/budgetAPI';
+import { Plus, Search, Eye, Edit, Trash2, Coins, TrendingUp, Clock, CheckCircle, XCircle, Send, Download, BarChart3, Copy, Star, Command, TrendingDown, AlertTriangle, Activity, PieChart, Calendar, Target } from 'lucide-react';
+import { getAllBudgets, createBudget, requestBudgetDeletion, approveBudgetDeletion, submitForApproval, getBudgetAnalytics, getPendingApprovals } from '@/lib/api/budgetAPI';
 import BudgetCreateDialog from '@/components/budget/BudgetCreateDialog';
 import api from '@/lib/api';
 import { Budget } from '@/types/budget';
@@ -107,12 +107,7 @@ export default function BudgetsPage() {
       });
       // Audit log
       if (user) {
-        auditLogger.logBudgetCreated(
-          user._id,
-          user.name,
-          'duplicated',
-          { originalBudget: budget.projectName, action: 'duplicate' }
-        );
+        auditLogger.logBudgetCreated(undefined, { duplicatedFrom: budget._id, originalBudget: budget.projectName });
       }
       
       toast({ title: 'Success', description: 'Budget duplicated successfully' });
@@ -391,7 +386,7 @@ export default function BudgetsPage() {
     
     // Audit log
     if (user) {
-      auditLogger.logBudgetExported(user._id, user.name, 'CSV', filteredBudgets.length);
+      auditLogger.logBudgetExported('CSV', filteredBudgets.length);
     }
     
     toast({ title: 'Success', description: 'Budgets exported successfully' });
@@ -418,7 +413,7 @@ export default function BudgetsPage() {
       
       // Audit log
       if (user) {
-        auditLogger.logBudgetSubmitted(user._id, user.name, budgetId);
+        auditLogger.logBudgetSubmitted(budgetId);
       }
       
       toast({ title: 'Success', description: 'Budget submitted for approval' });
@@ -512,26 +507,6 @@ export default function BudgetsPage() {
     }
   };
 
-  const handleSyncBudgets = async () => {
-    try {
-      const result = await syncProjectBudgets();
-      toast({
-        title: 'Success',
-        description: `Successfully synced ${result.syncedCount} project budgets`,
-      });
-      fetchBudgets();
-    } catch (error: any) {
-      console.error('Error syncing budgets:', error);
-      toast({
-        title: 'Error',
-        description: error.response?.status === 403 
-          ? 'You do not have permission to sync budgets'
-          : 'Failed to sync budgets',
-        variant: 'destructive',
-      });
-    }
-  };
-
   const getUtilizationColor = (percentage: number) => {
     if (percentage >= 90) return 'text-red-600';
     if (percentage >= 75) return 'text-orange-600';
@@ -550,7 +525,8 @@ export default function BudgetsPage() {
     switch (status) {
       case 'approved': return 'bg-green-100 text-green-800';
       case 'pending': return 'bg-yellow-100 text-yellow-800';
-      case 'in-review': return 'bg-blue-100 text-blue-800';
+      case 'active': return 'bg-blue-100 text-blue-800';
+      case 'closed': return 'bg-slate-200 text-slate-700';
       case 'rejected': return 'bg-red-100 text-red-800';
       case 'draft': return 'bg-gray-100 text-gray-800';
       default: return 'bg-gray-100 text-gray-800';
@@ -561,7 +537,7 @@ export default function BudgetsPage() {
     switch (status) {
       case 'approved': return <CheckCircle className="w-4 h-4 text-green-600" />;
       case 'pending': return <Clock className="w-4 h-4 text-yellow-600" />;
-      case 'in-review': return <Eye className="w-4 h-4 text-blue-600" />;
+      case 'active': return <Activity className="w-4 h-4 text-blue-600" />;
       case 'rejected': return <XCircle className="w-4 h-4 text-red-600" />;
       default: return <Clock className="w-4 h-4 text-gray-600" />;
     }
@@ -671,11 +647,6 @@ export default function BudgetsPage() {
             <Button variant="outline" size="sm" onClick={() => router.push('/dashboard/budgets/custom-reports')}>
               Custom Reports
             </Button>
-            {(user?.role.name === 'Root' || user?.role.name === 'Super Admin' || user?.role.name === 'Admin' || user?.role.name === 'Manager') && (
-              <Button variant="outline" size="sm" onClick={handleSyncBudgets}>
-                <RefreshCw className="w-4 h-4" />
-              </Button>
-            )}
             <Button onClick={() => setShowCreateDialog(true)}>
               <Plus className="w-4 h-4 mr-2" />
               Create Budget
@@ -1153,10 +1124,11 @@ export default function BudgetsPage() {
               <div className="flex gap-2">
                 <Button variant={statusFilter === 'all' ? 'default' : 'outline'} size="sm" onClick={() => setStatusFilter('all')}>All</Button>
                 <Button variant={statusFilter === 'draft' ? 'default' : 'outline'} size="sm" onClick={() => setStatusFilter('draft')}>Draft</Button>
-                <Button variant={statusFilter === 'in-review' ? 'default' : 'outline'} size="sm" onClick={() => setStatusFilter('in-review')}>In Review</Button>
                 <Button variant={statusFilter === 'pending' ? 'default' : 'outline'} size="sm" onClick={() => setStatusFilter('pending')}>Pending</Button>
                 <Button variant={statusFilter === 'approved' ? 'default' : 'outline'} size="sm" onClick={() => setStatusFilter('approved')}>Approved</Button>
+                <Button variant={statusFilter === 'active' ? 'default' : 'outline'} size="sm" onClick={() => setStatusFilter('active')}>Active</Button>
                 <Button variant={statusFilter === 'rejected' ? 'default' : 'outline'} size="sm" onClick={() => setStatusFilter('rejected')}>Rejected</Button>
+                <Button variant={statusFilter === 'closed' ? 'default' : 'outline'} size="sm" onClick={() => setStatusFilter('closed')}>Closed</Button>
               </div>
               <div className="flex gap-2 flex-1 md:flex-initial">
                 <div className="relative flex-1 md:w-64">
@@ -1320,22 +1292,6 @@ export default function BudgetsPage() {
                           Duplicate
                         </Button>
                         <Button 
-                          variant="outline"
-                          size="sm" 
-                          onClick={async () => {
-                            try {
-                              await sendToReview(budget._id);
-                              toast({ title: 'Success', description: 'Budget sent to review' });
-                              fetchBudgets();
-                            } catch (error: any) {
-                              toast({ title: 'Error', description: 'Failed to send to review', variant: 'destructive' });
-                            }
-                          }}
-                        >
-                          <Eye className="w-4 h-4 mr-2" />
-                          Send to Review
-                        </Button>
-                        <Button 
                           size="sm" 
                           onClick={() => handleSubmitForApproval(budget._id)}
                           disabled={!canSubmitBudget(budget).allowed}
@@ -1350,21 +1306,6 @@ export default function BudgetsPage() {
                             Request Delete
                           </Button>
                         )}
-                      </>
-                    )}
-                    {budget.status === 'in-review' && (
-                      <>
-                        <Button variant="outline" size="sm" onClick={() => router.push(`/dashboard/budgets/${budget._id}`)}>
-                          <Eye className="w-4 h-4 mr-2" />
-                          Review
-                        </Button>
-                        <Button 
-                          size="sm" 
-                          onClick={() => handleSubmitForApproval(budget._id)}
-                        >
-                          <Send className="w-4 h-4 mr-2" />
-                          Submit for Approval
-                        </Button>
                       </>
                     )}
                     {budget.deleteApprovalStatus === 'pending' && (isDirector || hasApprovePermission) && (

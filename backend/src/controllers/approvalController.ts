@@ -4,6 +4,36 @@ import ApprovalConfig from '../models/ApprovalConfig';
 import { logger } from '../utils/logger';
 import mongoose from 'mongoose';
 import { handleApprovalCompletion } from '../integrations/approvalCompletionHandler';
+import { getEffectivePermissions, hasPermission, isAdmin, isRoot } from '../utils/effectivePermissions';
+import { isSelfApproval } from '../middleware/financePermission.middleware';
+
+// The permission that lets a user decide an approval request of each entity type.
+const APPROVAL_PERMISSIONS: Record<string, string> = {
+  JOURNAL: 'journal.approve',
+  VOUCHER: 'journal.approve',
+  PAYMENT: 'payments.approve',
+  INVOICE: 'invoices.approve',
+  EXPENSE: 'expenses.approve'
+};
+
+const parseLimit = (value: unknown, fallback = 50) => Math.min(Math.max(parseInt(String(value), 10) || fallback, 1), 100);
+const parsePage = (value: unknown) => Math.max(parseInt(String(value), 10) || 1, 1);
+
+/** Returns an error message when the user may not approve or reject the current level, else null. */
+const checkApprovalAuthority = async (user: any, approval: any, level: any): Promise<string | null> => {
+  const permission = APPROVAL_PERMISSIONS[approval.entityType];
+  if (!permission || !(await hasPermission(user, permission))) {
+    return `Insufficient permissions: ${permission || 'approval permission'} required`;
+  }
+  if (isSelfApproval(user, approval.requestedBy)) {
+    return 'You cannot decide an approval request you raised';
+  }
+  const approverIds: any[] = level?.approverIds || [];
+  if (approverIds.length > 0 && !(await isAdmin(user)) && !approverIds.some(id => String(id) === String(user._id))) {
+    return 'You are not an approver for this level';
+  }
+  return null;
+};
 
 const determineApprovalLevels = async (amount: number, entityType: string) => {
   const config = await ApprovalConfig.findOne({ entityType, isActive: true });
@@ -63,17 +93,26 @@ export const getPendingApprovals = async (req: Request, res: Response) => {
       return res.status(401).json({ success: false, message: 'Authentication required' });
     }
 
-    const User = require('../models/User').default;
-    const user = await User.findById(req.user.id).populate('role');
-    const userRole = user?.role?.name;
+    // Requests the user is allowed to decide: entity types they hold the approve permission for,
+    // excluding their own requests (separation of duties).
+    const permissions = await getEffectivePermissions(req.user);
+    const entityTypes = Object.keys(APPROVAL_PERMISSIONS)
+      .filter(type => permissions.has('*') || permissions.has(APPROVAL_PERMISSIONS[type]));
+    if (entityTypes.length === 0) {
+      return res.json({ success: true, data: [] });
+    }
 
-    const approvals = await ApprovalRequest.find({
+    const filter: any = {
       status: 'PENDING',
       'approvalLevels.status': 'PENDING',
-      'approvalLevels.approverRole': userRole
-    })
+      entityType: { $in: entityTypes }
+    };
+    if (!isRoot(req.user)) filter.requestedBy = { $ne: req.user._id };
+
+    const approvals = await ApprovalRequest.find(filter)
       .populate('requestedBy', 'name email')
-      .sort({ priority: -1, requestedAt: -1 });
+      .sort({ priority: -1, requestedAt: -1 })
+      .limit(parseLimit(req.query.limit));
 
     res.json({ success: true, data: approvals });
   } catch (error: any) {
@@ -85,27 +124,29 @@ export const getPendingApprovals = async (req: Request, res: Response) => {
 // Get all approvals with filters
 export const getAllApprovals = async (req: Request, res: Response) => {
   try {
-    const { status, entityType, priority, startDate, endDate, page = 1, limit = 20 } = req.query;
-    
+    const { status, entityType, priority, startDate, endDate } = req.query;
+    const page = parsePage(req.query.page);
+    const limit = parseLimit(req.query.limit, 20);
+
     const filter: any = {};
-    if (status) filter.status = status;
-    if (entityType) filter.entityType = entityType;
-    if (priority) filter.priority = priority;
+    if (status) filter.status = String(status);
+    if (entityType) filter.entityType = String(entityType);
+    if (priority) filter.priority = String(priority);
     if (startDate || endDate) {
       filter.requestedAt = {};
       if (startDate) filter.requestedAt.$gte = new Date(startDate as string);
       if (endDate) filter.requestedAt.$lte = new Date(endDate as string);
     }
 
-    const skip = (Number(page) - 1) * Number(limit);
-    
+    const skip = (page - 1) * limit;
+
     const [approvals, total] = await Promise.all([
       ApprovalRequest.find(filter)
         .populate('requestedBy', 'name email')
         .populate('approvalLevels.approvedBy', 'name email')
         .sort({ requestedAt: -1 })
         .skip(skip)
-        .limit(Number(limit)),
+        .limit(limit),
       ApprovalRequest.countDocuments(filter)
     ]);
 
@@ -114,9 +155,9 @@ export const getAllApprovals = async (req: Request, res: Response) => {
       data: approvals,
       pagination: {
         total,
-        page: Number(page),
-        limit: Number(limit),
-        pages: Math.ceil(total / Number(limit))
+        page,
+        limit,
+        pages: Math.ceil(total / limit)
       }
     });
   } catch (error: any) {
@@ -178,9 +219,15 @@ export const approveRequest = async (req: Request, res: Response) => {
       return res.status(400).json({ success: false, message: 'Level already processed' });
     }
 
+    const denied = await checkApprovalAuthority(req.user, approval, currentLevel);
+    if (denied) {
+      await session.abortTransaction();
+      return res.status(403).json({ success: false, message: denied });
+    }
+
     // Update current level
     currentLevel.status = 'APPROVED';
-    currentLevel.approvedBy = new mongoose.Types.ObjectId(req.user.id);
+    currentLevel.approvedBy = req.user._id;
     currentLevel.approvedAt = new Date();
     currentLevel.comments = comments;
 
@@ -199,7 +246,7 @@ export const approveRequest = async (req: Request, res: Response) => {
 
     // Handle completion if all approved
     if (allApproved) {
-      await handleApprovalCompletion(approval._id, 'APPROVED', new mongoose.Types.ObjectId(req.user.id));
+      await handleApprovalCompletion(approval._id, 'APPROVED', req.user._id);
     }
 
     res.json({ success: true, data: approval, message: 'Approved successfully' });
@@ -242,9 +289,15 @@ export const rejectRequest = async (req: Request, res: Response) => {
     }
 
     const currentLevel = approval.approvalLevels.find(l => l.level === approval.currentLevel);
+    const denied = await checkApprovalAuthority(req.user, approval, currentLevel);
+    if (denied) {
+      await session.abortTransaction();
+      return res.status(403).json({ success: false, message: denied });
+    }
+
     if (currentLevel) {
       currentLevel.status = 'REJECTED';
-      currentLevel.approvedBy = new mongoose.Types.ObjectId(req.user.id);
+      currentLevel.approvedBy = req.user._id;
       currentLevel.approvedAt = new Date();
       currentLevel.comments = reason;
     }
@@ -256,7 +309,7 @@ export const rejectRequest = async (req: Request, res: Response) => {
     await session.commitTransaction();
 
     // Handle rejection
-    await handleApprovalCompletion(approval._id, 'REJECTED', new mongoose.Types.ObjectId(req.user.id), reason);
+    await handleApprovalCompletion(approval._id, 'REJECTED', req.user._id, reason);
 
     res.json({ success: true, data: approval, message: 'Rejected successfully' });
   } catch (error: any) {
@@ -307,8 +360,9 @@ export const getApprovalStats = async (req: Request, res: Response) => {
 // Get approval history
 export const getApprovalHistory = async (req: Request, res: Response) => {
   try {
-    const { page = 1, limit = 20 } = req.query;
-    const skip = (Number(page) - 1) * Number(limit);
+    const page = parsePage(req.query.page);
+    const limit = parseLimit(req.query.limit, 20);
+    const skip = (page - 1) * limit;
 
     const [approvals, total] = await Promise.all([
       ApprovalRequest.find({ status: { $in: ['APPROVED', 'REJECTED'] } })
@@ -316,7 +370,7 @@ export const getApprovalHistory = async (req: Request, res: Response) => {
         .populate('approvalLevels.approvedBy', 'name email')
         .sort({ completedAt: -1 })
         .skip(skip)
-        .limit(Number(limit)),
+        .limit(limit),
       ApprovalRequest.countDocuments({ status: { $in: ['APPROVED', 'REJECTED'] } })
     ]);
 
@@ -325,9 +379,9 @@ export const getApprovalHistory = async (req: Request, res: Response) => {
       data: approvals,
       pagination: {
         total,
-        page: Number(page),
-        limit: Number(limit),
-        pages: Math.ceil(total / Number(limit))
+        page,
+        limit,
+        pages: Math.ceil(total / limit)
       }
     });
   } catch (error: any) {
@@ -363,13 +417,15 @@ export const sendReminder = async (req: Request, res: Response) => {
 // Search by ID
 export const searchById = async (req: Request, res: Response) => {
   try {
-    const { query } = req.query;
-    const approvals = await ApprovalRequest.find({
-      $or: [
-        { _id: { $regex: query, $options: 'i' } },
-        { title: { $regex: query, $options: 'i' } }
-      ]
-    })
+    const query = String(req.query.query || '').trim();
+    if (!query) {
+      return res.json({ success: true, data: [] });
+    }
+    const escaped = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const conditions: any[] = [{ title: { $regex: escaped, $options: 'i' } }];
+    if (mongoose.Types.ObjectId.isValid(query)) conditions.push({ _id: query });
+
+    const approvals = await ApprovalRequest.find({ $or: conditions })
       .populate('requestedBy', 'name email')
       .limit(10);
 

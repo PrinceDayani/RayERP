@@ -90,9 +90,9 @@
   },
   "doneForToday": "Done for today",
   "doneForTodayOffline": "Done for today (offline, waiting to sync)",
-  "privacyNote": "Your location is saved with your attendance. Photos stay on this phone: after marking, share the stamped photo to your site WhatsApp group.",
+  "privacyNote": "Your location and the stamped photo are saved with your attendance for your approver. You can also share the photo to your site WhatsApp group.",
   "addPhotoProof": "Add photo proof",
-  "photoProofHint": "The photo is stamped with time and location for you to share. It is not uploaded.",
+  "photoProofHint": "The photo is stamped with time and location and sent with your attendance.",
   "photoOfSite": "Photo of site",
   "selfie": "Selfie",
   "photoRequired": "A photo is required to mark attendance.",
@@ -126,6 +126,33 @@
     "placeholders": {
       "message": {
         "type": "String"
+      }
+    }
+  },
+  "pendingPhotos": "{count, plural, =1{1 photo waiting to upload} other{{count} photos waiting to upload}}",
+  "@pendingPhotos": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "sharePromptAttendance": "This photo is sent with your attendance for approval. You can also share it to your site WhatsApp group.",
+  "checkInPhoto": "Check-in photo",
+  "checkOutPhoto": "Check-out photo",
+  "distanceFromSite": "{meters} m from the work location",
+  "@distanceFromSite": {
+    "placeholders": {
+      "meters": {
+        "type": "int"
+      }
+    }
+  },
+  "outsideSiteArea": "Outside the work location area ({meters} m away)",
+  "@outsideSiteArea": {
+    "placeholders": {
+      "meters": {
+        "type": "int"
       }
     }
   },

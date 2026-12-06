@@ -3,6 +3,24 @@ import Budget from '../models/Budget';
 import Project from '../models/Project';
 import { emitBudgetCreated, emitBudgetUpdated, emitBudgetDeleted, emitBudgetApproved, emitBudgetRejected } from '../utils/budgetSocketEvents';
 import { logger } from '../utils/logger';
+import { logActivity } from '../utils/activityLogger';
+import { isSelfApproval } from '../middleware/financePermission.middleware';
+import Employee from '../modules/hr/employees/Employee';
+import Department from '../modules/hr/departments/Department';
+
+// Server-side audit entry for budget approval decisions
+const recordBudgetDecision = (req: Request, budget: any, action: 'approve' | 'reject', comments?: string) =>
+  logActivity({
+    userId: req.user._id,
+    userName: req.user.name,
+    action,
+    resource: budget.budgetName || budget.projectName || 'Budget',
+    resourceType: 'budget',
+    resourceId: budget._id,
+    details: `${action === 'approve' ? 'Approved' : 'Rejected'} budget${comments ? `: ${comments}` : ''}`,
+    metadata: { status: budget.status, totalBudget: budget.totalBudget },
+    category: 'data'
+  });
 
 export const createBudget = async (req: Request, res: Response) => {
   try {
@@ -10,45 +28,24 @@ export const createBudget = async (req: Request, res: Response) => {
       return res.status(401).json({ success: false, message: 'Authentication required' });
     }
 
-    // Check if user's department has finance.view permission
-    const User = require('../models/User').default;
-    const Department = require('../modules/hr/departments/Department').default;
-    
-    const user = await User.findById(req.user.id).populate('role');
-    
-    // Root and Super Admin bypass department checks
-    const isRootOrSuperAdmin = user?.role?.name === 'Root' || user?.role?.name === 'Super Admin';
-    
-    // Root and Super Admin can create budgets without department restrictions
+    // Permission to create is enforced by the route (budgets.create, role or department).
+    // The creator's department is recorded when they have an Employee record; a missing one is fine.
     let createdByDepartment = undefined;
-    
-    if (!isRootOrSuperAdmin) {
-      // For non-root users, check if they have an employee record with department
-      const Employee = require('../modules/hr/employees/Employee').default;
-      const employee = await Employee.findOne({ user: req.user.id });
-      
-      if (!employee || !employee.department) {
-        return res.status(403).json({ 
-          success: false, 
-          message: 'User must be associated with a department to create budgets' 
-        });
-      }
-
-      // Find department by name from employee record
-      const department = await Department.findOne({ name: employee.department });
-      if (!department || !department.permissions?.includes('finance.view')) {
-        return res.status(403).json({ 
-          success: false, 
-          message: 'Your department does not have financial permissions to create budgets' 
-        });
-      }
-      
-      createdByDepartment = department._id;
+    const employee = await Employee.findOne({ user: req.user._id }).select('department').lean();
+    if (employee?.department) {
+      const department = await Department.findOne({ name: employee.department }).select('_id').lean();
+      createdByDepartment = department?._id;
     }
 
-    const budgetData = {
-      ...req.body,
-      createdBy: req.user.id,
+    // Status, approvals, spend and authorship are server-owned; new budgets start as drafts
+    const {
+      _id, status, approvals, createdBy, createdByDepartment: _dept, actualSpent, remainingBudget,
+      utilizationPercentage, ...fields
+    } = req.body;
+    const budgetData: Record<string, any> = {
+      ...fields,
+      status: 'draft',
+      createdBy: req.user._id,
       createdByDepartment
     };
 
@@ -110,9 +107,9 @@ export const getBudgets = async (req: Request, res: Response) => {
       budgetType, 
       status, 
       fiscalYear,
-      page = 1, 
-      limit = 10 
     } = req.query;
+    const page = Math.max(parseInt(String(req.query.page), 10) || 1, 1);
+    const limit = Math.min(Math.max(parseInt(String(req.query.limit), 10) || 10, 1), 100);
 
     const filter: any = {};
     if (projectId) filter.projectId = projectId;
@@ -175,7 +172,13 @@ export const updateBudget = async (req: Request, res: Response) => {
       });
     }
 
-    Object.assign(budget, req.body);
+    // Approval state moves only through submit / approve / reject; an edit may at most close the budget
+    const { _id, status, approvals, createdBy, createdByDepartment, actualSpent, remainingBudget, utilizationPercentage, ...fields } = req.body;
+    if (status !== undefined && status !== budget.status && status !== 'closed') {
+      return res.status(400).json({ success: false, message: 'Use the submit, approve or reject actions to change budget status' });
+    }
+    Object.assign(budget, fields);
+    if (status === 'closed') budget.status = 'closed';
     await budget.save();
 
     emitBudgetUpdated(budget._id.toString());
@@ -264,33 +267,25 @@ export const approveBudget = async (req: Request, res: Response) => {
       return res.status(401).json({ success: false, message: 'Authentication required' });
     }
 
-    // Check if user is Director or has budgets.approve permission
-    const User = require('../models/User').default;
-    const user = await User.findById(req.user.id).populate('role');
-    
-    const isDirector = user?.role?.name === 'Director' || user?.role?.name === 'Root';
-    const hasApprovePermission = req.user.permissions?.includes('budgets.approve') || req.user.permissions?.includes('*');
-    
-    if (!isDirector && !hasApprovePermission) {
-      return res.status(403).json({ 
-        success: false, 
-        message: 'Only Directors or users with special approval permission can approve budgets' 
-      });
-    }
-
+    // budgets.approve (role or department permission) is enforced by the route
     const { comments } = req.body;
     const budget = await Budget.findById(req.params.id);
     
     if (!budget) {
       return res.status(404).json({ success: false, message: 'Budget not found' });
     }
+    if (isSelfApproval(req.user, budget.createdBy)) {
+      return res.status(403).json({ success: false, message: 'You cannot approve a budget you created' });
+    }
+    if (budget.status === 'approved') {
+      return res.status(400).json({ success: false, message: 'Budget is already approved' });
+    }
 
-    const mongoose = require('mongoose');
-    const userId = new mongoose.Types.ObjectId(req.user.id);
+    const userId = req.user._id;
 
     // Find the current approval level
     const currentApproval = budget.approvals?.find(
-      approval => approval.userId?.toString() === req.user!.id && approval.status === 'pending'
+      approval => approval.userId?.toString() === String(userId) && approval.status === 'pending'
     );
 
     if (currentApproval) {
@@ -319,6 +314,7 @@ export const approveBudget = async (req: Request, res: Response) => {
     }
 
     await budget.save();
+    await recordBudgetDecision(req, budget, 'approve', comments);
 
     emitBudgetApproved(budget._id.toString());
 
@@ -345,13 +341,15 @@ export const rejectBudget = async (req: Request, res: Response) => {
     if (!budget) {
       return res.status(404).json({ success: false, message: 'Budget not found' });
     }
+    if (isSelfApproval(req.user, budget.createdBy)) {
+      return res.status(403).json({ success: false, message: 'You cannot reject a budget you created' });
+    }
 
-    const mongoose = require('mongoose');
-    const userId = new mongoose.Types.ObjectId(req.user.id);
+    const userId = req.user._id;
 
     // Find the current approval level
     const currentApproval = budget.approvals?.find(
-      approval => approval.userId?.toString() === req.user!.id && approval.status === 'pending'
+      approval => approval.userId?.toString() === String(userId) && approval.status === 'pending'
     );
 
     if (currentApproval) {
@@ -374,6 +372,7 @@ export const rejectBudget = async (req: Request, res: Response) => {
     budget.status = 'rejected';
 
     await budget.save();
+    await recordBudgetDecision(req, budget, 'reject', comments);
 
     emitBudgetRejected(budget._id.toString());
 

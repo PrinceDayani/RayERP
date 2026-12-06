@@ -7,6 +7,10 @@ export interface IAttendanceLocation {
   address?: string;
   isMocked: boolean;
   capturedAt: Date;
+  // Set when the employee's work location has a geofence: metres from its centre, and whether the
+  // fix was outside its radius even allowing for the fix's accuracy. Flagged for the approver only.
+  distanceMeters?: number;
+  outsideGeofence?: boolean;
 }
 
 export interface IAttendance extends Document {
@@ -20,6 +24,12 @@ export interface IAttendance extends Document {
   checkInLocation?: IAttendanceLocation;
   checkOutLocation?: IAttendanceLocation;
   capturedOffline: boolean;
+  // Client keys that make app retries safe: a repeat with the same key returns this record.
+  checkInRequestId?: string;
+  checkOutRequestId?: string;
+  // Stamped photos sent with the check-in / check-out, relative to the private uploads root.
+  checkInPhoto?: string;
+  checkOutPhoto?: string;
   breakTime: number;
   totalHours: number;
   status: 'present' | 'absent' | 'late' | 'half-day';
@@ -46,7 +56,9 @@ const locationSchema = new Schema<IAttendanceLocation>({
   accuracy: { type: Number, min: 0 },
   address: { type: String, maxlength: 300 },
   isMocked: { type: Boolean, default: false },
-  capturedAt: { type: Date, required: true }
+  capturedAt: { type: Date, required: true },
+  distanceMeters: { type: Number, min: 0 },
+  outsideGeofence: Boolean
 }, { _id: false });
 
 const attendanceSchema = new Schema<IAttendance>({
@@ -60,6 +72,10 @@ const attendanceSchema = new Schema<IAttendance>({
   checkOutLocation: { type: locationSchema, select: false },
   // Check-in/out time came from the phone (recorded without network), not the server clock.
   capturedOffline: { type: Boolean, default: false },
+  checkInRequestId: { type: String, maxlength: 64 },
+  checkOutRequestId: { type: String, maxlength: 64 },
+  checkInPhoto: { type: String, maxlength: 200 },
+  checkOutPhoto: { type: String, maxlength: 200 },
   breakTime: { type: Number, default: 0 },
   totalHours: { type: Number, default: 0 },
   status: { 
@@ -93,5 +109,7 @@ const attendanceSchema = new Schema<IAttendance>({
 attendanceSchema.index({ employee: 1, date: 1 }, { unique: true });
 attendanceSchema.index({ approvalStatus: 1, date: -1 });
 attendanceSchema.index({ project: 1, date: -1 });
+attendanceSchema.index({ checkInRequestId: 1 }, { sparse: true });
+attendanceSchema.index({ checkOutRequestId: 1 }, { sparse: true });
 
 export default mongoose.model<IAttendance>('Attendance', attendanceSchema);

@@ -1,5 +1,7 @@
 import { Request, Response } from 'express';
+import fs from 'fs';
 import User from '../models/User';
+import { resolveUploadUrl } from '../middleware/upload.middleware';
 import { Role } from '../models/Role';
 import { logger } from '../utils/logger';
 import { emitToUser } from '../utils/socket.utils';
@@ -491,16 +493,15 @@ export const getCompleteProfile = async (req: Request, res: Response) => {
     const Project = (await import('../models/Project')).default;
     
     const employee = await Employee.findOne({ user: userId });
-    
-    let projects = [];
-    if (employee) {
-      projects = await Project.find({
-        $or: [
-          { members: userId },
-          { team: employee._id }
-        ]
-      }).select('name description status priority startDate endDate progress').lean();
-    }
+
+    // Project owner / managers / team are User ids; no Employee record is needed.
+    const projects = await Project.find({
+      $or: [
+        { owner: user._id },
+        { managers: user._id },
+        { team: user._id }
+      ]
+    }).select('name description status priority startDate endDate progress').lean();
     
     const completeProfile = {
       user: {
@@ -665,20 +666,27 @@ export const changePassword = async (req: Request, res: Response) => {
 // Upload avatar
 export const uploadAvatar = async (req: Request, res: Response) => {
   try {
-    const userId = req.user?.id;
-    
+    const userId = req.user?._id;
+
     if (!req.file) {
       return res.status(400).json({ success: false, message: 'No file uploaded' });
     }
 
+    // uploadAvatarImage stored a verified image under public/uploads/avatars with a server-side name.
     const avatarUrl = `/uploads/avatars/${req.file.filename}`;
-    
+
     const Employee = (await import('../modules/hr/employees/Employee')).default;
     const employee = await Employee.findOne({ user: userId });
-    
+
     if (employee) {
-      (employee as any).avatarUrl = avatarUrl;
+      const previousPath = resolveUploadUrl(employee.avatarUrl);
+      employee.avatarUrl = avatarUrl;
       await employee.save();
+      if (previousPath && previousPath !== req.file.path) {
+        fs.unlink(previousPath, err => {
+          if (err && err.code !== 'ENOENT') logger.warn('Could not remove replaced avatar', { message: err.message });
+        });
+      }
     }
     
     res.status(200).json({

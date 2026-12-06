@@ -3,6 +3,26 @@ import { Role } from '../models/Role';
 import { Permission } from '../models/Permission';
 import User from '../models/User';
 import { logger } from '../utils/logger';
+import { getEffectivePermissions, hasPermission, isRoot, roleLevel } from '../utils/effectivePermissions';
+
+/**
+ * Limits on what a non-Root actor may put into a role: a level below their own, and only
+ * permissions they hold themselves. Returns a refusal message, or null when allowed.
+ */
+const roleGrantRefusal = async (actor: any, level: number | undefined, grantedPermissions: string[]): Promise<string | null> => {
+  if (isRoot(actor)) return null;
+  if (level !== undefined && Number(level) >= roleLevel(actor)) {
+    return 'You cannot set a role level at or above your own';
+  }
+  if (grantedPermissions.length > 0) {
+    const held = await getEffectivePermissions(actor);
+    if (!held.has('*')) {
+      const missing = grantedPermissions.filter(p => !held.has(p));
+      if (missing.length > 0) return `You cannot grant permissions you do not hold: ${missing.join(', ')}`;
+    }
+  }
+  return null;
+};
 
 // Roles Management
 export const getRoles = async (req: Request, res: Response) => {
@@ -17,16 +37,7 @@ export const getRoles = async (req: Request, res: Response) => {
 export const createRole = async (req: Request, res: Response) => {
   try {
     const { name, description, permissions, level } = req.body;
-    
-    const currentUser = await User.findById(req.user?.id).populate('role');
-    const currentUserRole = currentUser?.role as any;
-    
-    if (currentUserRole?.name?.toLowerCase() !== 'root') {
-      return res.status(403).json({ 
-        message: 'Only Root user can create roles' 
-      });
-    }
-    
+
     if (!name || !name.trim()) {
       return res.status(400).json({ message: 'Role name is required' });
     }
@@ -43,7 +54,13 @@ export const createRole = async (req: Request, res: Response) => {
     }
 
     const rolePermissions = permissions || [];
-    
+    const newRoleLevel = level || 50;
+
+    const refusal = await roleGrantRefusal(req.user, newRoleLevel, rolePermissions);
+    if (refusal) {
+      return res.status(403).json({ message: refusal });
+    }
+
     if (rolePermissions.length > 0) {
       const validPermissions = await Permission.find({ 
         name: { $in: rolePermissions },
@@ -66,9 +83,9 @@ export const createRole = async (req: Request, res: Response) => {
     const role = new Role({ 
       name, 
       description, 
-      permissions: rolePermissions, 
-      level: level || 50,
-      isDefault: false 
+      permissions: rolePermissions,
+      level: newRoleLevel,
+      isDefault: false
     });
     await role.save();
     
@@ -88,28 +105,27 @@ export const updateRole = async (req: Request, res: Response) => {
     const { roleId } = req.params;
     const { name, description, permissions, isActive, level } = req.body;
 
-    const currentUser = await User.findById(req.user?.id).populate('role');
-    const currentUserRole = currentUser?.role as any;
-    const currentUserLevel = currentUserRole?.level || 0;
-    
     const role = await Role.findById(roleId);
     if (!role) {
       return res.status(404).json({ message: 'Role not found' });
     }
-    
-    const canModifyHighLevel = currentUserLevel > 80 && role.level > 80;
-    const isRoot = currentUserRole?.name?.toLowerCase() === 'root';
-    
-    if (!isRoot && !canModifyHighLevel) {
-      return res.status(403).json({ 
-        message: 'Only Root or users with level > 80 can update high-level roles' 
+
+    if (role.name?.toLowerCase() === 'root' || (typeof name === 'string' && name.toLowerCase().trim() === 'root')) {
+      return res.status(403).json({
+        message: 'Cannot modify Root role. Root role is system-protected.'
       });
     }
 
-    if (role.name?.toLowerCase() === 'root') {
-      return res.status(403).json({ 
-        message: 'Cannot modify Root role. Root role is system-protected.' 
-      });
+    if (!isRoot(req.user) && role.level >= roleLevel(req.user)) {
+      return res.status(403).json({ message: 'You cannot modify a role at or above your own level' });
+    }
+
+    const addedPermissions: string[] = Array.isArray(permissions)
+      ? permissions.filter((p: string) => !(role.permissions || []).includes(p))
+      : [];
+    const refusal = await roleGrantRefusal(req.user, level, addedPermissions);
+    if (refusal) {
+      return res.status(403).json({ message: refusal });
     }
 
     if (role.isDefault && (name !== undefined || level !== undefined)) {
@@ -121,18 +137,6 @@ export const updateRole = async (req: Request, res: Response) => {
       if (level !== undefined && level !== role.level) {
         return res.status(403).json({ 
           message: 'Cannot modify level of default system roles. You can update permissions, description, and status only.' 
-        });
-      }
-    }
-    
-    if (!isRoot && canModifyHighLevel && permissions !== undefined) {
-      const currentPermissions = role.permissions || [];
-      const newPermissions = permissions || [];
-      const removedPerms = currentPermissions.filter((p: string) => !newPermissions.includes(p));
-      
-      if (removedPerms.length === 0 && newPermissions.length > currentPermissions.length) {
-        return res.status(403).json({ 
-          message: 'You can only reduce permissions for high-level roles, not add new ones' 
         });
       }
     }
@@ -349,17 +353,6 @@ export const assignRolesToUser = async (req: Request, res: Response) => {
     const { userId } = req.params;
     const { roleId } = req.body;
 
-    const currentUser = await User.findById(req.user?.id).populate('role');
-    const currentUserRole = currentUser?.role as any;
-    const currentUserLevel = currentUserRole?.level || 0;
-    const isRoot = currentUserRole?.name?.toLowerCase() === 'root';
-    
-    if (!isRoot && currentUserLevel <= 80) {
-      return res.status(403).json({ 
-        message: 'Only Root or users with level > 80 can assign roles' 
-      });
-    }
-
     if (!roleId) {
       return res.status(400).json({ message: 'Role ID is required' });
     }
@@ -370,9 +363,21 @@ export const assignRolesToUser = async (req: Request, res: Response) => {
     }
 
     if (role.name?.toLowerCase() === 'root') {
-      return res.status(403).json({ 
-        message: 'Cannot assign Root role. Only one Root user is allowed.' 
+      return res.status(403).json({
+        message: 'Cannot assign Root role. Only one Root user is allowed.'
       });
+    }
+
+    if (!isRoot(req.user)) {
+      const actorLevel = roleLevel(req.user);
+      if (role.level >= actorLevel) {
+        return res.status(403).json({ message: 'You cannot assign a role at or above your own level' });
+      }
+      // Nor change the role of someone at or above the actor (including Root).
+      const target = await User.findById(userId).populate('role').select('role');
+      if (target && (isRoot(target) || roleLevel(target) >= actorLevel)) {
+        return res.status(403).json({ message: 'You cannot change the role of a user at or above your own level' });
+      }
     }
 
     const user = await User.findByIdAndUpdate(
@@ -394,7 +399,11 @@ export const assignRolesToUser = async (req: Request, res: Response) => {
 export const getUserPermissions = async (req: Request, res: Response) => {
   try {
     const { userId } = req.params;
-    
+
+    if (String(req.user?._id) !== userId && !(await hasPermission(req.user, 'users.view'))) {
+      return res.status(403).json({ message: 'Insufficient permissions' });
+    }
+
     const user = await User.findById(userId).populate('role');
     if (!user) {
       return res.status(404).json({ message: 'User not found' });
@@ -459,6 +468,13 @@ export const initializePermissions = async () => {
     { name: 'leaves.apply', description: 'Apply for leaves', category: 'Employee Management' },
     { name: 'leaves.approve', description: 'Approve/reject leaves', category: 'Employee Management' },
     { name: 'leaves.cancel', description: 'Cancel leave requests', category: 'Employee Management' },
+
+    // Payroll
+    { name: 'payroll.view', description: 'View pay runs, payslips and advances', category: 'Payroll' },
+    { name: 'payroll.manage', description: 'Manage payroll settings, statutory rates and salary structures', category: 'Payroll' },
+    { name: 'payroll.run', description: 'Prepare and compute pay runs', category: 'Payroll' },
+    { name: 'payroll.approve', description: 'Approve, post and mark pay runs paid', category: 'Payroll' },
+    { name: 'payroll.export', description: 'Export ECR, ESI, PT, TDS and bank transfer files', category: 'Payroll' },
     
 
     
@@ -466,6 +482,7 @@ export const initializePermissions = async () => {
     
     // Finance & Accounting
     { name: 'finance.view', description: 'Access the finance module', category: 'Finance & Accounting' },
+    { name: 'finance.manage', description: 'Manage finance operations', category: 'Finance & Accounting' },
     { name: 'accounts.view', description: 'View chart of accounts', category: 'Finance & Accounting' },
     { name: 'accounts.create', description: 'Create accounts', category: 'Finance & Accounting' },
     { name: 'accounts.edit', description: 'Edit accounts', category: 'Finance & Accounting' },
@@ -523,7 +540,53 @@ export const initializePermissions = async () => {
     { name: 'tasks.assign', description: 'Assign tasks', category: 'Project Management' },
     { name: 'tasks.change_status', description: 'Change task status', category: 'Project Management' },
     { name: 'tasks.view_all', description: 'View all tasks', category: 'Project Management' },
-    
+    { name: 'boq.approve', description: 'Approve bills of quantities', category: 'Project Management' },
+    { name: 'billing.approve', description: 'Approve or reject milestone billings', category: 'Project Management' },
+    { name: 'workorders.approve', description: 'Approve or reject work orders', category: 'Project Management' },
+    { name: 'resources.view', description: 'View resource allocations, capacity and skill matrix', category: 'Project Management' },
+    { name: 'resources.manage', description: 'Allocate resources and edit skills', category: 'Project Management' },
+    { name: 'workflows.manage', description: 'Manage workflow templates and all workflow instances', category: 'Project Management' },
+
+    // Contracts & Billing
+    { name: 'measurements.record', description: 'Record measurement book entries', category: 'Contracts & Billing' },
+    { name: 'measurements.verify', description: 'Verify or reject measurement book entries', category: 'Contracts & Billing' },
+    { name: 'rabills.manage', description: 'Prepare client running-account bills and record receipts', category: 'Contracts & Billing' },
+    { name: 'rabills.approve', description: 'Certify client running-account bills', category: 'Contracts & Billing' },
+    { name: 'subcontract.manage', description: 'Prepare subcontractor bills', category: 'Contracts & Billing' },
+    { name: 'subcontract.approve', description: 'Approve and pay subcontractor bills', category: 'Contracts & Billing' },
+    { name: 'labour.record', description: 'Record daily contract labour headcount', category: 'Contracts & Billing' },
+
+    // Stores & Procurement
+    { name: 'inventory.view', description: 'View items, stores, stock and movements', category: 'Stores & Procurement' },
+    { name: 'inventory.manage', description: 'Manage items, stores and opening stock', category: 'Stores & Procurement' },
+    { name: 'inventory.receive', description: 'Post goods receipts into stores', category: 'Stores & Procurement' },
+    { name: 'inventory.issue', description: 'Issue material from stores to site work', category: 'Stores & Procurement' },
+    { name: 'inventory.transfer', description: 'Transfer stock between stores', category: 'Stores & Procurement' },
+    { name: 'inventory.adjust', description: 'Adjust stock with a reason', category: 'Stores & Procurement' },
+    { name: 'procurement.view', description: 'View material requests, RFQs, quotes and purchase orders', category: 'Stores & Procurement' },
+    { name: 'procurement.request', description: 'Raise material requests', category: 'Stores & Procurement' },
+    { name: 'procurement.manage', description: 'Manage RFQs, vendor quotes and purchase orders', category: 'Stores & Procurement' },
+    { name: 'procurement.approve', description: 'Approve material requests and purchase orders', category: 'Stores & Procurement' },
+
+    // Plant & Machinery
+    { name: 'equipment.view', description: 'View equipment, deployments, logs and maintenance', category: 'Plant & Machinery' },
+    { name: 'equipment.manage', description: 'Manage the equipment register, deployments, rates and maintenance', category: 'Plant & Machinery' },
+    { name: 'equipment.log', description: 'Record daily equipment logs', category: 'Plant & Machinery' },
+    { name: 'equipment.approve', description: 'Approve equipment logs and post hire bills', category: 'Plant & Machinery' },
+
+    // Quality & Safety
+    { name: 'quality.view', description: 'View inspection plans, inspections, tests and NCRs', category: 'Quality & Safety' },
+    { name: 'quality.manage', description: 'Manage inspection and test plans', category: 'Quality & Safety' },
+    { name: 'quality.inspect', description: 'Raise and record inspections and material tests', category: 'Quality & Safety' },
+    { name: 'quality.approve', description: 'Approve inspections and close NCRs', category: 'Quality & Safety' },
+    { name: 'safety.view', description: 'View incidents, permits, toolbox talks and audits', category: 'Quality & Safety' },
+    { name: 'safety.report', description: 'Report incidents and record toolbox talks', category: 'Quality & Safety' },
+    { name: 'safety.manage', description: 'Manage permits, audits, investigations and incident closure', category: 'Quality & Safety' },
+
+    // Compliance
+    { name: 'compliance.view', description: 'View the guarantees and statutory documents register', category: 'Compliance' },
+    { name: 'compliance.manage', description: 'Manage guarantees, insurance and licences, and receive expiry alerts', category: 'Compliance' },
+
     // Budget & Planning
     { name: 'budgets.view', description: 'View budgets', category: 'Budget & Planning' },
     { name: 'budgets.create', description: 'Create budgets', category: 'Budget & Planning' },
@@ -587,6 +650,7 @@ export const initializePermissions = async () => {
     { name: 'backups.manage', description: 'Manage system backups', category: 'System Administration' },
     { name: 'notifications.manage', description: 'Manage notifications', category: 'System Administration' },
     { name: 'dashboard.view', description: 'View dashboard', category: 'System Administration' },
+    { name: 'dashboard.overview', description: 'View the company-wide dashboard overview, including financials', category: 'System Administration' },
     { name: 'data.export', description: 'Export data', category: 'System Administration' },
     { name: 'data.import', description: 'Import workbook data', category: 'System Administration' }
   ];

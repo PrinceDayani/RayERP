@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import axios from 'axios';
+import api from '@/lib/api/api';
 import { PageLoader } from '@/components/PageLoader';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -22,12 +22,6 @@ import ForecastChart from '@/components/budget/ForecastChart';
 import VarianceChart from '@/components/budget/VarianceChart';
 import { budgetForecastAPI, type BudgetForecast } from '@/lib/api/budgetForecastAPI';
 import { budgetVarianceAPI, type BudgetVariance } from '@/lib/api/budgetVarianceAPI';
-
-const API_URL = process.env.NEXT_PUBLIC_API_URL || process.env.BACKEND_URL;
-
-const getAuthHeader = () => ({
-  Authorization: `Bearer ${localStorage.getItem('auth-token')}`,
-});
 
 const statusVariant: Record<string, 'default' | 'secondary' | 'destructive' | 'outline'> = {
   approved: 'default',
@@ -69,8 +63,8 @@ export default function DepartmentBudgetsPage() {
   const fetchData = useCallback(async () => {
     try {
       const [budgetsRes, deptsRes] = await Promise.all([
-        axios.get(`${API_URL}/api/department-budgets`, { headers: getAuthHeader() }),
-        axios.get(`${API_URL}/api/departments`, { headers: getAuthHeader() }),
+        api.get('/department-budgets'),
+        api.get('/departments'),
       ]);
       setBudgets(budgetsRes.data.data || []);
       setDepartments(deptsRes.data.data || []);
@@ -86,11 +80,11 @@ export default function DepartmentBudgetsPage() {
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      await axios.post(`${API_URL}/api/department-budgets`, {
+      await api.post('/department-budgets', {
         ...formData,
         totalBudget: Number(formData.totalBudget),
         categories: formData.categories.map(c => ({ ...c, allocated: Number(c.allocated) })),
-      }, { headers: getAuthHeader() });
+      });
       toast({ title: 'Success', description: 'Budget created and sent for approval' });
       setShowCreate(false);
       setFormData({ departmentId: '', fiscalYear: new Date().getFullYear().toString(), totalBudget: '', categories: [{ name: '', allocated: '' }], notes: '' });
@@ -102,7 +96,7 @@ export default function DepartmentBudgetsPage() {
 
   const handleApprove = async (id: string) => {
     try {
-      await axios.put(`${API_URL}/api/department-budgets/${id}/approve`, {}, { headers: getAuthHeader() });
+      await api.put(`/department-budgets/${id}/approve`, {});
       toast({ title: 'Success', description: 'Budget approved' });
       fetchData();
     } catch (err: any) {

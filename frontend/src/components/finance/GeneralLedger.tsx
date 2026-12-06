@@ -183,9 +183,6 @@ const GeneralLedger = () => {
     // Real-time data updates every 30 seconds
     const interval = setInterval(() => {
       setRealTimeData({ lastUpdate: new Date() });
-      if (accounts.length > 0) {
-        updateRealTimeBalances();
-      }
     }, 30000);
     return () => clearInterval(interval);
   }, []);
@@ -222,8 +219,6 @@ const GeneralLedger = () => {
     });
 
     kpis.netProfit = kpis.totalRevenue - kpis.totalExpenses;
-    kpis.totalWIP = kpis.totalAssets * 0.15;
-    kpis.capitalizedAmount = kpis.totalAssets * 0.4;
 
     return kpis;
   };
@@ -602,14 +597,6 @@ const GeneralLedger = () => {
     });
     setAccounts(updatedAccounts);
     localStorage.setItem('gl_accounts', JSON.stringify(updatedAccounts));
-  };
-
-  const updateRealTimeBalances = () => {
-    const updatedAccounts = accounts.map(account => ({
-      ...account,
-      balance: account.balance + (Math.random() - 0.5) * 1000 // Simulate real-time changes
-    }));
-    setAccounts(updatedAccounts);
   };
 
   const generateTrialBalance = () => {
@@ -1170,10 +1157,6 @@ const GeneralLedger = () => {
                     </CardHeader>
                     <CardContent>
                       <div className="space-y-4">
-                        <div className="text-center">
-                          <p className="text-2xl font-bold text-green-600">+{((Math.random() * 20) + 5).toFixed(1)}%</p>
-                          <p className="text-sm text-muted-foreground">Revenue Growth</p>
-                        </div>
                         <div className="text-center">
                           <p className="text-2xl font-bold text-blue-600">{journalEntries.length}</p>
                           <p className="text-sm text-muted-foreground">Total Entries</p>

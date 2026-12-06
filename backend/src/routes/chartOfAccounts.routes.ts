@@ -8,12 +8,9 @@ const router = express.Router();
 
 router.use(authenticateToken);
 
-// Basic CRUD operations
+// Collection routes
 router.get('/', requireFinanceAccess('accounts.view'), accountController.getAccounts);
 router.post('/', requireFinanceAccess('accounts.create'), accountController.createAccount);
-router.get('/:id', requireFinanceAccess('accounts.view'), accountController.getAccountById);
-router.put('/:id', requireFinanceAccess('accounts.edit'), accountController.updateAccount);
-router.delete('/:id', requireFinanceAccess('accounts.delete'), accountController.deleteAccount);
 
 // Templates
 router.get('/templates', requireFinanceAccess('accounts.view'), coaController.getTemplates);
@@ -40,5 +37,10 @@ router.get('/consolidation', requireFinanceAccess('accounts.view'), coaControlle
 // Reconciliation
 router.put('/:accountId/reconciliation', requireFinanceAccess('accounts.edit'), coaController.updateReconciliationStatus);
 router.get('/reconciliation', requireFinanceAccess('accounts.view'), coaController.getReconciliationReport);
+
+// Single-account CRUD last, so /:id does not capture the fixed paths above
+router.get('/:id', requireFinanceAccess('accounts.view'), accountController.getAccountById);
+router.put('/:id', requireFinanceAccess('accounts.edit'), accountController.updateAccount);
+router.delete('/:id', requireFinanceAccess('accounts.delete'), accountController.deleteAccount);
 
 export default router;

@@ -1,4 +1,7 @@
 import { Request, Response } from 'express';
+import { isSelfApproval } from '../middleware/financePermission.middleware';
+import { applyAccountBalances, isPeriodLocked } from '../utils/recurringJobsScheduler';
+import { generateJournalEntryNumber } from '../utils/journalNumberGenerator';
 import AuditLog from '../models/AuditLog';
 import Scenario from '../models/Scenario';
 import JournalEntry from '../models/JournalEntry';
@@ -211,7 +214,7 @@ export const getScenarios = async (req: Request, res: Response) => {
 
 export const createScenario = async (req: Request, res: Response) => {
   try {
-    const scenario = await Scenario.create({ ...req.body, createdBy: (req as any).user.userId });
+    const scenario = await Scenario.create({ ...req.body, createdBy: req.user._id });
     res.status(201).json(scenario);
   } catch (error: any) {
     res.status(500).json({ message: error.message });
@@ -243,7 +246,18 @@ export const applyScenario = async (req: Request, res: Response) => {
     
     const results = [];
     for (const entry of scenario.entries as any[]) {
-      const newEntry = await JournalEntry.create({ ...entry.toObject(), _id: new mongoose.Types.ObjectId(), isPosted: false, reference: `SCENARIO-${scenario.name}` });
+      // Scenario entries become new drafts: fresh number, no carried-over posting or approval state
+      const { _id, createdAt, updatedAt, entryNumber, postingDate, postedBy, approvalWorkflow, changeHistory, ...source } = entry.toObject();
+      const newEntry = await JournalEntry.create({
+        ...source,
+        entryNumber: await generateJournalEntryNumber('MANUAL', 'GL'),
+        status: 'DRAFT',
+        isPosted: false,
+        approvalStatus: 'PENDING',
+        isLocked: false,
+        reference: `SCENARIO-${scenario.name}`,
+        createdBy: req.user._id
+      });
       results.push(newEntry);
     }
     res.json({ applied: results.length, entries: results });
@@ -261,7 +275,23 @@ export const batchPostEntries = async (req: Request, res: Response) => {
     const results = { success: 0, failed: 0, errors: [] as any[] };
     for (const id of entryIds) {
       try {
-        await JournalEntry.findByIdAndUpdate(id, { isPosted: true });
+        const entry = await JournalEntry.findById(id);
+        if (!entry) throw new Error('Entry not found');
+        if (entry.isPosted || ['POSTED', 'REVERSED', 'CANCELLED'].includes(entry.status)) {
+          throw new Error(`Entry is ${entry.isPosted ? 'already posted' : entry.status.toLowerCase()}`);
+        }
+        // Separation of duties: an unapproved entry must be posted by someone other than its creator
+        if (entry.approvalStatus !== 'APPROVED' && isSelfApproval(req.user, entry.createdBy)) {
+          throw new Error('Your own entry must be approved or posted by another user');
+        }
+        if (await isPeriodLocked(entry.periodYear, entry.periodMonth)) throw new Error('Period is locked');
+
+        await applyAccountBalances(entry.lines);
+        entry.isPosted = true;
+        entry.status = 'POSTED';
+        entry.postingDate = new Date();
+        entry.postedBy = req.user._id;
+        await entry.save();
         results.success++;
       } catch (error: any) {
         results.failed++;
@@ -279,7 +309,8 @@ export const batchDeleteEntries = async (req: Request, res: Response) => {
     const { entryIds } = req.body;
     if (!Array.isArray(entryIds)) return res.status(400).json({ message: 'entryIds must be array' });
 
-    const result = await JournalEntry.deleteMany({ _id: { $in: entryIds }, isPosted: false });
+    // Only drafts: entries posted through other paths can have status POSTED without isPosted
+    const result = await JournalEntry.deleteMany({ _id: { $in: entryIds }, isPosted: false, status: 'DRAFT' });
     res.json({ deleted: result.deletedCount });
   } catch (error: any) {
     res.status(500).json({ message: error.message });

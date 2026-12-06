@@ -32,7 +32,7 @@ const CashFlowRuleSchema = new Schema<ICashFlowRule>({
   priority: { type: Number, default: 0 },
   isActive: { type: Boolean, default: true },
   conditions: {
-    accountIds: [{ type: Schema.Types.ObjectId, ref: 'Account' }],
+    accountIds: [{ type: Schema.Types.ObjectId, ref: 'ChartOfAccount' }],
     vendorIds: [{ type: Schema.Types.ObjectId, ref: 'Contact' }],
     customerIds: [{ type: Schema.Types.ObjectId, ref: 'Contact' }],
     descriptionContains: [String],

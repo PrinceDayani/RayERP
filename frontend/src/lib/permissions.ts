@@ -12,6 +12,8 @@ export interface User {
   name: string;
   email: string;
   role: Role | string;
+  /** Role plus department permissions from /auth/me; ['*'] for Root and wildcard roles. */
+  effectivePermissions?: string[];
 }
 
 // Permission constants - Standardized format (module.action)
@@ -204,14 +206,16 @@ export const PERMISSIONS = {
   EXPORT_DATA: 'data.export',
 } as const;
 
-// Role level thresholds
+// Role levels as the API seeds them. Normal is the baseline employee role (level 1);
+// Pending holds self-registered users awaiting approval (level 0).
 export const ROLE_LEVELS = {
   ROOT: 100,
   SUPER_ADMIN: 90,
   ADMIN: 80,
-  MANAGER: 70,
-  EMPLOYEE: 60,
-  NORMAL: 50,
+  MANAGER: 60,
+  EMPLOYEE: 1,
+  NORMAL: 1,
+  PENDING: 0,
 } as const;
 
 /**
@@ -222,7 +226,10 @@ export const ROLE_LEVELS = {
 export const normaliseRoleName = (name: string): string =>
   name.toLowerCase().replace(/[\s_-]+/g, '');
 
-/** At or above this level a role bypasses individual permission checks. */
+/**
+ * At or above this level a role is an administrator (the API's isAdmin). It does
+ * not bypass individual permission checks; the API has no such bypass.
+ */
 export const ELEVATED_ROLE_LEVEL = 80;
 
 /** The role object, or null when only a role name was populated. */
@@ -243,23 +250,25 @@ export const isRootUser = (user: User | null): boolean =>
 /**
  * Check if user has a specific permission.
  *
- * This is the single implementation the whole app must use. It previously
- * honoured only Root-by-name and an exact string match, so a role holding the
- * '*' wildcard was still refused and the sidebar hid itself from anyone who
- * had been granted everything.
+ * This is the single implementation the whole app must use. It mirrors the
+ * API: Root, the '*' wildcard, or an exact match in the effective permissions
+ * (role plus department). Role level alone grants nothing.
  */
 export const hasPermission = (user: User | null, permission: string): boolean => {
-  if (!user || !user.role) return false;
+  if (!user) return false;
   if (isRootUser(user)) return true;
 
-  const role = roleOf(user);
-  if (!role) return false;
-
-  if (role.permissions?.includes('*')) return true;
-  if ((role.level ?? 0) >= ELEVATED_ROLE_LEVEL) return true;
-
-  return role.permissions?.includes(permission) || false;
+  const granted = getUserPermissions(user);
+  return granted.includes('*') || granted.includes(permission);
 };
+
+/** Root, a wildcard grant, or an administrator-level role: the API's isAdmin. */
+export const isAdminUser = (user: User | null): boolean =>
+  isRootUser(user) || getUserLevel(user) >= ELEVATED_ROLE_LEVEL || getUserPermissions(user).includes('*');
+
+/** Who may see the company overview dashboard (GET /dashboard/overview). */
+export const canViewCompanyOverview = (user: User | null): boolean =>
+  isAdminUser(user) || hasPermission(user, 'dashboard.overview');
 
 /**
  * Check if user has any of the specified permissions
@@ -298,13 +307,14 @@ export const getUserLevel = (user: User | null): number => {
 };
 
 /**
- * Get user's permissions
+ * Get user's permissions: the effective set from /auth/me when present,
+ * otherwise the role's own permissions.
  */
 export const getUserPermissions = (user: User | null): string[] => {
-  if (!user || !user.role) return [];
+  if (!user) return [];
+  if (Array.isArray(user.effectivePermissions)) return user.effectivePermissions;
 
-  const role = typeof user.role === 'string' ? null : user.role;
-  return role?.permissions || [];
+  return roleOf(user)?.permissions || [];
 };
 
 /**

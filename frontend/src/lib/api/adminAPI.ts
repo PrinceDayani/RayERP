@@ -169,40 +169,14 @@ const adminAPI = {
     }
   },
 
-  updateSecuritySettings: async (settings: AdminSecuritySettings): Promise<AdminSecuritySettings> => {
-    try {
-      return await apiClient.post('/admin/settings/security', settings);
-    } catch (error) {
-      console.error('Error updating security settings:', error);
-      throw error;
-    }
-  },
-
+  // The API declares these as PUT; a POST never reached a handler.
   updateNotificationSettings: async (settings: AdminNotificationSettings): Promise<AdminNotificationSettings> => {
-    try {
-      return await apiClient.post('/admin/settings/notifications', settings);
-    } catch (error) {
-      console.error('Error updating notification settings:', error);
-      throw error;
-    }
+    return await apiClient.put('/admin/settings/notifications', settings);
   },
 
-  updateBackupSettings: async (settings: AdminBackupSettings): Promise<AdminBackupSettings> => {
-    try {
-      return await apiClient.post('/admin/settings/backup', settings);
-    } catch (error) {
-      console.error('Error updating backup settings:', error);
-      throw error;
-    }
-  },
-
-  triggerManualBackup: async (): Promise<{ success: boolean; timestamp: string }> => {
-    try {
-      return await apiClient.post('/admin/backup/manual', {});
-    } catch (error) {
-      console.error('Error triggering manual backup:', error);
-      throw error;
-    }
+  // lastBackupDate is written by the backup service only, never by the client
+  updateBackupSettings: async (settings: Pick<AdminBackupSettings, 'autoBackup' | 'backupLocation'>): Promise<AdminBackupSettings> => {
+    return await apiClient.put('/admin/settings/backup', settings);
   },
 
   // Role Management
@@ -225,14 +199,9 @@ const adminAPI = {
     }
   },
 
-  assignRolesToUser: async (userId: string, roleIds: string[]): Promise<AdminUser> => {
-    try {
-      const response = await apiClient.put(`/rbac/users/${userId}/roles`, { roleIds });
-      return response;
-    } catch (error) {
-      console.error('Error assigning roles to user:', error);
-      throw error;
-    }
+  // A user holds exactly one role; returns the updated user with the role populated.
+  assignRoleToUser: async (userId: string, roleId: string): Promise<AdminUser> => {
+    return await apiClient.put(`/rbac/users/${userId}/role`, { roleId });
   },
 
   updateUserRole: async (userId: string, roleId: string): Promise<AdminUser> => {
@@ -475,33 +444,6 @@ const adminAPI = {
       return await apiClient.get('/data-export/jobs');
     } catch (error) {
       console.error('Error fetching export jobs:', error);
-      throw error;
-    }
-  },
-
-  getBackups: async () => {
-    try {
-      return await apiClient.get('/backup/logs');
-    } catch (error) {
-      console.error('Error fetching backups:', error);
-      throw error;
-    }
-  },
-
-  createBackup: async () => {
-    try {
-      return await apiClient.get('/backup/download');
-    } catch (error) {
-      console.error('Error creating backup:', error);
-      throw error;
-    }
-  },
-
-  restoreBackup: async (backupId: string) => {
-    try {
-      return await apiClient.post('/backup/restore', { backupId });
-    } catch (error) {
-      console.error('Error restoring backup:', error);
       throw error;
     }
   },

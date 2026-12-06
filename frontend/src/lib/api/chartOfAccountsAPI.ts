@@ -1,105 +1,68 @@
-const API_URL = process.env.NEXT_PUBLIC_API_URL  || process.env.BACKEND_URL;
+import api from './api';
 
-const getToken = () => localStorage.getItem('auth-token');
+const BASE_URL = '/chart-of-accounts';
 
 export const chartOfAccountsAPI = {
   getTemplates: async () => {
-    const res = await fetch(`${API_URL}/api/chart-of-accounts/templates`, {
-      headers: { Authorization: `Bearer ${getToken()}` }
-    });
-    return res.json();
+    const res = await api.get(`${BASE_URL}/templates`);
+    return res.data;
   },
 
   applyTemplate: async (templateId: string) => {
-    const res = await fetch(`${API_URL}/api/chart-of-accounts/templates/${templateId}/apply`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${getToken()}` }
-    });
-    return res.json();
+    const res = await api.post(`${BASE_URL}/templates/${templateId}/apply`);
+    return res.data;
   },
 
   createMapping: async (data: any) => {
-    const res = await fetch(`${API_URL}/api/chart-of-accounts/mappings`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${getToken()}` },
-      body: JSON.stringify(data)
-    });
-    return res.json();
+    const res = await api.post(`${BASE_URL}/mappings`, data);
+    return res.data;
   },
 
   getMappings: async (externalSystem?: string) => {
-    const query = externalSystem ? `?externalSystem=${externalSystem}` : '';
-    const res = await fetch(`${API_URL}/api/chart-of-accounts/mappings${query}`, {
-      headers: { Authorization: `Bearer ${getToken()}` }
-    });
-    return res.json();
+    const res = await api.get(`${BASE_URL}/mappings`, { params: externalSystem ? { externalSystem } : undefined });
+    return res.data;
   },
 
   setOpeningBalance: async (data: any) => {
-    const res = await fetch(`${API_URL}/api/chart-of-accounts/opening-balances`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${getToken()}` },
-      body: JSON.stringify(data)
-    });
-    return res.json();
+    const res = await api.post(`${BASE_URL}/opening-balances`, data);
+    return res.data;
   },
 
   getOpeningBalances: async (fiscalYear?: string) => {
-    const query = fiscalYear ? `?fiscalYear=${fiscalYear}` : '';
-    const res = await fetch(`${API_URL}/api/chart-of-accounts/opening-balances${query}`, {
-      headers: { Authorization: `Bearer ${getToken()}` }
-    });
-    return res.json();
+    const res = await api.get(`${BASE_URL}/opening-balances`, { params: fiscalYear ? { fiscalYear } : undefined });
+    return res.data;
   },
 
   bulkImport: async (accounts: any[]) => {
-    const res = await fetch(`${API_URL}/api/chart-of-accounts/bulk-import`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${getToken()}` },
-      body: JSON.stringify({ accounts })
-    });
-    return res.json();
+    const res = await api.post(`${BASE_URL}/bulk-import`, { accounts });
+    return res.data;
   },
 
-  exportCSV: async () => {
-    const res = await fetch(`${API_URL}/api/chart-of-accounts/export`, {
-      headers: { Authorization: `Bearer ${getToken()}` }
-    });
-    return res.blob();
+  exportCSV: async (): Promise<Blob> => {
+    const res = await api.get(`${BASE_URL}/export`, { responseType: 'blob' });
+    return res.data;
   },
 
   setRestriction: async (accountId: string, data: any) => {
-    const res = await fetch(`${API_URL}/api/chart-of-accounts/${accountId}/restriction`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${getToken()}` },
-      body: JSON.stringify(data)
-    });
-    return res.json();
+    const res = await api.put(`${BASE_URL}/${accountId}/restriction`, data);
+    return res.data;
   },
 
   getConsolidation: async (accountIds: string[], startDate?: string, endDate?: string) => {
-    const params = new URLSearchParams({ accountIds: accountIds.join(',') });
-    if (startDate) params.append('startDate', startDate);
-    if (endDate) params.append('endDate', endDate);
-    const res = await fetch(`${API_URL}/api/chart-of-accounts/consolidation?${params}`, {
-      headers: { Authorization: `Bearer ${getToken()}` }
-    });
-    return res.json();
+    const params: Record<string, string> = { accountIds: accountIds.join(',') };
+    if (startDate) params.startDate = startDate;
+    if (endDate) params.endDate = endDate;
+    const res = await api.get(`${BASE_URL}/consolidation`, { params });
+    return res.data;
   },
 
   updateReconciliation: async (accountId: string, data: any) => {
-    const res = await fetch(`${API_URL}/api/chart-of-accounts/${accountId}/reconciliation`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${getToken()}` },
-      body: JSON.stringify(data)
-    });
-    return res.json();
+    const res = await api.put(`${BASE_URL}/${accountId}/reconciliation`, data);
+    return res.data;
   },
 
   getReconciliationReport: async () => {
-    const res = await fetch(`${API_URL}/api/chart-of-accounts/reconciliation`, {
-      headers: { Authorization: `Bearer ${getToken()}` }
-    });
-    return res.json();
+    const res = await api.get(`${BASE_URL}/reconciliation`);
+    return res.data;
   }
 };

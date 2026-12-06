@@ -167,6 +167,26 @@ const nextConfig = {
 
   // Headers for security and PWA
   async headers() {
+    const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000';
+    // socket.io upgrades to a WebSocket on the API origin (http -> ws, https -> wss)
+    const apiWsUrl = apiUrl.replace(/^http/, 'ws');
+    // Next.js dev tooling (React Refresh) evaluates code; production builds do not
+    const devEval = process.env.NODE_ENV === 'development' ? " 'unsafe-eval'" : '';
+    // Google origins serve Firebase phone auth and its invisible reCAPTCHA
+    const contentSecurityPolicy = [
+      "default-src 'self'",
+      `script-src 'self' 'unsafe-inline'${devEval} https://apis.google.com https://www.google.com https://www.gstatic.com`,
+      `connect-src 'self' ${apiUrl} ${apiWsUrl} https://*.googleapis.com https://www.google.com`,
+      `img-src 'self' data: blob: ${apiUrl}`,
+      "style-src 'self' 'unsafe-inline'",
+      "font-src 'self' data:",
+      // blob:/data: keep in-app file previews (project files, PDFs) working
+      "frame-src 'self' blob: data: https://www.google.com https://*.firebaseapp.com",
+      "frame-ancestors 'none'",
+      "object-src 'none'",
+      "base-uri 'self'",
+    ].join('; ');
+
     return [
       {
         source: '/sw.js',
@@ -204,6 +224,18 @@ const nextConfig = {
           {
             key: 'Referrer-Policy',
             value: 'strict-origin-when-cross-origin',
+          },
+          {
+            key: 'Strict-Transport-Security',
+            value: 'max-age=31536000; includeSubDomains',
+          },
+          {
+            key: 'Permissions-Policy',
+            value: 'camera=(), microphone=(), geolocation=(self)',
+          },
+          {
+            key: 'Content-Security-Policy',
+            value: contentSecurityPolicy,
           },
         ],
       },

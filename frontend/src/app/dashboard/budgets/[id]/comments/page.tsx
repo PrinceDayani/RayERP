@@ -9,7 +9,7 @@ import CommentThread from '@/components/budget/CommentThread';
 import CommentInput from '@/components/budget/CommentInput';
 import ActivityFeed from '@/components/budget/ActivityFeed';
 import { MessageSquare, Activity, ThumbsUp, CheckCircle, AlertCircle, HelpCircle } from 'lucide-react';
-import api from '@/lib/api/axios';
+import api from '@/lib/api/api';
 import { SectionLoader } from '@/components/PageLoader';
 
 export default function BudgetCommentsPage() {

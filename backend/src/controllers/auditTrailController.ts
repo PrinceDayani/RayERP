@@ -3,6 +3,7 @@ import AuditLog from '../models/AuditLog';
 import mongoose from 'mongoose';
 import { Parser } from 'json2csv';
 import { logger } from '../utils/logger';
+import { hasPermission } from '../utils/effectivePermissions';
 const { validationResult } = require('express-validator');
 import {
   calculateRiskLevel,
@@ -391,14 +392,24 @@ export const getComplianceMetrics = async (req: Request, res: Response) => {
   }
 };
 
+const MIN_AUDIT_RETENTION_DAYS = 30;
+
 export const cleanupOldLogs = async (req: Request, res: Response) => {
   try {
-    if (!req.user || (req.user as any).role !== 'admin') {
-      return res.status(403).json({ success: false, message: 'Admin access required', code: 'FORBIDDEN' });
+    if (!req.user || !(await hasPermission(req.user, 'audit.manage'))) {
+      return res.status(403).json({ success: false, message: 'audit.manage permission required', code: 'FORBIDDEN' });
     }
 
-    const { days = 2555 } = req.query; // Default 7 years
-    const cutoffDate = new Date(Date.now() - Number(days) * 24 * 60 * 60 * 1000);
+    // Default 7 years; never less than 30 days, so a bad value cannot wipe recent logs.
+    const days = req.query.days === undefined ? 2555 : Number(req.query.days);
+    if (!Number.isInteger(days) || days < MIN_AUDIT_RETENTION_DAYS) {
+      return res.status(400).json({
+        success: false,
+        message: `days must be an integer of at least ${MIN_AUDIT_RETENTION_DAYS}`,
+        code: 'VALIDATION_ERROR'
+      });
+    }
+    const cutoffDate = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
 
     const result = await AuditLog.deleteMany({ timestamp: { $lt: cutoffDate } });
 

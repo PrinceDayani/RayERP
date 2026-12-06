@@ -1,21 +1,52 @@
 import ReportingSchedule from '../models/ReportingSchedule';
 import DailyReport from '../models/DailyReport';
-import Project from '../models/Project';
-import Notification from '../models/Notification';
+import { NotificationEmitter } from '../utils/notificationEmitter';
+import { acquireJobLock, jobPeriod } from '../utils/jobLock';
+import { addZonedDays, appTimezone, startOfZonedDay } from '../utils/timezoneHelper';
 import { logger } from '../utils/logger';
 
 /**
  * Reporting Reminder Service
  * Checks for overdue reports and sends notifications.
- * Can be triggered by a cron job or called manually via API.
+ * Can be triggered by a cron job or called manually via API. Times, weekdays and day boundaries
+ * are read in APP_TIMEZONE, and each reminder or escalation goes out at most once a day however
+ * often the check runs.
  */
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+// Wall-clock fields of [at] in APP_TIMEZONE.
+const zonedClock = (at: Date) => {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat('en-US', {
+      timeZone: appTimezone(),
+      weekday: 'short',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23'
+    })
+      .formatToParts(at)
+      .map(p => [p.type, p.value])
+  );
+  return {
+    minutes: Number(parts.hour) * 60 + Number(parts.minute),
+    dayOfWeek: WEEKDAYS.indexOf(parts.weekday),
+    dateOfMonth: Number(parts.day)
+  };
+};
+
+type ZonedClock = ReturnType<typeof zonedClock>;
 
 export const checkOverdueReports = async () => {
   try {
     const now = new Date();
-    const currentTime = `${now.getHours().toString().padStart(2, '0')}:${now.getMinutes().toString().padStart(2, '0')}`;
+    const clock = zonedClock(now);
+    const today = jobPeriod('day', now);
+    const dayStart = startOfZonedDay(now);
+    const dayEnd = addZonedDays(dayStart, 1);
 
-    // Find active schedules where due time has passed
     const schedules = await ReportingSchedule.find({ isActive: true })
       .populate('requiredFrom.user', 'name email')
       .populate('project', 'name team managers');
@@ -24,44 +55,43 @@ export const checkOverdueReports = async () => {
 
     for (const schedule of schedules) {
       // Check if today is a reporting day based on frequency
-      if (!isReportingDay(schedule.frequency, schedule.dueDay, schedule.dueDateOfMonth)) {
+      if (!isReportingDay(schedule.frequency, clock, now, schedule.dueDay, schedule.dueDateOfMonth)) {
         continue;
       }
 
-      // Check if due time has passed
-      if (currentTime < schedule.dueTime) {
-        // Check if we should send a reminder (before due time)
-        if (schedule.reminderEnabled) {
-          const dueMinutes = timeToMinutes(schedule.dueTime);
-          const currentMinutes = timeToMinutes(currentTime);
-          const diff = dueMinutes - currentMinutes;
+      const dueMinutes = timeToMinutes(schedule.dueTime);
+      if (!Number.isFinite(dueMinutes)) continue;
+      const projectId = (schedule.project as any)?._id || schedule.project;
+      const projectName = (schedule.project as any)?.name;
 
-          if (diff > 0 && diff <= schedule.reminderBeforeMinutes) {
-            // Send reminders to those who haven't reported yet
-            const missing = await getMissingReporters(schedule.project._id || schedule.project, schedule);
-            for (const userId of missing) {
-              await sendNotification(
-                userId,
-                'report_reminder',
-                `Your daily report for project is due in ${diff} minutes`,
-                schedule.project._id || schedule.project
-              );
-              results.reminders++;
-            }
+      // Before the due time: remind those who have not reported yet
+      if (clock.minutes < dueMinutes) {
+        const diff = dueMinutes - clock.minutes;
+        if (schedule.reminderEnabled && diff <= schedule.reminderBeforeMinutes) {
+          const missing = await getMissingReporters(projectId, schedule, dayStart, dayEnd);
+          for (const userId of missing) {
+            if (!(await acquireJobLock(`report-reminder:${schedule._id}:${userId}`, today, DAY_MS))) continue;
+            await sendNotification(
+              userId,
+              'Report Reminder',
+              `Your daily report${projectName ? ` for ${projectName}` : ''} is due in ${diff} minutes`,
+              projectId
+            );
+            results.reminders++;
           }
         }
         continue;
       }
 
-      // Due time has passed — check for missing reports
-      if (schedule.escalateOnMiss) {
-        const missing = await getMissingReporters(schedule.project._id || schedule.project, schedule);
-        if (missing.length > 0 && schedule.escalateTo) {
+      // Due time has passed: escalate once if anyone is still missing
+      if (schedule.escalateOnMiss && schedule.escalateTo) {
+        const missing = await getMissingReporters(projectId, schedule, dayStart, dayEnd);
+        if (missing.length > 0 && (await acquireJobLock(`report-escalation:${schedule._id}`, today, DAY_MS))) {
           await sendNotification(
             schedule.escalateTo,
-            'report_escalation',
-            `${missing.length} team member(s) have not submitted their report today`,
-            schedule.project._id || schedule.project
+            'Report Overdue',
+            `${missing.length} team member(s) have not submitted their report today${projectName ? ` for ${projectName}` : ''}`,
+            projectId
           );
           results.escalations++;
         }
@@ -75,42 +105,40 @@ export const checkOverdueReports = async () => {
   }
 };
 
-function isReportingDay(frequency: string, dueDay?: number, dueDateOfMonth?: number): boolean {
-  const now = new Date();
-  const dayOfWeek = now.getDay(); // 0=Sunday
-  const dateOfMonth = now.getDate();
-
+function isReportingDay(
+  frequency: string,
+  clock: ZonedClock,
+  now: Date,
+  dueDay?: number,
+  dueDateOfMonth?: number
+): boolean {
   switch (frequency) {
     case 'daily':
       return true;
     case 'weekly':
-      return dayOfWeek === (dueDay ?? 5); // Default Friday
-    case 'bi-weekly':
+      return clock.dayOfWeek === (dueDay ?? 5); // Default Friday
+    case 'bi-weekly': {
       // Every other week on the specified day
-      const weekNumber = Math.floor(now.getTime() / (7 * 24 * 60 * 60 * 1000));
-      return dayOfWeek === (dueDay ?? 5) && weekNumber % 2 === 0;
+      const weekNumber = Math.floor(now.getTime() / (7 * DAY_MS));
+      return clock.dayOfWeek === (dueDay ?? 5) && weekNumber % 2 === 0;
+    }
     case 'monthly':
-      return dateOfMonth === (dueDateOfMonth ?? 28);
+      return clock.dateOfMonth === (dueDateOfMonth ?? 28);
     default:
       return false;
   }
 }
 
 function timeToMinutes(time: string): number {
-  const [hours, minutes] = time.split(':').map(Number);
+  const [hours, minutes] = String(time).split(':').map(Number);
   return hours * 60 + minutes;
 }
 
-async function getMissingReporters(projectId: any, schedule: any): Promise<string[]> {
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const endOfDay = new Date(today);
-  endOfDay.setHours(23, 59, 59, 999);
-
+async function getMissingReporters(projectId: any, schedule: any, dayStart: Date, dayEnd: Date): Promise<string[]> {
   // Get reports submitted today — reportedBy is now User._id
   const todayReports = await DailyReport.find({
     project: projectId,
-    reportDate: { $gte: today, $lte: endOfDay }
+    reportDate: { $gte: dayStart, $lt: dayEnd }
   }).select('reportedBy');
 
   const reportedUserIds = new Set(todayReports.map(r => r.reportedBy.toString()));
@@ -128,24 +156,14 @@ async function getMissingReporters(projectId: any, schedule: any): Promise<strin
   return requiredUserIds.filter(id => !reportedUserIds.has(id));
 }
 
-async function sendNotification(userId: any, type: string, message: string, projectId: any) {
-  try {
-    // Check if Notification model exists
-    if (Notification) {
-      await Notification.create({
-        user: userId,
-        type,
-        title: type === 'report_reminder' ? 'Report Reminder' : 'Report Overdue',
-        message,
-        relatedEntity: 'project',
-        relatedId: projectId,
-        isRead: false
-      });
-    }
-  } catch (error: any) {
-    // Notification model might not exist yet — log and continue
-    logger.warn('[ReportingReminder] Failed to create notification', { message: error?.message });
-  }
+async function sendNotification(userId: any, title: string, message: string, projectId: any) {
+  await NotificationEmitter.sendToUser(String(userId), {
+    type: 'project',
+    title,
+    message,
+    priority: title === 'Report Overdue' ? 'high' : 'medium',
+    metadata: { kind: 'report', projectId: String(projectId) }
+  });
 }
 
 export default { checkOverdueReports };

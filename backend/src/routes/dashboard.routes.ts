@@ -1,6 +1,7 @@
-import express from 'express';
+import express, { NextFunction, Request, Response } from 'express';
 import { protect } from '../middleware/auth.middleware';
 import { requirePermission } from '../middleware/rbac.middleware';
+import { getEffectivePermissions, hasPermission, isAdmin } from '../utils/effectivePermissions';
 import Employee from '../modules/hr/employees/Employee';
 import Project from '../models/Project';
 import Task from '../models/Task';
@@ -8,7 +9,6 @@ import { Invoice } from '../models/Finance';
 import Budget from '../models/Budget';
 import Notification from '../models/Notification';
 import ActivityLog from '../models/ActivityLog';
-import User from '../models/User';
 import { Role } from '../models/Role';
 import { io } from '../server';
 import { logger } from '../utils/logger';
@@ -355,37 +355,21 @@ router.post('/clear-cache', protect, requirePermission('system.manage'), (req, r
 // Get personalized user dashboard data
 router.get('/user-dashboard', protect, requirePermission('dashboard.view'), async (req, res) => {
   try {
-    const userId = (req.user as any)?._id || (req.user as any)?.id;
-    if (!userId) {
-      return res.status(401).json({ success: false, message: 'User not authenticated' });
-    }
+    const userId = req.user._id;
+    const permissions = await getEffectivePermissions(req.user);
 
-    const user = await User.findById(userId).populate('role');
-    if (!user) return res.status(404).json({ success: false, message: 'User not found' });
-
-    const employee = await Employee.findOne({ user: userId });
-
-    const userRole = user.role as any;
-    const permissions = new Set<string>(userRole?.permissions || []);
-
-    // Build project query — always include owner (userId), optionally employee-based fields
-    const projectOrConditions: any[] = [{ owner: userId }];
-    if (employee && employee._id) {
-      projectOrConditions.push({ managers: employee._id }, { team: employee._id });
-    }
-
+    // Project.owner / managers / team are User ids.
     const userProjects = await Project.find({
-      $or: projectOrConditions,
+      $or: [{ owner: userId }, { managers: userId }, { team: userId }],
       status: { $in: ['planning', 'active', 'on-hold'] }
     }).select('name status progress budget spentBudget currency startDate endDate').lean().limit(10);
 
     const projectIds = userProjects.map(p => p._id);
 
-    // Tasks require an employee record since assignedTo refs Employee
-    const userTasks = employee?._id ? await Task.find({
-      assignedTo: employee._id,
+    const userTasks = await Task.find({
+      assignedTo: userId,
       status: { $ne: 'completed' }
-    }).populate('project', 'name').sort({ dueDate: 1 }).limit(20).lean() : [];
+    }).populate('project', 'name').sort({ dueDate: 1 }).limit(20).lean();
 
     // Get personalized notifications
     const notifications = await Notification.find({
@@ -423,14 +407,14 @@ router.get('/user-dashboard', protect, requirePermission('dashboard.view'), asyn
       userActivity,
       permissions: {
         finance: permissions.has('finance.view') || permissions.has('*'),
-        budget: permissions.has('budget.view') || permissions.has('*'),
+        budget: permissions.has('budgets.view') || permissions.has('*'),
         projects: permissions.has('projects.view') || permissions.has('*'),
         tasks: permissions.has('tasks.view') || permissions.has('*')
       }
     };
 
     // Add budget data if user has budget permission
-    if (permissions.has('budget.view') || permissions.has('*')) {
+    if (permissions.has('budgets.view') || permissions.has('*')) {
       const userBudgets = await Budget.find({
         $or: [
           { createdBy: userId },
@@ -513,9 +497,20 @@ const projectHealth = (p: { status: string; progress?: number; startDate?: Date;
 const percentChange = (now: number, before: number): number | null =>
   before > 0 ? Math.round(((now - before) / before) * 1000) / 10 : null;
 
+// The overview exposes company-wide financials: administrators or holders of dashboard.overview.
+const requireOverviewAccess = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    if ((await isAdmin(req.user)) || (await hasPermission(req.user, 'dashboard.overview'))) return next();
+    return res.status(403).json({ success: false, message: 'Insufficient permissions' });
+  } catch (error: any) {
+    logger.error('Dashboard overview access check failed', { message: error?.message });
+    return res.status(500).json({ success: false, message: 'Internal server error' });
+  }
+};
+
 // Company overview for the admin dashboard: KPIs with a 6-month trend, invoiced vs expenses,
 // task mix, department productivity, active projects with health, recent activity and alerts.
-router.get('/overview', protect, requirePermission('dashboard.view'), async (req, res) => {
+router.get('/overview', protect, requireOverviewAccess, async (req, res) => {
   try {
     const range: OverviewRange = (req.query.range as string) in OVERVIEW_RANGE_DAYS ? (req.query.range as OverviewRange) : '30d';
     const hit = overviewCache.get(range);

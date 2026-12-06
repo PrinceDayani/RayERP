@@ -25,7 +25,7 @@ export interface IBill extends Document {
 }
 
 const BillSchema = new Schema<IBill>({
-  accountId: { type: Schema.Types.ObjectId, ref: 'Account', required: true },
+  accountId: { type: Schema.Types.ObjectId, ref: 'ChartOfAccount', required: true },
   billNumber: { type: String, required: true, unique: true },
   billDate: { type: Date, required: true },
   dueDate: { type: Date },

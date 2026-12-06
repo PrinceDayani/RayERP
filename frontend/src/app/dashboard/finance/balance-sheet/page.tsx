@@ -9,8 +9,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { FileText, Download, Calendar, TrendingUp, TrendingDown, Eye, BarChart3, Save, Printer, Search, Mail } from "lucide-react";
+import { FileText, Download, Calendar, TrendingUp, TrendingDown, Eye, BarChart3, Save, Printer, Search } from "lucide-react";
 import { reportingApi } from "@/lib/api/finance/reportingApi";
+import api from "@/lib/api/api";
 import { BarChart, Bar, PieChart, Pie, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, Cell } from 'recharts';
 
 const COLORS = ['#10b981', '#ef4444', '#3b82f6', '#f59e0b', '#8b5cf6'];
@@ -31,9 +32,6 @@ const BalanceSheetPage = () => {
   const [savedViews, setSavedViews] = useState<any[]>([]);
   const [showSaveDialog, setShowSaveDialog] = useState(false);
   const [viewName, setViewName] = useState('');
-  const [showScheduleDialog, setShowScheduleDialog] = useState(false);
-  const [scheduleEmail, setScheduleEmail] = useState('');
-  const [scheduleFrequency, setScheduleFrequency] = useState('monthly');
   const [format, setFormat] = useState<'report' | 'account'>('report');
   const [showCommonSize, setShowCommonSize] = useState(false);
   const [expandedSections, setExpandedSections] = useState<Set<string>>(new Set(['current-assets', 'non-current-assets', 'current-liabilities', 'long-term-liabilities', 'equity']));
@@ -173,42 +171,19 @@ const BalanceSheetPage = () => {
     window.print();
   };
 
-  const handleScheduleReport = async () => {
-    try {
-      await fetch('/api/finance/reports/schedule', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          reportType: 'balance-sheet',
-          frequency: scheduleFrequency,
-          email: scheduleEmail,
-          parameters: { asOfDate }
-        })
-      });
-      setShowScheduleDialog(false);
-      setScheduleEmail('');
-    } catch (error) {
-      console.error('Schedule error:', error);
-    }
-  };
-
   const handleAddNote = async () => {
     try {
-      await fetch('/api/finance/accounts/notes', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          accountId: selectedAccount.accountId,
-          note: noteText,
-          noteType,
-          asOfDate
-        })
+      await api.post('/financial-reports/account-notes', {
+        accountId: selectedAccount.accountId,
+        note: noteText,
+        noteType,
+        asOfDate
       });
       setShowNotesDialog(false);
       setNoteText('');
       fetchBalanceSheetData();
-    } catch (error) {
-      console.error('Add note error:', error);
+    } catch (error: any) {
+      alert(error?.response?.data?.message || 'Failed to add note');
     }
   };
 
@@ -337,7 +312,6 @@ const BalanceSheetPage = () => {
           <Button variant="outline" onClick={handlePrint}><Printer className="h-4 w-4 mr-2" />Print</Button>
           <Button variant="outline" onClick={() => handleExport('csv')}><Download className="h-4 w-4 mr-2" />CSV</Button>
           <Button variant="outline" onClick={() => handleExport('pdf')}><Download className="h-4 w-4 mr-2" />PDF</Button>
-          <Button variant="outline" onClick={() => setShowScheduleDialog(true)}><Mail className="h-4 w-4 mr-2" />Schedule</Button>
         </div>
       </div>
 
@@ -1264,29 +1238,6 @@ const BalanceSheetPage = () => {
           <div className="space-y-4">
             <Input placeholder="View name" value={viewName} onChange={(e) => setViewName(e.target.value)} />
             <Button onClick={saveCurrentView} disabled={!viewName}>Save</Button>
-          </div>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog open={showScheduleDialog} onOpenChange={setShowScheduleDialog}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Schedule Report</DialogTitle>
-          </DialogHeader>
-          <div className="space-y-4">
-            <Input type="email" placeholder="Email address" value={scheduleEmail} onChange={(e) => setScheduleEmail(e.target.value)} />
-            <Select value={scheduleFrequency} onValueChange={setScheduleFrequency}>
-              <SelectTrigger>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="daily">Daily</SelectItem>
-                <SelectItem value="weekly">Weekly</SelectItem>
-                <SelectItem value="monthly">Monthly</SelectItem>
-                <SelectItem value="quarterly">Quarterly</SelectItem>
-              </SelectContent>
-            </Select>
-            <Button onClick={handleScheduleReport} disabled={!scheduleEmail}>Schedule</Button>
           </div>
         </DialogContent>
       </Dialog>

@@ -5,15 +5,16 @@ import multer from 'multer';
 import * as path from 'path';
 import * as fs from 'fs';
 import * as zlib from 'zlib';
+import * as crypto from 'crypto';
 import mongoose from 'mongoose';
 import { promisify } from 'util';
-import sharp from 'sharp';
 import ProjectFile, { PROJECT_FILE_CATEGORIES } from '../models/ProjectFile';
 import Project from '../models/Project';
 import { logActivity } from '../utils/activityLogger';
 import { logger } from '../utils/logger';
+import { UPLOADS_DIR } from '../middleware/upload.middleware';
+import { canEditAllProjects } from '../middleware/projectAccess.middleware';
 
-const gzip = promisify(zlib.gzip);
 const gunzip = promisify(zlib.gunzip);
 
 // Extend Request interface to include file property
@@ -21,39 +22,79 @@ interface MulterRequest extends Request {
   file?: Express.Multer.File;
 }
 
-// Configure multer for file uploads
+// Project files live on disk under the uploads volume; Mongo keeps only the metadata.
+// ProjectFile.path holds the location relative to UPLOADS_DIR ("projects/<name>").
+const PROJECT_FILES_SUBDIR = 'projects';
+const PROJECT_FILES_DIR = path.join(UPLOADS_DIR, PROJECT_FILES_SUBDIR);
+if (!fs.existsSync(PROJECT_FILES_DIR)) {
+  fs.mkdirSync(PROJECT_FILES_DIR, { recursive: true });
+}
+
+/**
+ * Absolute path of a stored ProjectFile.path, or null when it falls outside the uploads
+ * directory. Older records hold an absolute path, newer ones a path relative to UPLOADS_DIR.
+ */
+export const resolveProjectFilePath = (storedPath: unknown): string | null => {
+  if (typeof storedPath !== 'string' || !storedPath) return null;
+  const base = path.resolve(UPLOADS_DIR);
+  const resolved = path.resolve(base, storedPath);
+  return resolved.startsWith(base + path.sep) ? resolved : null;
+};
+
+// Extension -> MIME types accepted for it. Anything else is rejected.
+const PROJECT_FILE_TYPES: Record<string, string[]> = {
+  '.jpg': ['image/jpeg'],
+  '.jpeg': ['image/jpeg'],
+  '.png': ['image/png'],
+  '.gif': ['image/gif'],
+  '.pdf': ['application/pdf'],
+  '.doc': ['application/msword'],
+  '.docx': ['application/vnd.openxmlformats-officedocument.wordprocessingml.document'],
+  '.xls': ['application/vnd.ms-excel'],
+  '.xlsx': ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'],
+  '.ppt': ['application/vnd.ms-powerpoint'],
+  '.pptx': ['application/vnd.openxmlformats-officedocument.presentationml.presentation'],
+  '.txt': ['text/plain'],
+  '.zip': ['application/zip', 'application/x-zip-compressed'],
+  '.rar': ['application/vnd.rar', 'application/x-rar-compressed']
+};
+
+const projectFileExt = (file: Express.Multer.File): string | null => {
+  const ext = path.extname(file.originalname).toLowerCase();
+  return PROJECT_FILE_TYPES[ext]?.includes(file.mimetype) ? ext : null;
+};
+
 const storage = multer.diskStorage({
   destination: (req, file, cb) => {
-    const uploadPath = path.join(process.cwd(), 'uploads', 'projects');
-    if (!fs.existsSync(uploadPath)) {
-      fs.mkdirSync(uploadPath, { recursive: true });
-    }
-    cb(null, uploadPath);
+    cb(null, PROJECT_FILES_DIR);
   },
+  // Server-side name; the client's filename is kept only as metadata (originalName).
   filename: (req, file, cb) => {
-    const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1E9);
-    cb(null, file.fieldname + '-' + uniqueSuffix + path.extname(file.originalname));
+    cb(null, `${Date.now()}-${crypto.randomBytes(12).toString('hex')}${projectFileExt(file) ?? ''}`);
   }
 });
 
 export const upload = multer({
   storage,
   limits: {
-    fileSize: 50 * 1024 * 1024 // 50MB limit
+    fileSize: 50 * 1024 * 1024, // 50MB limit
+    files: 1
   },
   fileFilter: (req, file, cb) => {
-    // Allow common file types
-    const allowedTypes = /jpeg|jpg|png|gif|pdf|doc|docx|xls|xlsx|ppt|pptx|txt|zip|rar/;
-    const extname = allowedTypes.test(path.extname(file.originalname).toLowerCase());
-    const mimetype = allowedTypes.test(file.mimetype);
-
-    if (mimetype && extname) {
+    if (projectFileExt(file)) {
       return cb(null, true);
-    } else {
-      cb(new Error('Invalid file type'));
     }
+    cb(Object.assign(new Error('Invalid file type'), { statusCode: 400 }));
   }
 });
+
+// Remove an uploaded file that will not be recorded.
+const discardUpload = (file?: Express.Multer.File) => {
+  if (!file) return;
+  fs.unlink(file.path, err => {
+    if (err && err.code !== 'ENOENT') logger.warn('Could not remove discarded project upload', { message: err.message });
+  });
+};
 
 // Get all files for a project
 export const getProjectFiles = async (req: Request, res: Response) => {
@@ -98,14 +139,16 @@ export const getProjectFiles = async (req: Request, res: Response) => {
 
 // Upload file to project
 export const uploadProjectFile = async (req: MulterRequest, res: Response) => {
+  let recorded = false;
   try {
     const { id: projectId } = req.params;
     const { sharedWithDepartments } = req.body;
-    const userId = (req as any).user.id;
+    const userId = (req as any).user._id;
 
     // Check if project exists
     const project = await Project.findById(projectId);
     if (!project) {
+      discardUpload(req.file);
       return res.status(404).json({ success: false, message: 'Project not found' });
     }
 
@@ -113,42 +156,11 @@ export const uploadProjectFile = async (req: MulterRequest, res: Response) => {
       return res.status(400).json({ success: false, message: 'No file uploaded' });
     }
 
-    // Read file data
-    let fileData = fs.readFileSync(req.file.path);
-    const originalSize = fileData.length;
-
-    let finalData: Buffer = fileData;
-    let isCompressed = false;
-
-    // Lossless image optimization
-    if (/^image\/(jpeg|jpg|png|webp|tiff)/.test(req.file.mimetype)) {
-      try {
-        const optimized = await sharp(fileData)
-          .png({ compressionLevel: 9, quality: 100 })  // Lossless PNG
-          .toBuffer();
-        
-        if (optimized.length < originalSize) {
-          finalData = Buffer.from(optimized);
-        }
-      } catch (error) {
-        // Optimization failed; fall back to original buffer
-      }
-    }
-    // Gzip compression for documents
-    else if (!/^(video|audio)\//.test(req.file.mimetype) && 
-             !/\.(zip|rar|7z|gz|bz2)$/i.test(req.file.originalname)) {
-      const compressedData = await gzip(fileData, { level: 9 });
-      
-      if (compressedData.length < originalSize * 0.95) {
-        finalData = Buffer.from(compressedData);
-        isCompressed = true;
-      }
-    }
-
     const { sharedWithUsers, shareType, documentNumber, revision, phase, issuedDate } = req.body;
 
     const category = String(req.body.category || 'other').trim();
     if (!(PROJECT_FILE_CATEGORIES as readonly string[]).includes(category)) {
+      discardUpload(req.file);
       return res.status(400).json({
         success: false,
         message: `Invalid category. Allowed: ${PROJECT_FILE_CATEGORIES.join(', ')}`
@@ -157,15 +169,16 @@ export const uploadProjectFile = async (req: MulterRequest, res: Response) => {
 
     const parsedIssuedDate = issuedDate ? new Date(issuedDate) : undefined;
     if (parsedIssuedDate && isNaN(parsedIssuedDate.getTime())) {
+      discardUpload(req.file);
       return res.status(400).json({ success: false, message: 'Invalid issued date' });
     }
 
     const projectFile = new ProjectFile({
       name: req.file.filename,
       originalName: req.file.originalname,
-      path: req.file.path,
-      size: finalData.length,
-      originalSize: originalSize,
+      path: `${PROJECT_FILES_SUBDIR}/${req.file.filename}`,
+      size: req.file.size,
+      originalSize: req.file.size,
       mimeType: req.file.mimetype,
       project: projectId,
       category,
@@ -180,17 +193,12 @@ export const uploadProjectFile = async (req: MulterRequest, res: Response) => {
       sharedWithDepartments: sharedWithDepartments ? JSON.parse(sharedWithDepartments) : [],
       sharedWithUsers: sharedWithUsers ? JSON.parse(sharedWithUsers) : [],
       shareType: shareType || 'department',
-      fileData: finalData,
-      storageType: 'database',
-      compressed: isCompressed
+      storageType: 'disk',
+      compressed: false
     });
 
     await projectFile.save();
-
-    // Delete file from disk after saving to DB
-    if (fs.existsSync(req.file.path)) {
-      fs.unlinkSync(req.file.path);
-    }
+    recorded = true;
 
     await projectFile.populate('uploadedBy', 'name email');
 
@@ -206,54 +214,64 @@ export const uploadProjectFile = async (req: MulterRequest, res: Response) => {
       projectId: projectId,
       details: `Shared file "${req.file.originalname}" in project`,
       visibility: 'management',
-      metadata: { fileName: req.file.originalname, fileSize: finalData.length }
+      metadata: { fileName: req.file.originalname, fileSize: req.file.size }
     });
 
-    // Remove fileData from response
-    const response = projectFile.toObject();
-    delete response.fileData;
-
-    res.status(201).json({ success: true, data: response });
+    res.status(201).json({ success: true, data: projectFile.toObject() });
   } catch (error) {
+    if (!recorded) discardUpload(req.file);
     logger.error('Error uploading file:', { message: error?.message });
     res.status(500).json({ success: false, message: 'Internal server error' });
   }
 };
 
-// Download project file
+// Download project file. checkProjectAccess on the route limits this to project members and
+// privileged roles; the lookup is scoped to the project in the URL.
 export const downloadProjectFile = async (req: Request, res: Response) => {
   try {
     const { id: projectId, fileId } = req.params;
 
-    const file = await ProjectFile.findOne({ 
-      _id: fileId, 
-      project: projectId 
+    const file = await ProjectFile.findOne({
+      _id: fileId,
+      project: projectId
     });
 
     if (!file) {
       return res.status(404).json({ message: 'File not found' });
     }
 
-    // If stored in database
-    if (file.storageType === 'database' && file.fileData) {
+    // Always a download, typed as recorded at upload; never rendered by the browser.
+    const sendHeaders = () => {
+      res.attachment(file.originalName);
+      res.type(file.mimeType || 'application/octet-stream');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+    };
+
+    // Older records keep their bytes inline in Mongo
+    if (file.fileData && file.fileData.length > 0) {
       let fileData = file.fileData;
-      
+
       // Decompress if compressed
       if (file.compressed) {
         fileData = await gunzip(file.fileData);
       }
-      
-      res.setHeader('Content-Type', file.mimeType);
-      res.setHeader('Content-Disposition', `attachment; filename="${file.originalName}"`);
-      res.send(fileData);
-    } 
-    // If stored on disk (legacy)
-    else if (fs.existsSync(file.path)) {
-      res.download(file.path, file.originalName);
-    } 
-    else {
+
+      sendHeaders();
+      return res.send(fileData);
+    }
+
+    const filePath = resolveProjectFilePath(file.path);
+    if (!filePath || !fs.existsSync(filePath)) {
       return res.status(404).json({ message: 'File data not found' });
     }
+
+    sendHeaders();
+    res.sendFile(filePath, err => {
+      if (err) {
+        logger.error('Error streaming project file', { fileId, message: err.message });
+        if (!res.headersSent) res.status(500).json({ message: 'Internal server error' });
+      }
+    });
   } catch (error) {
     logger.error('Error downloading file:', { message: error?.message });
     res.status(500).json({ message: 'Internal server error' });
@@ -395,13 +413,12 @@ export const updateProjectFileMetadata = async (req: Request, res: Response) => 
 
       if (approvalStatus === 'approved' || approvalStatus === 'rejected') {
         const project = await Project.findById(projectId).select('owner managers');
-        const roleName = typeof user.role === 'object' && user.role ? user.role.name : null;
-        const isRoot = roleName === 'Root';
+        const editsAllProjects = await canEditAllProjects(user as any);
         const isOwner = project?.owner?.toString() === user._id?.toString();
         const isManager = !!project?.managers?.some(
           (m: any) => m.toString() === user._id?.toString()
         );
-        if (!isRoot && !isOwner && !isManager) {
+        if (!editsAllProjects && !isOwner && !isManager) {
           return res.status(403).json({
             success: false,
             message: 'Only the project owner or a manager can approve documents'
@@ -446,13 +463,15 @@ export const deleteProjectFile = async (req: Request, res: Response) => {
 
     const fileName = file.originalName;
 
-    // Delete file from disk if it exists (legacy files)
-    if (file.storageType === 'disk' && fs.existsSync(file.path)) {
-      fs.unlinkSync(file.path);
-    }
-
-    // Delete from database
+    // Delete from database, then the bytes on disk (a leftover file is swept by the cleanup job)
     await ProjectFile.findByIdAndDelete(fileId);
+
+    const filePath = file.fileData?.length ? null : resolveProjectFilePath(file.path);
+    if (filePath) {
+      fs.unlink(filePath, err => {
+        if (err && err.code !== 'ENOENT') logger.warn('Could not remove project file from disk', { fileId, message: err.message });
+      });
+    }
 
     // Log activity
     await logActivity({

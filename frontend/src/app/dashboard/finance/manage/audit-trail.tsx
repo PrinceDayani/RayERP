@@ -6,7 +6,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL  || process.env.BACKEND_URL;
+import api from '@/lib/api/api';
 
 export default function AuditTrail() {
   const [logs, setLogs] = useState([]);
@@ -15,9 +15,12 @@ export default function AuditTrail() {
   useEffect(() => { fetchLogs(); }, []);
 
   const fetchLogs = async () => {
-    const token = localStorage.getItem('auth-token');
-    const res = await fetch(`${API_URL}/api/finance-advanced/audit-logs?limit=100`, { headers: { Authorization: `Bearer ${token}` } });
-    setLogs((await res.json()).logs || []);
+    try {
+      const res = await api.get('/finance-advanced/audit-logs?limit=100');
+      setLogs(res.data.logs || []);
+    } catch (error: any) {
+      alert(error?.response?.data?.message || 'Failed to load audit logs');
+    }
   };
 
   const filtered = logs.filter((l: any) => 

@@ -3,7 +3,7 @@ import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
 import User, { IUser } from '../models/User';
 import { logger } from '../utils/logger';
-import { hasPermission, isAdmin } from '../utils/effectivePermissions';
+import { getEffectivePermissions, hasPermission, isAdmin } from '../utils/effectivePermissions';
 
 // Extend the Express Request interface
 declare global {
@@ -36,8 +36,8 @@ export const protect = async (req: Request, res: Response, next: NextFunction) =
       token = req.cookies.token;
     }
 
-    // Check if token exists
-    if (!token || token === 'undefined' || token === 'null') {
+    // Check if token exists. Cookie values can be parsed into objects, so only a string is accepted.
+    if (typeof token !== 'string' || !token || token === 'undefined' || token === 'null') {
       return res.status(401).json({
         success: false,
         message: 'Authentication required - no token provided'
@@ -56,7 +56,8 @@ export const protect = async (req: Request, res: Response, next: NextFunction) =
 
     const decoded = jwt.verify(token, jwtSecret) as JwtPayload;
 
-    // Ensure it's an access token
+    // Ensure it's an access token. Refresh tokens and the interim token issued before
+    // two-factor verification (type 'mfa') are refused here, and neither has a session.
     if (decoded.type !== 'access') {
       return res.status(401).json({
         success: false,
@@ -227,6 +228,9 @@ export const protect = async (req: Request, res: Response, next: NextFunction) =
       (req.user as any).permissions = (user.role as any).permissions;
     }
 
+    // Resolve role + department permissions once, so synchronous checks (canManageWorkflows) see them
+    await getEffectivePermissions(req.user);
+
     next();
   } catch (error: any) {
     logger.error('[Auth] Error', { message: error.message });
@@ -263,23 +267,6 @@ export const protect = async (req: Request, res: Response, next: NextFunction) =
 // Alias for consistency with admin routes
 export const authenticateToken = protect;
 export const authMiddleware = protect;
-
-// Fast auth for performance-critical routes
-export const fastAuth = (req: Request, res: Response, next: NextFunction) => {
-  try {
-    const token = req.header('Authorization')?.replace('Bearer ', '') || req.cookies?.token;
-
-    if (!token) {
-      return res.status(401).json({ success: false, message: 'No token' });
-    }
-
-    const decoded = jwt.verify(token, process.env.JWT_SECRET!) as any;
-    (req as any).user = { _id: decoded.id, role: decoded.role };
-    next();
-  } catch (error) {
-    res.status(401).json({ success: false, message: 'Invalid token' });
-  }
-};
 
 // Permission check middleware
 export const requirePermission = (permission: string) => {

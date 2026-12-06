@@ -5,6 +5,7 @@ import LeavePolicy from '../../organization/leavePolicy/LeavePolicy';
 import { calendarDays, countWorkingDays, resolveRulesForEmployee } from '../../organization/workSchedule/scheduleService';
 import Employee from '../employees/Employee';
 import { logger } from '../../../utils/logger';
+import { ADMIN_ROOM } from '../../../socket/auth.socket';
 import {
   inScope,
   loadViewer,
@@ -14,6 +15,14 @@ import {
   scopeFor,
   userIdForEmployee
 } from '../../../services/hierarchyService';
+
+// Leave events go to administrators, the employee concerned and the reviewers involved,
+// never to every connected client.
+const emitLeaveEvent = async (event: string, payload: unknown, userIds: Array<string | undefined>) => {
+  const { io } = await import('../../../server');
+  const userRooms = new Set(userIds.filter((id): id is string => !!id).map(id => `user-${id}`));
+  io.to([ADMIN_ROOM, ...userRooms]).emit(event, payload);
+};
 
 const MY_LEAVES_LIMIT = 50;
 const PENDING_LEAVES_PAGE_SIZE = 50;
@@ -94,9 +103,11 @@ export const createLeave = async (req: Request, res: Response) => {
     await leave.save();
     await leave.populate('employee', 'firstName lastName employeeId');
     
-    const { io } = await import('../../../server');
-    io.emit('leave:created', leave);
     const reviewers = await reviewerUserIdsFor(String((leave.employee as any)?._id ?? leave.employee));
+    await emitLeaveEvent('leave:created', leave, [
+      await userIdForEmployee((leave.employee as any)?._id ?? leave.employee),
+      ...reviewers
+    ]);
     const who = leave.employee as any;
     await notifyUsers(reviewers, {
       type: 'info',
@@ -170,10 +181,9 @@ export const updateLeaveStatus = async (req: Request, res: Response) => {
     await leave.populate('employee', 'firstName lastName employeeId');
     await leave.populate('approvedBy', 'firstName lastName');
 
-    const { io } = await import('../../../server');
-    io.emit('leave:updated', leave);
-
     const employeeUserId = await userIdForEmployee((leave.employee as any)?._id ?? leave.employee);
+    await emitLeaveEvent('leave:updated', leave, [employeeUserId, String(req.user._id)]);
+
     if (employeeUserId) {
       const range = `${leave.startDate.toISOString().slice(0, 10)} to ${leave.endDate.toISOString().slice(0, 10)}`;
       await notifyUsers([employeeUserId], {
@@ -218,8 +228,10 @@ export const cancelLeave = async (req: Request, res: Response) => {
       .populate('approvedBy', 'firstName lastName')
       .populate('cancelledBy', 'firstName lastName');
     
-    const { io } = await import('../../../server');
-    io.emit('leave:cancelled', updatedLeave);
+    await emitLeaveEvent('leave:cancelled', updatedLeave, [
+      await userIdForEmployee((updatedLeave?.employee as any)?._id ?? updatedLeave?.employee),
+      String(req.user._id)
+    ]);
     res.json(updatedLeave);
   } catch (error) {
     res.status(400).json({ message: 'Error cancelling leave', error });

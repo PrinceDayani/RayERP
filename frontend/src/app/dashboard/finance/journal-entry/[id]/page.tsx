@@ -9,8 +9,7 @@ import { Badge } from '@/components/ui/badge';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { ArrowLeft, FileText, Calendar, Hash, Edit, User, ArrowRightLeft, TrendingUp, TrendingDown } from 'lucide-react';
 import { format } from 'date-fns';
-
-const API_URL = process.env.NEXT_PUBLIC_API_URL || process.env.BACKEND_URL;
+import api from '@/lib/api/api';
 
 export default function JournalEntryDetailPage() {
   const params = useParams();
@@ -24,11 +23,7 @@ export default function JournalEntryDetailPage() {
 
   const fetchEntry = async () => {
     try {
-      const token = localStorage.getItem('auth-token');
-      const response = await fetch(`${API_URL}/api/journal-entries/${params.id}`, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
-      const data = await response.json();
+      const { data } = await api.get(`/journal-entries/${params.id}`);
       setEntry(data.data || data);
     } catch (error) {
       console.error('Error fetching entry:', error);

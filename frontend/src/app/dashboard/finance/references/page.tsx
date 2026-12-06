@@ -16,6 +16,7 @@ import CreateReference from '@/components/finance/CreateReference';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import api from '@/lib/api/api';
 
 interface Reference {
   _id: string;
@@ -60,14 +61,7 @@ export default function ReferenceManagement() {
   const fetchReferences = async () => {
     try {
       setLoading(true);
-      const token = localStorage.getItem('auth-token');
-      const response = await fetch(
-        `${process.env.NEXT_PUBLIC_API_URL}/api/reference-payments/outstanding-references`,
-        { headers: { Authorization: `Bearer ${token}` } }
-      );
-
-      if (!response.ok) throw new Error('Failed to fetch references');
-      const data = await response.json();
+      const { data } = await api.get('/reference-payments/outstanding-references');
       setReferences(data.references || []);
     } catch (error) {
       console.error('Error fetching references:', error);
@@ -91,27 +85,13 @@ export default function ReferenceManagement() {
     if (!selectedRef) return;
     try {
       setProcessing(true);
-      const token = localStorage.getItem('auth-token');
-      const response = await fetch(
-        `${process.env.NEXT_PUBLIC_API_URL}/api/reference-payments/reference/${selectedRef._id}`,
-        {
-          method: 'PUT',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${token}`
-          },
-          body: JSON.stringify(editForm)
-        }
-      );
-
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.message);
+      const { data } = await api.put(`/reference-payments/reference/${selectedRef._id}`, editForm);
       
       toast({ title: 'Success', description: data.message || 'Reference updated successfully' });
       setShowEditDialog(false);
       fetchReferences();
     } catch (error: any) {
-      toast({ title: 'Error', description: error.message, variant: 'destructive' });
+      toast({ title: 'Error', description: error?.response?.data?.message || error.message, variant: 'destructive' });
     } finally {
       setProcessing(false);
     }
@@ -122,24 +102,14 @@ export default function ReferenceManagement() {
     
     try {
       setProcessing(true);
-      const token = localStorage.getItem('auth-token');
-      const response = await fetch(
-        `${process.env.NEXT_PUBLIC_API_URL}/api/reference-payments/reference/${selectedRef._id}`,
-        {
-          method: 'DELETE',
-          headers: { Authorization: `Bearer ${token}` }
-        }
-      );
-
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.message);
+      const { data } = await api.delete(`/reference-payments/reference/${selectedRef._id}`);
       
       toast({ title: 'Success', description: data.message || 'Reference deleted successfully' });
       setShowDeleteDialog(false);
       setSelectedRef(null);
       fetchReferences();
     } catch (error: any) {
-      toast({ title: 'Error', description: error.message, variant: 'destructive' });
+      toast({ title: 'Error', description: error?.response?.data?.message || error.message, variant: 'destructive' });
     } finally {
       setProcessing(false);
     }

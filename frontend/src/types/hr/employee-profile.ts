@@ -174,6 +174,8 @@ export interface Document {
     name: string;
     type: 'Resume' | 'Certificate' | 'ID' | 'Other';
     url: string;
+    mimeType?: string;
+    downloadUrl?: string;
     size: number;
     uploadDate: Date;
 }

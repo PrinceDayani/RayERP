@@ -1,6 +1,40 @@
 import api from '../api';
 import { unwrapResponse } from '../unwrap';
 
+// A GPS fix sent with a self-service check-in or check-out (shape the field app sends).
+export interface AttendanceFix {
+  lat: number;
+  lng: number;
+  accuracy?: number;
+}
+
+// A recorded fix. distanceMeters / outsideGeofence are set when the employee's work location has
+// a geofence; outside marks are flagged for the approver, not refused.
+export interface AttendanceLocation extends AttendanceFix {
+  address?: string;
+  isMocked: boolean;
+  capturedAt: string;
+  distanceMeters?: number;
+  outsideGeofence?: boolean;
+}
+
+export interface PendingAttendance {
+  _id: string;
+  employee: { _id: string; firstName: string; lastName: string; employeeId: string } | null;
+  date: string;
+  checkIn: string;
+  checkOut?: string;
+  status: 'present' | 'absent' | 'late' | 'half-day';
+  notes?: string;
+  totalHours: number;
+  checkInLocation?: AttendanceLocation;
+  checkOutLocation?: AttendanceLocation;
+  checkInPhoto?: string;
+  checkOutPhoto?: string;
+  capturedOffline?: boolean;
+  approvalStatus: 'pending' | 'approved' | 'rejected' | 'auto-approved';
+}
+
 export interface Attendance {
   _id: string;
   employee: {
@@ -52,13 +86,29 @@ export const attendanceAPI = {
     return unwrapResponse(response.data);
   },
 
-  checkIn: async (employee: string) => {
-    const response = await api.post('/attendance/checkin', { employee });
+  // The API requires a location when the record is the caller's own; none for someone else.
+  checkIn: async (employee: string, location?: AttendanceFix) => {
+    const response = await api.post('/attendance/checkin', { employee, ...(location ? { location } : {}) });
     return response.data;
   },
 
-  checkOut: async (employee: string) => {
-    const response = await api.post('/attendance/checkout', { employee });
+  checkOut: async (employee: string, location?: AttendanceFix) => {
+    const response = await api.post('/attendance/checkout', { employee, ...(location ? { location } : {}) });
+    return response.data;
+  },
+
+  getPending: async (page = 1): Promise<{ data: PendingAttendance[]; pagination: { page: number; limit: number; total: number } }> => {
+    const response = await api.get('/attendance/pending', { params: { page } });
+    return { data: response.data.data || [], pagination: response.data.pagination };
+  },
+
+  approve: async (id: string, action: 'approve' | 'reject', rejectionReason?: string) => {
+    const response = await api.put(`/attendance/${id}/approve`, { action, rejectionReason });
+    return response.data;
+  },
+
+  getPhoto: async (id: string, kind: 'checkin' | 'checkout'): Promise<Blob> => {
+    const response = await api.get(`/attendance/${id}/photo/${kind}`, { responseType: 'blob', timeout: 30000 });
     return response.data;
   },
 

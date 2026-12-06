@@ -5,9 +5,9 @@ import { useRouter, useParams } from 'next/navigation';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { silentApiClient } from '@/lib/silentApi';
+import api from '@/lib/api/api';
 import { formatCurrency } from '@/lib/currency';
-import { ArrowLeft, Edit, Banknote, FileText, BookOpen, FileBarChart, Trash2 } from 'lucide-react';
+import { ArrowLeft, Edit, FileText, BookOpen, Trash2 } from 'lucide-react';
 
 interface Invoice {
   _id: string;
@@ -47,11 +47,15 @@ export default function ViewInvoicePage() {
     const fetchInvoice = async () => {
       if (!invoiceId) return;
       
-      const response = await silentApiClient.get(`/api/invoices/${invoiceId}`);
-      if (response?.data) {
-        setInvoice(response.data);
+      try {
+        const { data } = await api.get(`/finance/invoices/${invoiceId}`);
+        if (data?.data) setInvoice(data.data);
+      } catch (error: any) {
+        // A missing or forbidden invoice falls through to the "Invoice not found" state
+        if (![403, 404].includes(error?.response?.status)) alert(error?.response?.data?.message || 'Failed to load invoice');
+      } finally {
+        setLoading(false);
       }
-      setLoading(false);
     };
 
     fetchInvoice();
@@ -81,15 +85,14 @@ export default function ViewInvoicePage() {
     }
     
     try {
-      const response = await silentApiClient.delete(`/api/invoices/${invoice._id}`);
-      if (response?.success) {
+      const { data: result } = await api.delete(`/finance/invoices/${invoice._id}`);
+      if (result?.success) {
         router.push('/dashboard/finance/invoices');
       } else {
-        alert('Failed to delete invoice');
+        alert(result?.message || 'Failed to delete invoice');
       }
-    } catch (error) {
-      console.error('Delete invoice error:', error);
-      alert('Error deleting invoice');
+    } catch (error: any) {
+      alert(error?.response?.data?.message || 'Error deleting invoice');
     }
   };
 
@@ -269,38 +272,14 @@ export default function ViewInvoicePage() {
                 <FileText className="h-4 w-4 mr-2" />
                 Print Invoice
               </Button>
-              {invoice.status !== 'PAID' && invoice.balanceAmount > 0 && (
-                <Button 
-                  className="w-full"
-                  onClick={() => {
-                    const amount = prompt('Enter payment amount:');
-                    if (amount && !isNaN(parseFloat(amount))) {
-                      router.push(`/dashboard/finance/invoices/${invoice._id}/payment?amount=${amount}`);
-                    }
-                  }}
-                >
-                  <Banknote className="h-4 w-4 mr-2" />
-                  Record Payment
-                </Button>
-              )}
               {invoice.journalEntryId && (
                 <Button 
                   className="w-full" 
                   variant="outline"
-                  onClick={() => router.push(`/dashboard/finance/journal-entry?source=invoice&sourceId=${invoice._id}`)}
+                  onClick={() => router.push(`/dashboard/finance/journal-entry/${invoice.journalEntryId}`)}
                 >
                   <BookOpen className="h-4 w-4 mr-2" />
                   View Journal Entry
-                </Button>
-              )}
-              {invoice.journalEntryId && (
-                <Button 
-                  className="w-full" 
-                  variant="outline"
-                  onClick={() => router.push(`/dashboard/finance/ledger?invoice=${invoice._id}`)}
-                >
-                  <FileBarChart className="h-4 w-4 mr-2" />
-                  View Ledger
                 </Button>
               )}
             </CardContent>

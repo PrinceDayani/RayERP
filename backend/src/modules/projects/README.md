@@ -124,9 +124,9 @@ backend/src/modules/projects/
 
 **Endpoints**:
 - `GET /api/projects/:id/permissions` - Get all project permissions
-- `POST /api/projects/:id/permissions` - Set permissions for an employee
-- `GET /api/projects/:id/permissions/:employeeId` - Get employee permissions
-- `DELETE /api/projects/:id/permissions/:employeeId` - Remove permissions
+- `POST /api/projects/:id/permissions` - Set permissions for a user (body: `userId`, `permissions`)
+- `GET /api/projects/:id/permissions/:userId` - Get a user's permissions
+- `DELETE /api/projects/:id/permissions/:userId` - Remove permissions
 
 **Features**:
 - Granular permission management

@@ -3,6 +3,7 @@
 import { Request, Response } from 'express';
 import Task from '../models/Task';
 import { logger } from '../utils/logger';
+import { emitToTaskAudience } from '../middleware/projectAccess.middleware';
 import { calculateCriticalPath, persistCriticalPath } from '../utils/criticalPath';
 import Project from '../models/Project';
 import mongoose from 'mongoose';
@@ -29,7 +30,7 @@ export const addDependency = async (req: Request, res: Response) => {
     }
     
     const { io } = await import('../server');
-    io.emit('task:dependency:added', { taskId: task._id, dependsOn });
+    await emitToTaskAudience(io, task, 'task:dependency:added', { taskId: task._id, dependsOn });
     
     res.json({ success: true, task });
   } catch (error) {
@@ -49,7 +50,7 @@ export const removeDependency = async (req: Request, res: Response) => {
     await task.save();
     
     const { io } = await import('../server');
-    io.emit('task:dependency:removed', { taskId: task._id, dependencyId });
+    await emitToTaskAudience(io, task, 'task:dependency:removed', { taskId: task._id, dependencyId });
     
     res.json({ success: true, task });
   } catch (error) {

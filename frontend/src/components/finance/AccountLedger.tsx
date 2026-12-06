@@ -14,6 +14,7 @@ import { Download, Filter, Plus, TrendingUp, TrendingDown, ArrowLeft, RefreshCw,
 import { format } from 'date-fns';
 import { useCurrencyFormat } from '@/hooks/useCurrencyFormat';
 import { useKeyboardNavigation } from '@/hooks/useKeyboardNavigation';
+import api from '@/lib/api/api';
 
 interface LedgerEntry {
   _id: string;
@@ -115,25 +116,12 @@ const AccountLedger: React.FC<AccountLedgerProps> = ({ accountId: propAccountId 
       queryParams.append('page', filters.page.toString());
       queryParams.append('limit', filters.limit.toString());
 
-      const token = localStorage.getItem('auth-token');
-      const url = `${process.env.NEXT_PUBLIC_API_URL}/api/general-ledger/accounts/${accountId}/ledger?${queryParams}`;
-
-      const response = await fetch(url, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
-
-      if (!response.ok) {
-        const errorText = await response.text();
-        console.error('Error response:', errorText);
-        throw new Error('Failed to fetch account ledger');
-      }
-
-      const data = await response.json();
+      const { data } = await api.get(`/general-ledger/accounts/${accountId}/ledger?${queryParams}`);
       setAccount(data.account);
       setEntries(data.entries);
-    } catch (err) {
+    } catch (err: any) {
       console.error('=== FETCH ERROR ===', err);
-      setError(err instanceof Error ? err.message : 'An error occurred');
+      setError(err?.response?.data?.message || 'Failed to fetch account ledger');
     } finally {
       setLoading(false);
     }
@@ -160,14 +148,8 @@ const AccountLedger: React.FC<AccountLedgerProps> = ({ accountId: propAccountId 
       if (filters.to) queryParams.append('to', filters.to);
       queryParams.append('format', 'csv');
 
-      const token = localStorage.getItem('auth-token');
-      const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/general-ledger/accounts/${accountId}/export?${queryParams}`, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
-
-      if (!response.ok) throw new Error('Failed to export');
-
-      const blob = await response.blob();
+      const response = await api.get(`/general-ledger/accounts/${accountId}/export?${queryParams}`, { responseType: 'blob' });
+      const blob: Blob = response.data;
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
@@ -186,19 +168,12 @@ const AccountLedger: React.FC<AccountLedgerProps> = ({ accountId: propAccountId 
     if (entryIds.length === 0) return;
 
     try {
-      const token = localStorage.getItem('auth-token');
-      const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/general-ledger/accounts/${accountId}/export-selected`, {
-        method: 'POST',
-        headers: { 
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}` 
-        },
-        body: JSON.stringify({ entryIds, from: filters.from, to: filters.to })
-      });
-
-      if (!response.ok) throw new Error('Failed to export');
-
-      const blob = await response.blob();
+      const response = await api.post(
+        `/general-ledger/accounts/${accountId}/export-selected`,
+        { entryIds, from: filters.from, to: filters.to },
+        { responseType: 'blob' }
+      );
+      const blob: Blob = response.data;
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
@@ -217,24 +192,23 @@ const AccountLedger: React.FC<AccountLedgerProps> = ({ accountId: propAccountId 
     if (entryIds.length === 0) return;
 
     try {
-      const token = localStorage.getItem('auth-token');
-      const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/general-ledger/export-invoice`, {
-        method: 'POST',
-        headers: { 
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}` 
-        },
-        body: JSON.stringify({ entryIds, format, accountId, from: filters.from, to: filters.to })
-      });
+      const response = await api.post(
+        '/general-ledger/export-invoice',
+        { entryIds, format, accountId, from: filters.from, to: filters.to },
+        { responseType: 'text' }
+      );
 
-      if (!response.ok) throw new Error('Failed to export invoice');
-
-      const html = await response.text();
-      const newWindow = window.open('', '_blank');
-      if (newWindow) {
-        newWindow.document.write(html);
-        newWindow.document.close();
-      }
+      // The statement HTML is built server-side; save it as a file instead of
+      // rendering it in a same-origin window where its content could run as script.
+      const blob = new Blob([response.data], { type: 'text/html' });
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${account?.code || 'account'}-ledger-statement.html`;
+      document.body.appendChild(a);
+      a.click();
+      window.URL.revokeObjectURL(url);
+      document.body.removeChild(a);
       setShowExportMenu(false);
     } catch (err) {
       console.error('Export invoice failed:', err);

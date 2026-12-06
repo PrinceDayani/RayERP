@@ -1,9 +1,16 @@
 //path: backend/src/controllers/projectTemplateController.ts
 
 import { Request, Response } from 'express';
+import mongoose from 'mongoose';
 import ProjectTemplate from '../models/ProjectTemplate';
 import Project from '../models/Project';
 import Task from '../models/Task';
+
+// Valid User ids from a request value (a single id or an array of ids).
+const userIdList = (value: unknown): string[] =>
+  (Array.isArray(value) ? value : value ? [value] : [])
+    .map(v => String(v))
+    .filter(v => mongoose.Types.ObjectId.isValid(v));
 
 export const getTemplates = async (req: Request, res: Response) => {
   try {
@@ -76,70 +83,16 @@ export const exportProjectAsTemplate = async (req: Request, res: Response) => {
   }
 };
 
-export const cloneProject = async (req: Request, res: Response) => {
-  try {
-    const sourceProject = await Project.findById(req.params.id);
-    if (!sourceProject) return res.status(404).json({ message: 'Project not found' });
-    
-    const { name, startDate } = req.body;
-    const start = new Date(startDate);
-    const duration = sourceProject.endDate.getTime() - sourceProject.startDate.getTime();
-    const end = new Date(start.getTime() + duration);
-    
-    const newProject = new Project({
-      name: name || `${sourceProject.name} (Copy)`,
-      description: sourceProject.description,
-      status: 'planning',
-      priority: sourceProject.priority,
-      startDate: start,
-      endDate: end,
-      budget: sourceProject.budget,
-      spentBudget: 0,
-      progress: 0,
-      manager: req.body.manager || sourceProject.managers && sourceProject.managers.length > 0 ? sourceProject.managers[0] : null,
-      team: req.body.team || sourceProject.team,
-      owner: req.user?._id,
-      members: req.body.members || sourceProject.team,
-      client: sourceProject.client,
-      tags: sourceProject.tags
-    });
-    
-    await newProject.save();
-    
-    const sourceTasks = await Task.find({ project: sourceProject._id });
-    const taskMap = new Map();
-    
-    for (const task of sourceTasks) {
-      const newTask = new Task({
-        title: task.title,
-        description: task.description,
-        status: 'todo',
-        priority: task.priority,
-        project: newProject._id,
-        assignedTo: task.assignedTo,
-        assignedBy: req.user?._id,
-        dueDate: task.dueDate ? new Date(start.getTime() + (task.dueDate.getTime() - sourceProject.startDate.getTime())) : undefined,
-        estimatedHours: task.estimatedHours,
-        actualHours: 0,
-        tags: task.tags
-      });
-      
-      await newTask.save();
-      taskMap.set(task._id.toString(), newTask._id);
-    }
-    
-    res.status(201).json({ project: newProject, tasksCloned: taskMap.size });
-  } catch (error: any) {
-    res.status(500).json({ message: error.message });
-  }
-};
-
 export const createProjectFromTemplate = async (req: Request, res: Response) => {
   try {
     const template = await ProjectTemplate.findById(req.params.templateId);
     if (!template) return res.status(404).json({ message: 'Template not found' });
     
-    const { name, startDate, manager, team, members } = req.body;
+    const { name, startDate } = req.body;
+    // Project.managers / team are User ids; the creator manages the project when none is given.
+    const requestedManagers = userIdList(req.body.managers ?? req.body.manager);
+    const managers = requestedManagers.length ? requestedManagers : [req.user!._id.toString()];
+    const team = userIdList(req.body.team);
     const start = new Date(startDate);
     const end = new Date(start.getTime() + template.projectData.estimatedDuration * 24 * 60 * 60 * 1000);
     
@@ -153,10 +106,9 @@ export const createProjectFromTemplate = async (req: Request, res: Response) => 
       budget: template.projectData.budget,
       spentBudget: 0,
       progress: 0,
-      manager,
-      team: team || [],
+      managers,
+      team,
       owner: req.user?._id,
-      members: members || [],
       tags: template.projectData.tags
     });
     
@@ -171,7 +123,7 @@ export const createProjectFromTemplate = async (req: Request, res: Response) => 
         status: 'todo',
         priority: taskTemplate.priority,
         project: project._id,
-        assignedTo: manager,
+        assignedTo: managers[0],
         assignedBy: req.user?._id,
         dueDate,
         estimatedHours: taskTemplate.estimatedHours,

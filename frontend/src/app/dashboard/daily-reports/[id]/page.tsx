@@ -26,7 +26,6 @@ import {
   Users,
   AlertTriangle,
   CheckCircle2,
-  Edit,
   Trash2,
   Check,
   RefreshCw
@@ -176,7 +175,6 @@ export default function DailyReportDetailPage() {
   const projectId = typeof report.project === "object" && report.project !== null ? report.project._id : (report.project as string);
 
   const isAuthor = user?._id === report.reportedBy?._id;
-  const canEdit = isAuthor && report.status !== "acknowledged";
   const canDelete = isAuthor && report.status === "draft";
   const canAcknowledge = report.status === "submitted"; // server gates by manager/owner/admin
 
@@ -222,13 +220,6 @@ export default function DailyReportDetailPage() {
           {canAcknowledge && (
             <Button size="sm" onClick={handleAcknowledge} disabled={actionBusy === "acknowledge"}>
               <Check className="h-4 w-4 mr-1" /> Acknowledge
-            </Button>
-          )}
-          {canEdit && (
-            <Button size="sm" variant="outline" asChild>
-              <Link href={`/dashboard/daily-reports/${report._id}/edit`}>
-                <Edit className="h-4 w-4 mr-1" /> Edit
-              </Link>
             </Button>
           )}
           {canDelete && (

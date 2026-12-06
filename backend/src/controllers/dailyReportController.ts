@@ -5,6 +5,7 @@ import Project from '../models/Project';
 import ReportingSchedule, { IReportTemplate } from '../models/ReportingSchedule';
 import { getAccessibleProjectIdsForUser } from '../middleware/projectAccess.middleware';
 import { logger } from '../utils/logger';
+import { isAdmin } from '../utils/effectivePermissions';
 
 // Validate a report payload against the project's report template (if one exists).
 // Returns the templateVersion to snapshot, the normalized customFieldValues, or an error message.
@@ -362,10 +363,9 @@ export const acknowledgeReport = async (req: Request, res: Response) => {
 
     const isManager = !!project.managers?.some(m => m.toString() === user._id.toString());
     const isOwner = project.owner.toString() === user._id.toString();
-    const userRole = user.role as any;
-    const isAdmin = userRole?.level >= 80 || userRole?.name?.toLowerCase() === 'root';
+    const admin = await isAdmin(user);
 
-    if (!isManager && !isOwner && !isAdmin) {
+    if (!isManager && !isOwner && !admin) {
       return res.status(403).json({ success: false, message: 'Only project managers can acknowledge reports' });
     }
 

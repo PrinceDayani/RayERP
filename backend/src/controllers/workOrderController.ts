@@ -2,7 +2,7 @@ import { Request, Response } from 'express';
 import WorkOrder from '../models/WorkOrder';
 import Project from '../models/Project';
 import Contact from '../models/Contact';
-import { hasProjectAccess } from '../modules/projects/permissions/permissionController';
+import { checkProjectApproval, ensureProjectAccess, hasProjectAccess } from '../modules/projects/permissions/permissionController';
 
 const generateWONumber = async (): Promise<string> => {
   const count = await WorkOrder.countDocuments();
@@ -89,6 +89,7 @@ export const getWorkOrderById = async (req: Request, res: Response) => {
       .populate('payments.recordedBy', 'name email');
 
     if (!workOrder) return res.status(404).json({ message: 'Work order not found' });
+    if (!(await ensureProjectAccess(req, res, (workOrder.project as any)?._id ?? workOrder.project))) return;
     res.json({ workOrder });
   } catch (error: any) {
     res.status(500).json({ message: 'Error fetching work order', error: error.message });
@@ -120,6 +121,8 @@ export const submitWorkOrderForApproval = async (req: Request, res: Response) =>
     const workOrder = await WorkOrder.findById(req.params.id);
     if (!workOrder) return res.status(404).json({ message: 'Work order not found' });
 
+    if (!(await ensureProjectAccess(req, res, workOrder.project))) return;
+
     if (workOrder.status !== 'draft') {
       return res.status(400).json({ message: 'Only draft work orders can be submitted' });
     }
@@ -145,6 +148,9 @@ export const approveWorkOrder = async (req: Request, res: Response) => {
       return res.status(400).json({ message: 'Only pending work orders can be approved' });
     }
 
+    const refusal = await checkProjectApproval(req.user, workOrder.project, 'workorders.approve', workOrder.createdBy);
+    if (refusal) return res.status(403).json({ message: refusal });
+
     workOrder.status = 'approved';
     workOrder.approvalStatus = 'approved';
     workOrder.approvedBy = req.user?._id;
@@ -165,6 +171,9 @@ export const rejectWorkOrder = async (req: Request, res: Response) => {
       return res.status(400).json({ message: 'Only pending work orders can be rejected' });
     }
 
+    const refusal = await checkProjectApproval(req.user, workOrder.project, 'workorders.approve');
+    if (refusal) return res.status(403).json({ message: refusal });
+
     workOrder.status = 'draft';
     workOrder.approvalStatus = 'rejected';
     workOrder.rejectionReason = req.body.rejectionReason;
@@ -179,6 +188,8 @@ export const issueWorkOrder = async (req: Request, res: Response) => {
   try {
     const workOrder = await WorkOrder.findById(req.params.id);
     if (!workOrder) return res.status(404).json({ message: 'Work order not found' });
+
+    if (!(await ensureProjectAccess(req, res, workOrder.project))) return;
 
     if (workOrder.status !== 'approved') {
       return res.status(400).json({ message: 'Only approved work orders can be issued' });

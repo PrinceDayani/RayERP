@@ -12,8 +12,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useToast } from '@/hooks/use-toast';
 import { Calculator, FileText, TrendingUp, Coins, Calendar } from 'lucide-react';
 import { AccountSelector } from '@/components/finance/AccountSelector';
+import api from '@/lib/api/api';
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL  || process.env.BACKEND_URL;
 
 export default function InterestCalculationsPage() {
   const [accounts, setAccounts] = useState<any[]>([]);
@@ -41,10 +41,7 @@ export default function InterestCalculationsPage() {
 
   const fetchAccounts = async () => {
     try {
-      const res = await fetch(`${API_URL}/api/general-ledger/accounts`, {
-        headers: { Authorization: `Bearer ${localStorage.getItem('auth-token')}` }
-      });
-      const data = await res.json();
+      const { data } = await api.get('/general-ledger/accounts');
       setAccounts((data.accounts || []).filter((a: any) => a.enableInterest));
     } catch (error) {
       console.error('Error:', error);
@@ -53,10 +50,7 @@ export default function InterestCalculationsPage() {
 
   const fetchCalculations = async () => {
     try {
-      const res = await fetch(`${API_URL}/api/interest-calculations`, {
-        headers: { Authorization: `Bearer ${localStorage.getItem('auth-token')}` }
-      });
-      const data = await res.json();
+      const { data } = await api.get('/interest-calculations');
       setCalculations(data.data || []);
     } catch (error) {
       console.error('Error:', error);
@@ -65,10 +59,7 @@ export default function InterestCalculationsPage() {
 
   const fetchSummary = async () => {
     try {
-      const res = await fetch(`${API_URL}/api/interest-calculations/summary`, {
-        headers: { Authorization: `Bearer ${localStorage.getItem('auth-token')}` }
-      });
-      const data = await res.json();
+      const { data } = await api.get('/interest-calculations/summary');
       setSummary(data.data);
     } catch (error) {
       console.error('Error:', error);
@@ -87,79 +78,52 @@ export default function InterestCalculationsPage() {
     }
 
     try {
-      const res = await fetch(`${API_URL}/api/interest-calculations`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${localStorage.getItem('auth-token')}`
-        },
-        body: JSON.stringify({
-          accountId: selectedAccount,
-          calculationType,
-          fromDate,
-          toDate,
-          principalAmount: account.balance,
-          interestRate: parseFloat(interestRate),
-          compoundingFrequency: calculationType === 'compound' ? compoundingFrequency : undefined,
-          tdsRate: parseFloat(tdsRate),
-          loanMonths: calculationType === 'emi' ? parseInt(loanMonths) : undefined,
-          gracePeriodDays: calculationType === 'overdue' ? parseInt(gracePeriodDays) : undefined,
-          penaltyRate: calculationType === 'overdue' ? parseFloat(penaltyRate || interestRate) : undefined
-        })
+      const { data } = await api.post('/interest-calculations', {
+        accountId: selectedAccount,
+        calculationType,
+        fromDate,
+        toDate,
+        principalAmount: account.balance,
+        interestRate: parseFloat(interestRate),
+        compoundingFrequency: calculationType === 'compound' ? compoundingFrequency : undefined,
+        tdsRate: parseFloat(tdsRate),
+        loanMonths: calculationType === 'emi' ? parseInt(loanMonths) : undefined,
+        gracePeriodDays: calculationType === 'overdue' ? parseInt(gracePeriodDays) : undefined,
+        penaltyRate: calculationType === 'overdue' ? parseFloat(penaltyRate || interestRate) : undefined
       });
-
-      if (res.ok) {
-        const data = await res.json();
-        setCalculatedInterest(data.data.interestAmount);
-        setEffectiveRate(data.data.effectiveRate || parseFloat(interestRate));
-        toast({ title: 'Success', description: 'Interest calculated' });
-        fetchCalculations();
-        fetchSummary();
-      }
-    } catch (error) {
-      toast({ title: 'Error', description: 'Failed to calculate', variant: 'destructive' });
+      setCalculatedInterest(data.data.interestAmount);
+      setEffectiveRate(data.data.effectiveRate || parseFloat(interestRate));
+      toast({ title: 'Success', description: 'Interest calculated' });
+      fetchCalculations();
+      fetchSummary();
+    } catch (error: any) {
+      toast({ title: 'Error', description: error?.response?.data?.message || 'Failed to calculate', variant: 'destructive' });
     }
   };
 
   const postCalculation = async (calcId: string) => {
     try {
-      const res = await fetch(`${API_URL}/api/interest-calculations/${calcId}/post`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${localStorage.getItem('auth-token')}` }
-      });
-
-      if (res.ok) {
-        toast({ title: 'Success', description: 'Interest entry posted' });
-        fetchCalculations();
-        fetchSummary();
-      }
-    } catch (error) {
-      toast({ title: 'Error', description: 'Failed to post entry', variant: 'destructive' });
+      await api.post(`/interest-calculations/${calcId}/post`);
+      toast({ title: 'Success', description: 'Interest entry posted' });
+      fetchCalculations();
+      fetchSummary();
+    } catch (error: any) {
+      toast({ title: 'Error', description: error?.response?.data?.message || 'Failed to post entry', variant: 'destructive' });
     }
   };
 
   const scheduleAutoCalculation = async () => {
     try {
-      const res = await fetch(`${API_URL}/api/interest-calculations/schedule`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${localStorage.getItem('auth-token')}`
-        },
-        body: JSON.stringify({
-          accountId: selectedAccount,
-          interestRate: parseFloat(interestRate),
-          calculationType,
-          compoundingFrequency,
-          scheduledDate: new Date(new Date().setMonth(new Date().getMonth() + 1)).toISOString()
-        })
+      await api.post('/interest-calculations/schedule', {
+        accountId: selectedAccount,
+        interestRate: parseFloat(interestRate),
+        calculationType,
+        compoundingFrequency,
+        scheduledDate: new Date(new Date().setMonth(new Date().getMonth() + 1)).toISOString()
       });
-
-      if (res.ok) {
-        toast({ title: 'Success', description: 'Auto-calculation scheduled' });
-      }
-    } catch (error) {
-      toast({ title: 'Error', description: 'Failed to schedule', variant: 'destructive' });
+      toast({ title: 'Success', description: 'Auto-calculation scheduled' });
+    } catch (error: any) {
+      toast({ title: 'Error', description: error?.response?.data?.message || 'Failed to schedule', variant: 'destructive' });
     }
   };
 

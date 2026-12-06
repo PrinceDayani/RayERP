@@ -116,11 +116,15 @@ export function UserManagement({ isLoading }: UserManagementProps) {
 
     setIsSubmitting(true);
     try {
-      // Using adminAPI instead of direct fetch
-      const response = await adminAPI.createUser(newUser);
-      
-      // Add user to the list
-      setUsers([...users, response]);
+      await adminAPI.createUser({
+        name: newUser.name,
+        email: newUser.email,
+        password: newUser.password,
+        roleId: newUser.role
+      });
+
+      // Reload so the list shows the user exactly as the server stored it
+      setUsers(await adminAPI.getUsers());
       
       // Log activity
       try {
@@ -146,31 +150,8 @@ export function UserManagement({ isLoading }: UserManagementProps) {
       setIsAddUserOpen(false);
       toast.success(`User ${newUser.name} created successfully`);
     } catch (error: any) {
-      console.error("Failed to add user:", error);
-      toast.error(error.message || "Failed to create user");
-      // Simulate successful addition in case of API failure
-      const newId = Date.now().toString();
-      setUsers([
-        ...users,
-        {
-          id: newId,
-          name: newUser.name,
-          email: newUser.email,
-          role: newUser.role,
-          status: "active",
-          lastLogin: "Never",
-        },
-      ]);
-      
-      // Reset form and close dialog
-      setNewUser({
-        name: "",
-        email: "",
-        role: "",
-        password: "",
-        confirmPassword: "",
-      });
-      setIsAddUserOpen(false);
+      // Keep the dialog open so the admin can correct the input
+      toast.error(error.response?.data?.message || error.message || "Failed to create user");
     } finally {
       setIsSubmitting(false);
     }
@@ -181,17 +162,29 @@ export function UserManagement({ isLoading }: UserManagementProps) {
 
     setIsSubmitting(true);
     try {
-      // Extract roleId properly - handle both object and string cases
-      const roleId = typeof currentUser.role === 'object' ? (currentUser.role as any)._id : currentUser.role;
+      const original = users.find((user) => user.id === currentUser.id);
+      const roleIdOf = (role: any) => (role && typeof role === 'object' ? role._id : role);
+      const roleId = roleIdOf(currentUser.role);
 
-      // Update user role using the role endpoint
-      await adminAPI.updateUserRole(currentUser.id, roleId);
+      // Role changes go through the role endpoint (users.assign_roles); only sent when changed
+      if (roleId && roleId !== roleIdOf(original?.role)) {
+        await adminAPI.updateUserRole(currentUser.id, roleId);
+      }
 
-      // Login phone (empty clears it); only sent when changed
-      const previousPhone = users.find((user) => user.id === currentUser.id)?.loginPhone ?? '';
-      if ((currentUser.loginPhone ?? '') !== previousPhone) {
-        const updated: any = await adminAPI.updateUser(currentUser.id, { phone: currentUser.loginPhone ?? '' });
-        currentUser.loginPhone = updated?.user?.phone;
+      // Name, email, status and login phone (empty clears it); only the changed fields are sent
+      const details: Record<string, string> = {};
+      if (currentUser.name !== original?.name) details.name = currentUser.name;
+      if (currentUser.email !== original?.email) details.email = currentUser.email;
+      if (currentUser.status !== original?.status) details.status = currentUser.status;
+      if ((currentUser.loginPhone ?? '') !== (original?.loginPhone ?? '')) details.phone = currentUser.loginPhone ?? '';
+      if (Object.keys(details).length > 0) {
+        const updated: any = await adminAPI.updateUser(currentUser.id, details);
+        if (updated?.user) {
+          currentUser.name = updated.user.name;
+          currentUser.email = updated.user.email;
+          currentUser.status = updated.user.status;
+          currentUser.loginPhone = updated.user.phone;
+        }
       }
       
       // Update user in the list
@@ -359,10 +352,7 @@ export function UserManagement({ isLoading }: UserManagementProps) {
       }
       toast.success('User deleted successfully');
     } catch (error: any) {
-      console.error("Failed to delete user:", error);
-      toast.error(error.message || "Failed to delete user");
-      // Simulate successful deletion in case of API failure
-      setUsers(users.filter((user) => user.id !== userId));
+      toast.error(error.response?.data?.message || error.message || "Failed to delete user");
     } finally {
       setIsSubmitting(false);
     }
@@ -454,7 +444,7 @@ export function UserManagement({ isLoading }: UserManagementProps) {
             Inactive
           </Badge>
         );
-      case "pending":
+      case "pending_approval":
         return (
           <Badge className="bg-gradient-to-r from-amber-500 to-orange-500 text-white border-0 shadow-md">
             <div className="w-2 h-2 bg-white rounded-full mr-2 animate-pulse" />
@@ -519,7 +509,7 @@ export function UserManagement({ isLoading }: UserManagementProps) {
           <div className="flex items-center justify-between">
             <div>
               <p className="text-amber-100 text-sm font-medium">Pending</p>
-              <h3 className="text-3xl font-bold mt-1">{users.filter(u => u.status === 'pending').length}</h3>
+              <h3 className="text-3xl font-bold mt-1">{users.filter(u => u.status === 'pending_approval').length}</h3>
             </div>
             <div className="h-12 w-12 rounded-full bg-amber-400/30 flex items-center justify-center text-2xl">⏳</div>
           </div>
@@ -973,7 +963,8 @@ export function UserManagement({ isLoading }: UserManagementProps) {
                   <SelectContent>
                     <SelectItem value="active">Active</SelectItem>
                     <SelectItem value="inactive">Inactive</SelectItem>
-                    <SelectItem value="pending">Pending</SelectItem>
+                    <SelectItem value="disabled">Disabled</SelectItem>
+                    <SelectItem value="pending_approval">Pending approval</SelectItem>
                   </SelectContent>
                 </Select>
               </div>

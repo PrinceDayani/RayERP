@@ -7,7 +7,7 @@ import { Badge } from '@/components/ui/badge';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { AlertTriangle, CheckCircle, Zap } from 'lucide-react';
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL  || process.env.BACKEND_URL;
+import api from '@/lib/api/api';
 
 export default function SmartAlerts() {
   const [alerts, setAlerts] = useState([]);
@@ -16,32 +16,38 @@ export default function SmartAlerts() {
   useEffect(() => { fetchAlerts(); detectDuplicates(); autoDetect(); }, []);
 
   const fetchAlerts = async () => {
-    const token = localStorage.getItem('auth-token');
-    const res = await fetch(`${API_URL}/api/finance-advanced/alerts`, { headers: { Authorization: `Bearer ${token}` } });
-    setAlerts((await res.json()).alerts || []);
+    try {
+      const res = await api.get('/finance-advanced/alerts');
+      setAlerts(res.data.alerts || []);
+    } catch (error: any) {
+      alert(error?.response?.data?.message || 'Failed to load alerts');
+    }
   };
 
   const detectDuplicates = async () => {
-    const token = localStorage.getItem('auth-token');
-    const res = await fetch(`${API_URL}/api/finance-advanced/alerts/detect-duplicates`, { headers: { Authorization: `Bearer ${token}` } });
-    setDuplicates(await res.json());
+    try {
+      const res = await api.get('/finance-advanced/alerts/detect-duplicates');
+      setDuplicates(res.data);
+    } catch (error: any) {
+      alert(error?.response?.data?.message || 'Failed to detect duplicates');
+    }
   };
 
   const autoDetect = async () => {
-    const token = localStorage.getItem('auth-token');
-    await fetch(`${API_URL}/api/finance-advanced/alerts/auto-detect`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${token}` }
-    });
+    try {
+      await api.post('/finance-advanced/alerts/auto-detect');
+    } catch (error: any) {
+      alert(error?.response?.data?.message || 'Failed to run alert detection');
+    }
   };
 
   const resolveAlert = async (id: string) => {
-    const token = localStorage.getItem('auth-token');
-    await fetch(`${API_URL}/api/finance-advanced/alerts/${id}/resolve`, {
-      method: 'PUT',
-      headers: { Authorization: `Bearer ${token}` }
-    });
-    fetchAlerts();
+    try {
+      await api.put(`/finance-advanced/alerts/${id}/resolve`);
+      fetchAlerts();
+    } catch (error: any) {
+      alert(error?.response?.data?.message || 'Failed to resolve alert');
+    }
   };
 
   const getSeverityColor = (severity: string) => {

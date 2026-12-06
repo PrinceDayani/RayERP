@@ -8,7 +8,7 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
-import { silentApiClient } from '@/lib/silentApi';
+import api from '@/lib/api/api';
 import { formatCurrency } from '@/lib/currency';
 import { toast } from '@/lib/toast';
 import { ArrowLeft, Plus, Trash2 } from 'lucide-react';
@@ -57,13 +57,21 @@ export default function CreateInvoicePage() {
   }, []);
 
   const fetchAccounts = async () => {
-    const response = await silentApiClient.get('/api/chart-of-accounts');
-    setAccounts(response?.data || []);
+    try {
+      const { data } = await api.get('/chart-of-accounts');
+      setAccounts(data?.data || []);
+    } catch (error: any) {
+      toast.error(error?.response?.data?.message || 'Failed to load accounts');
+    }
   };
 
   const fetchCustomers = async () => {
-    const response = await silentApiClient.get('/api/contacts');
-    setCustomers(response?.data?.filter((c: any) => c.isCustomer === true) || []);
+    try {
+      const { data } = await api.get('/contacts/customers');
+      setCustomers(data?.data || []);
+    } catch (error: any) {
+      toast.error(error?.response?.data?.message || 'Failed to load customers');
+    }
   };
 
   const createCustomer = async () => {
@@ -79,7 +87,13 @@ export default function CreateInvoicePage() {
       isCustomer: true
     };
 
-    const response = await silentApiClient.post('/api/contacts', customerData);
+    let response: any = null;
+    try {
+      ({ data: response } = await api.post('/contacts', customerData));
+    } catch (error: any) {
+      toast.error(error?.response?.data?.message || 'Failed to create customer');
+      return;
+    }
     if (response?.success) {
       const createdCustomer = response.data;
       setCustomers([...customers, createdCustomer]);
@@ -167,16 +181,16 @@ export default function CreateInvoicePage() {
         status: 'DRAFT'
       };
 
-      const response = await silentApiClient.post('/api/invoices', invoiceData);
+      const { data: result } = await api.post('/finance/invoices', invoiceData);
       
-      if (response?.success) {
+      if (result?.success) {
         toast.success('Invoice created successfully!');
         router.push('/dashboard/finance/invoices');
       } else {
-        toast.error(response?.message || 'Failed to create invoice');
+        toast.error(result?.message || 'Failed to create invoice');
       }
     } catch (error: any) {
-      toast.error(error?.message || 'Failed to create invoice');
+      toast.error(error?.response?.data?.message || error?.message || 'Failed to create invoice');
     } finally {
       setLoading(false);
     }
@@ -425,7 +439,7 @@ export default function CreateInvoicePage() {
                         <SelectValue placeholder="Select account" />
                       </SelectTrigger>
                       <SelectContent>
-                        {accounts.filter(acc => acc.type === 'revenue').map((account) => (
+                        {accounts.filter(acc => acc.type?.toUpperCase() === 'REVENUE').map((account) => (
                           <SelectItem key={account._id} value={account._id}>
                             {account.code} - {account.name}
                           </SelectItem>

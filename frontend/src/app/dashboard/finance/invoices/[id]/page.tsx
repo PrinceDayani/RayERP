@@ -9,6 +9,7 @@ import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { ArrowLeft, Download, Mail, Printer, Edit } from 'lucide-react';
+import api from '@/lib/api/api';
 
 export default function FinanceDetailPage() {
     const params = useParams();
@@ -25,8 +26,7 @@ export default function FinanceDetailPage() {
     const fetchRecord = async () => {
         try {
             setLoading(true);
-            const response = await fetch(`/api/finance/${params.id}`);
-            const data = await response.json();
+            const { data } = await api.get(`/finance/${params.id}`);
             if (data.success) {
                 setRecord(data.data);
             }
@@ -39,8 +39,7 @@ export default function FinanceDetailPage() {
 
     const handleDownloadPDF = async () => {
         try {
-            const response = await fetch(`/api/finance/${params.id}/pdf`);
-            const blob = await response.blob();
+            const { data: blob } = await api.get(`/finance/${params.id}/pdf`, { responseType: 'blob' });
             const url = window.URL.createObjectURL(blob);
             const a = document.createElement('a');
             a.href = url;
@@ -59,14 +58,9 @@ export default function FinanceDetailPage() {
         // Open email dialog
         const email = prompt('Enter email address:');
         if (email) {
-            fetch(`/api/finance/${params.id}/send-email`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ to: email, subject: `${record.type} ${record.invoiceNumber || record.paymentNumber}` }),
-            })
-                .then(res => res.json())
-                .then(data => alert(data.message))
-                .catch(err => alert('Failed to send email'));
+            api.post(`/finance/${params.id}/send-email`, { to: email })
+                .then(({ data }) => alert(data.message))
+                .catch((error: any) => alert(error?.response?.data?.message || 'Failed to send email'));
         }
     };
 

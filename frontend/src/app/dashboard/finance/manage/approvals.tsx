@@ -7,7 +7,7 @@ import { Badge } from '@/components/ui/badge';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { CheckCircle, XCircle } from 'lucide-react';
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL  || process.env.BACKEND_URL;
+import api from '@/lib/api/api';
 
 export default function ApprovalWorkflows() {
   const [approvals, setApprovals] = useState([]);
@@ -15,19 +15,21 @@ export default function ApprovalWorkflows() {
   useEffect(() => { fetchApprovals(); }, []);
 
   const fetchApprovals = async () => {
-    const token = localStorage.getItem('auth-token');
-    const res = await fetch(`${API_URL}/api/finance-advanced/approvals`, { headers: { Authorization: `Bearer ${token}` } });
-    setApprovals((await res.json()).approvals || []);
+    try {
+      const res = await api.get('/finance-advanced/approvals');
+      setApprovals(res.data.approvals || []);
+    } catch (error: any) {
+      alert(error?.response?.data?.message || 'Failed to load approvals');
+    }
   };
 
   const updateStatus = async (id: string, status: string) => {
-    const token = localStorage.getItem('auth-token');
-    await fetch(`${API_URL}/api/finance-advanced/approvals/${id}`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ status })
-    });
-    fetchApprovals();
+    try {
+      await api.put(`/finance-advanced/approvals/${id}`, { status });
+      fetchApprovals();
+    } catch (error: any) {
+      alert(error?.response?.data?.message || 'Failed to update approval');
+    }
   };
 
   return (

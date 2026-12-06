@@ -87,17 +87,6 @@ export const useBulkOperations = () => {
     }
   });
 
-  const bulkArchiveMutation = useMutation({
-    mutationFn: (taskIds: string[]) => tasksAPI.bulkArchive(taskIds),
-    onSuccess: (_, taskIds) => {
-      queryClient.invalidateQueries({ queryKey: ['tasks'] });
-      toast.success(`${taskIds.length} task(s) archived successfully`);
-    },
-    onError: (error: any) => {
-      toast.error(error?.response?.data?.message || 'Failed to archive tasks');
-    }
-  });
-
   return {
     bulkDelete: bulkDeleteMutation.mutateAsync,
     bulkAssign: (taskIds: string[], assignedTo: string) =>
@@ -111,14 +100,12 @@ export const useBulkOperations = () => {
     bulkSetDueDate: (taskIds: string[], dueDate: string) =>
       bulkSetDueDateMutation.mutateAsync({ taskIds, dueDate }),
     bulkClone: bulkCloneMutation.mutateAsync,
-    bulkArchive: bulkArchiveMutation.mutateAsync,
     isDeleting: bulkDeleteMutation.isPending,
     isAssigning: bulkAssignMutation.isPending,
     isUpdatingStatus: bulkStatusMutation.isPending,
     isUpdatingPriority: bulkPriorityMutation.isPending,
     isAddingTags: bulkAddTagsMutation.isPending,
     isSettingDueDate: bulkSetDueDateMutation.isPending,
-    isCloning: bulkCloneMutation.isPending,
-    isArchiving: bulkArchiveMutation.isPending
+    isCloning: bulkCloneMutation.isPending
   };
 };

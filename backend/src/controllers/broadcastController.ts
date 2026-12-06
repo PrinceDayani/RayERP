@@ -1,8 +1,10 @@
 import { Request, Response } from 'express';
 import Broadcast from '../models/Broadcast';
-import User from '../models/User';
 import Employee from '../modules/hr/employees/Employee';
+import Department from '../modules/hr/departments/Department';
 import { io } from '../server';
+import { hasPermission, isAdmin, isRoot } from '../utils/effectivePermissions';
+import { ADMIN_ROOM } from '../socket/auth.socket';
 
 export const broadcastController = {
   // Send broadcast message
@@ -11,15 +13,11 @@ export const broadcastController = {
       const userId = (req as any).user.id;
       const { content, type, departmentId } = req.body;
 
-      const user = await User.findById(userId).populate('role');
-      const isRoot = user?.role && (user.role as any).name?.toLowerCase() === 'root';
-      const isAdmin = user?.role && ['root', 'super_admin', 'admin'].includes((user.role as any).name?.toLowerCase());
-
-      if (type === 'webapp' && !isRoot) {
+      if (type === 'webapp' && !isRoot(req.user)) {
         return res.status(403).json({ success: false, message: 'Only root can send webapp broadcasts' });
       }
 
-      if (type === 'department' && !isAdmin) {
+      if (type === 'department' && !(await isAdmin(req.user)) && !(await hasPermission(req.user, 'notifications.manage'))) {
         return res.status(403).json({ success: false, message: 'Only admins can send department broadcasts' });
       }
 
@@ -36,11 +34,17 @@ export const broadcastController = {
         .populate('sender', 'name email')
         .populate('departmentId', 'name');
 
-      // Emit via socket
+      // Emit via socket: a webapp broadcast (Root only) goes to everyone; a department
+      // broadcast goes to that department's members and administrators.
       if (type === 'webapp') {
         io.emit('broadcast:webapp', populatedBroadcast);
       } else if (type === 'department' && departmentId) {
-        io.emit('broadcast:department', { departmentId, broadcast: populatedBroadcast });
+        const department = await Department.findById(departmentId).select('name').lean();
+        const members = department
+          ? await Employee.find({ $or: [{ department: department.name }, { departments: department.name }] }).select('user').lean()
+          : [];
+        const rooms = [ADMIN_ROOM, ...members.filter(m => m.user).map(m => `user-${m.user}`)];
+        io.to(rooms).emit('broadcast:department', { departmentId, broadcast: populatedBroadcast });
       }
 
       res.json({ success: true, data: populatedBroadcast });
@@ -53,12 +57,15 @@ export const broadcastController = {
   getBroadcasts: async (req: Request, res: Response) => {
     try {
       const userId = (req as any).user.id;
-      const employee = await Employee.findOne({ user: userId });
+      // Broadcast.departmentId is a Department id; Employee.department(s) hold department names.
+      const employee = await Employee.findOne({ user: userId }).select('department departments').lean();
+      const names = employee ? [...(employee.departments || []), ...(employee.department ? [employee.department] : [])] : [];
+      const departments = names.length > 0 ? await Department.find({ name: { $in: names } }).select('_id').lean() : [];
 
       const broadcasts = await Broadcast.find({
         $or: [
           { type: 'webapp' },
-          { type: 'department', departmentId: { $in: employee?.departments || [] } }
+          { type: 'department', departmentId: { $in: departments.map(d => d._id) } }
         ]
       })
         .populate('sender', 'name email')

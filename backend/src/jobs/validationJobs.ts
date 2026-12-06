@@ -1,6 +1,7 @@
 import cron from 'node-cron';
 import { logger } from '../utils/logger';
-import { performReconciliation, fixBalanceMismatches } from '../utils/reconciliation.util';
+import { cronOptions, exclusive } from '../utils/jobLock';
+import { performReconciliation } from '../utils/reconciliation.util';
 import { JournalEntry } from '../models/JournalEntry';
 import ChartOfAccount from '../models/ChartOfAccount';
 import { Ledger } from '../models/Ledger';
@@ -18,13 +19,20 @@ interface ValidationReport {
     details: any;
 }
 
+// Keeps the most recent reports only: the jobs run on a schedule and this list lives in memory
+const MAX_REPORTS = 200;
 const reports: ValidationReport[] = [];
+const recordReport = (report: ValidationReport) => {
+  reports.push(report);
+  if (reports.length > MAX_REPORTS) reports.splice(0, reports.length - MAX_REPORTS);
+};
 
 /**
  * Daily reconciliation job - Runs at 2 AM
  * Checks account balances against ledger totals
  */
-export const dailyReconciliationJob = cron.schedule('0 2 * * *', async () => {
+// Reports balance discrepancies (it never rewrites balances); runs once across all server instances.
+export const dailyReconciliationJob = cron.schedule('0 2 * * *', exclusive('daily-reconciliation', 'day', async () => {
     logger.info('🔍 Starting daily reconciliation job...');
 
     try {
@@ -38,25 +46,16 @@ export const dailyReconciliationJob = cron.schedule('0 2 * * *', async () => {
             details: result
         };
 
-        reports.push(report);
+        recordReport(report);
 
         if (result.issues.length > 0) {
-            logger.warn(`⚠️ Reconciliation found ${result.issues.length} issues`);
-
-            // Auto-fix balance mismatches if not too many
-            if (result.summary.accountsWithIssues <= 10) {
-                logger.info('🔧 Auto-fixing balance mismatches...');
-                const fixed = await fixBalanceMismatches();
-                logger.info(`✅ Fixed ${fixed} account balances`);
-            } else {
-                logger.warn('⚠️ Too many issues to auto-fix. Manual review required.');
-            }
+            logReconciliationIssues(result);
         } else {
             logger.info('✅ Reconciliation passed - no issues found');
         }
     } catch (error: any) {
         logger.error('❌ Daily reconciliation job failed:', error);
-        reports.push({
+        recordReport({
             timestamp: new Date(),
             jobName: 'Daily Reconciliation',
             status: 'error',
@@ -64,7 +63,7 @@ export const dailyReconciliationJob = cron.schedule('0 2 * * *', async () => {
             details: { error: error.message }
         });
     }
-});
+}), cronOptions());
 
 /**
  * Duplicate detection job - Runs every 6 hours
@@ -110,7 +109,7 @@ export const duplicateDetectionJob = cron.schedule('0 */6 * * *', async () => {
             details: { duplicates }
         };
 
-        reports.push(report);
+        recordReport(report);
 
         if (duplicates.length > 0) {
             logger.warn(`⚠️ Found ${duplicates.length} potential duplicates`);
@@ -120,7 +119,7 @@ export const duplicateDetectionJob = cron.schedule('0 */6 * * *', async () => {
     } catch (error: any) {
         logger.error('❌ Duplicate detection job failed:', error);
     }
-});
+}, cronOptions());
 
 /**
  * Orphaned records cleanup - Runs weekly on Sunday at 3 AM
@@ -176,7 +175,7 @@ export const orphanedRecordsJob = cron.schedule('0 3 * * 0', async () => {
             }
         };
 
-        reports.push(report);
+        recordReport(report);
 
         if (totalIssues > 0) {
             logger.warn(`⚠️ Found ${totalIssues} orphaned records`);
@@ -186,7 +185,7 @@ export const orphanedRecordsJob = cron.schedule('0 3 * * 0', async () => {
     } catch (error: any) {
         logger.error('❌ Orphaned records job failed:', error);
     }
-});
+}, cronOptions());
 
 /**
  * Unbalanced entries check - Runs every 12 hours
@@ -221,7 +220,7 @@ export const unbalancedEntriesJob = cron.schedule('0 */12 * * *', async () => {
             details: { unbalanced }
         };
 
-        reports.push(report);
+        recordReport(report);
 
         if (unbalanced.length > 0) {
             logger.error(`❌ Found ${unbalanced.length} unbalanced entries!`);
@@ -231,7 +230,25 @@ export const unbalancedEntriesJob = cron.schedule('0 */12 * * *', async () => {
     } catch (error: any) {
         logger.error('❌ Unbalanced entries job failed:', error);
     }
-});
+}, cronOptions());
+
+/**
+ * Logs each reconciliation discrepancy for manual review. Balances are never changed here;
+ * fixBalanceMismatches in utils/reconciliation.util is the explicit, manual repair.
+ */
+function logReconciliationIssues(result: Awaited<ReturnType<typeof performReconciliation>>) {
+    logger.warn(`Reconciliation found ${result.issues.length} issue(s); manual review required`, result.summary);
+    for (const issue of result.issues.slice(0, 200)) {
+        logger.warn('Reconciliation discrepancy', {
+            type: issue.type,
+            severity: issue.severity,
+            accountCode: issue.accountCode,
+            entryNumber: issue.entryNumber,
+            expected: issue.expected,
+            actual: issue.actual
+        });
+    }
+}
 
 /**
  * Helper function to calculate string similarity
@@ -319,12 +336,10 @@ export async function runAllValidationJobs() {
             issues: result.issues.length,
             details: result
         };
-        reports.push(report);
+        recordReport(report);
 
-        if (result.issues.length > 0 && result.summary.accountsWithIssues <= 10) {
-            logger.info('🔧 Auto-fixing balance mismatches...');
-            const fixed = await fixBalanceMismatches();
-            logger.info(`✅ Fixed ${fixed} account balances`);
+        if (result.issues.length > 0) {
+            logReconciliationIssues(result);
         }
     } catch (error: any) {
         logger.error('❌ Manual reconciliation failed:', error);

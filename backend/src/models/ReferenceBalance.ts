@@ -33,7 +33,7 @@ const ReferenceBalanceSchema = new Schema<IReferenceBalance>({
   outstandingAmount: { type: Number, required: true },
   status: { type: String, enum: ['OUTSTANDING', 'PARTIALLY_PAID', 'FULLY_PAID'], default: 'OUTSTANDING' },
   payments: [{
-    paymentId: { type: Schema.Types.ObjectId, ref: 'Payment', required: true },
+    paymentId: { type: Schema.Types.ObjectId, ref: 'Finance', required: true }, // payment discriminator of Finance
     paymentNumber: { type: String, required: true },
     amount: { type: Number, required: true },
     date: { type: Date, required: true }

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -9,163 +9,89 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
 import { useToast } from '@/hooks/use-toast';
-import { 
-  Calendar, 
-  Clock, 
-  Plus, 
-  Edit, 
-  Trash2, 
-  Play, 
-  Pause,
-  Database,
-  FileText,
-  HardDrive,
-  Shield
-} from 'lucide-react';
+import { usePermissions } from '@/hooks/usePermissions';
+import { PERMISSIONS } from '@/lib/permissions';
+import { Calendar, Plus, Edit, Trash2, Play, Pause, Database } from 'lucide-react';
+import backupAPI, { BackupFrequency, BackupSchedule, BackupScheduleInput, backupErrorMessage } from '@/lib/api/backupAPI';
 
-interface BackupSchedule {
-  _id: string;
-  name: string;
-  description?: string;
-  frequency: 'daily' | 'weekly' | 'monthly';
-  time: string;
-  dayOfWeek?: number;
-  dayOfMonth?: number;
-  backupType: 'database' | 'files' | 'full' | 'incremental';
-  modules: string[];
-  isEncrypted: boolean;
-  storageLocation: 'local' | 'cloud' | 'external';
-  isActive: boolean;
-  lastRun?: string;
-  nextRun: string;
-  retentionDays: number;
+const DAYS_OF_WEEK = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
+const emptyForm = (): BackupScheduleInput => ({
+  name: '',
+  description: '',
+  frequency: 'daily',
+  time: '02:00',
+  dayOfWeek: 0,
+  dayOfMonth: 1,
+  backupType: 'database'
+});
+
+const describeWhen = (s: BackupSchedule) => {
+  if (s.frequency === 'weekly') return `Weekly on ${DAYS_OF_WEEK[s.dayOfWeek ?? 0]} at ${s.time}`;
+  if (s.frequency === 'monthly') return `Monthly on day ${s.dayOfMonth ?? 1} at ${s.time}`;
+  return `Daily at ${s.time}`;
+};
+
+interface Props {
+  // Days the server keeps backup files (a server setting, not per schedule).
+  retentionDays?: number;
 }
 
-export default function BackupScheduleManager() {
+export default function BackupScheduleManager({ retentionDays }: Props) {
+  const { hasPermission } = usePermissions();
+  const canManage = hasPermission(PERMISSIONS.MANAGE_BACKUPS);
   const [schedules, setSchedules] = useState<BackupSchedule[]>([]);
   const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
   const [showForm, setShowForm] = useState(false);
   const [editingSchedule, setEditingSchedule] = useState<BackupSchedule | null>(null);
+  const [formData, setFormData] = useState<BackupScheduleInput>(emptyForm());
   const { toast } = useToast();
-
-  const [formData, setFormData] = useState({
-    name: '',
-    description: '',
-    frequency: 'daily' as 'daily' | 'weekly' | 'monthly',
-    time: '02:00',
-    dayOfWeek: 0,
-    dayOfMonth: 1,
-    backupType: 'full' as 'database' | 'files' | 'full' | 'incremental',
-    modules: [] as string[],
-    isEncrypted: false,
-    storageLocation: 'local' as 'local' | 'cloud' | 'external',
-    retentionDays: 30
-  });
-
-  const modules = [
-    { id: 'hr', name: 'HR & Employees' },
-    { id: 'projects', name: 'Projects & Tasks' },
-    { id: 'finance', name: 'Finance & Accounting' },
-    { id: 'contacts', name: 'Contacts & CRM' },
-    { id: 'users', name: 'Users & Roles' },
-    { id: 'system', name: 'System Settings' }
-  ];
 
   const fetchSchedules = async () => {
     try {
-      const api = (await import('@/lib/api/api')).default;
-      const response = await api.get('/backup/schedules');
-      setSchedules(response.data.schedules);
+      setSchedules(await backupAPI.getSchedules());
     } catch (error) {
-      console.error('Failed to fetch schedules:', error);
+      toast({ title: 'Error', description: await backupErrorMessage(error, 'Failed to load backup schedules'), variant: 'destructive' });
     } finally {
       setLoading(false);
     }
   };
 
+  useEffect(() => {
+    fetchSchedules();
+  }, []);
+
+  const closeForm = () => {
+    setShowForm(false);
+    setEditingSchedule(null);
+    setFormData(emptyForm());
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    
+    // Only the day field that applies to the chosen frequency is sent; the server computes the next run.
+    const payload: BackupScheduleInput = {
+      name: formData.name.trim(),
+      description: formData.description?.trim() || '',
+      frequency: formData.frequency,
+      time: formData.time,
+      backupType: formData.backupType,
+      ...(formData.frequency === 'weekly' ? { dayOfWeek: formData.dayOfWeek } : {}),
+      ...(formData.frequency === 'monthly' ? { dayOfMonth: formData.dayOfMonth } : {})
+    };
+    setSaving(true);
     try {
-      const api = (await import('@/lib/api/api')).default;
-      
-      // Calculate next run time
-      const nextRun = calculateNextRun(formData.frequency, formData.time, formData.dayOfWeek, formData.dayOfMonth);
-      
-      const payload = {
-        ...formData,
-        nextRun
-      };
-      
-      if (editingSchedule) {
-        await api.put(`/backup/schedules/${editingSchedule._id}`, payload);
-      } else {
-        await api.post('/backup/schedules', payload);
-      }
-
-      toast({
-        title: "Success",
-        description: `Schedule ${editingSchedule ? 'updated' : 'created'} successfully`
-      });
-      setShowForm(false);
-      setEditingSchedule(null);
-      resetForm();
+      if (editingSchedule) await backupAPI.updateSchedule(editingSchedule._id, payload);
+      else await backupAPI.createSchedule(payload);
+      toast({ title: 'Success', description: `Schedule ${editingSchedule ? 'updated' : 'created'}` });
+      closeForm();
       fetchSchedules();
     } catch (error) {
-      toast({
-        title: "Error",
-        description: "Failed to save schedule",
-        variant: "destructive"
-      });
+      toast({ title: 'Error', description: await backupErrorMessage(error, 'Failed to save schedule'), variant: 'destructive' });
+    } finally {
+      setSaving(false);
     }
-  };
-
-  const calculateNextRun = (frequency: string, time: string, dayOfWeek?: number, dayOfMonth?: number) => {
-    const now = new Date();
-    const [hours, minutes] = time.split(':').map(Number);
-    
-    const nextRun = new Date();
-    nextRun.setHours(hours, minutes, 0, 0);
-    
-    switch (frequency) {
-      case 'daily':
-        if (nextRun <= now) {
-          nextRun.setDate(nextRun.getDate() + 1);
-        }
-        break;
-      case 'weekly':
-        const currentDay = nextRun.getDay();
-        const daysUntilTarget = (dayOfWeek! - currentDay + 7) % 7;
-        nextRun.setDate(nextRun.getDate() + daysUntilTarget);
-        if (nextRun <= now) {
-          nextRun.setDate(nextRun.getDate() + 7);
-        }
-        break;
-      case 'monthly':
-        nextRun.setDate(dayOfMonth!);
-        if (nextRun <= now) {
-          nextRun.setMonth(nextRun.getMonth() + 1);
-        }
-        break;
-    }
-    
-    return nextRun.toISOString();
-  };
-
-  const resetForm = () => {
-    setFormData({
-      name: '',
-      description: '',
-      frequency: 'daily',
-      time: '02:00',
-      dayOfWeek: 0,
-      dayOfMonth: 1,
-      backupType: 'full',
-      modules: [],
-      isEncrypted: false,
-      storageLocation: 'local',
-      retentionDays: 30
-    });
   };
 
   const handleEdit = (schedule: BackupSchedule) => {
@@ -175,69 +101,33 @@ export default function BackupScheduleManager() {
       description: schedule.description || '',
       frequency: schedule.frequency,
       time: schedule.time,
-      dayOfWeek: schedule.dayOfWeek || 0,
-      dayOfMonth: schedule.dayOfMonth || 1,
-      backupType: schedule.backupType,
-      modules: schedule.modules,
-      isEncrypted: schedule.isEncrypted,
-      storageLocation: schedule.storageLocation,
-      retentionDays: schedule.retentionDays
+      dayOfWeek: schedule.dayOfWeek ?? 0,
+      dayOfMonth: schedule.dayOfMonth ?? 1,
+      backupType: schedule.backupType === 'full' ? 'full' : 'database'
     });
     setShowForm(true);
   };
 
   const handleDelete = async (id: string) => {
-    if (!confirm('Are you sure you want to delete this schedule?')) return;
-    
+    if (!confirm('Delete this backup schedule?')) return;
     try {
-      const api = (await import('@/lib/api/api')).default;
-      await api.delete(`/backup/schedules/${id}`);
-
-      toast({
-        title: "Success",
-        description: "Schedule deleted successfully"
-      });
+      await backupAPI.deleteSchedule(id);
+      toast({ title: 'Success', description: 'Schedule deleted' });
       fetchSchedules();
     } catch (error) {
-      toast({
-        title: "Error",
-        description: "Failed to delete schedule",
-        variant: "destructive"
-      });
+      toast({ title: 'Error', description: await backupErrorMessage(error, 'Failed to delete schedule'), variant: 'destructive' });
     }
   };
 
-  const toggleSchedule = async (id: string, isActive: boolean) => {
+  const toggleSchedule = async (schedule: BackupSchedule) => {
     try {
-      const api = (await import('@/lib/api/api')).default;
-      await api.put(`/backup/schedules/${id}`, { isActive: !isActive });
-
-      toast({
-        title: "Success",
-        description: `Schedule ${!isActive ? 'activated' : 'deactivated'}`
-      });
+      await backupAPI.updateSchedule(schedule._id, { isActive: !schedule.isActive });
+      toast({ title: 'Success', description: `Schedule ${schedule.isActive ? 'paused' : 'activated'}` });
       fetchSchedules();
     } catch (error) {
-      toast({
-        title: "Error",
-        description: "Failed to update schedule",
-        variant: "destructive"
-      });
+      toast({ title: 'Error', description: await backupErrorMessage(error, 'Failed to update schedule'), variant: 'destructive' });
     }
   };
-
-  const getTypeIcon = (type: string) => {
-    switch (type) {
-      case 'database': return <Database className="h-4 w-4" />;
-      case 'files': return <FileText className="h-4 w-4" />;
-      case 'full': return <HardDrive className="h-4 w-4" />;
-      default: return <Clock className="h-4 w-4" />;
-    }
-  };
-
-  useEffect(() => {
-    fetchSchedules();
-  }, []);
 
   if (loading) {
     return (
@@ -245,7 +135,7 @@ export default function BackupScheduleManager() {
         <CardContent className="p-6">
           <div className="animate-pulse space-y-4">
             {[...Array(3)].map((_, i) => (
-              <div key={i} className="h-16 bg-gray-200 dark:bg-gray-700 rounded"></div>
+              <div key={i} className="h-16 bg-muted rounded"></div>
             ))}
           </div>
         </CardContent>
@@ -254,38 +144,70 @@ export default function BackupScheduleManager() {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <div className="flex justify-between items-center">
-        <h3 className="text-lg font-semibold">Backup Schedules</h3>
-        <Button onClick={() => setShowForm(true)}>
-          <Plus className="h-4 w-4 mr-2" />
-          New Schedule
-        </Button>
+        <div>
+          <h3 className="text-lg font-semibold">Backup Schedules</h3>
+          <p className="text-sm text-muted-foreground">
+            Scheduled backups are stored on the server backup volume
+            {typeof retentionDays === 'number' ? ` and kept for ${retentionDays} days (server setting)` : ''}.
+            {' '}With no active schedule the server backs up daily at 01:30. Turning off automatic backups in
+            System Settings stops all scheduled runs.
+          </p>
+        </div>
+        {canManage && !showForm && (
+          <Button onClick={() => setShowForm(true)}>
+            <Plus className="h-4 w-4 mr-2" />
+            New Schedule
+          </Button>
+        )}
       </div>
 
-      {showForm && (
+      {showForm && canManage && (
         <Card>
           <CardHeader>
             <CardTitle>{editingSchedule ? 'Edit' : 'Create'} Backup Schedule</CardTitle>
           </CardHeader>
           <CardContent>
             <form onSubmit={handleSubmit} className="space-y-4">
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
-                  <Label htmlFor="name">Schedule Name</Label>
+                  <Label htmlFor="schedule-name">Schedule Name</Label>
                   <Input
-                    id="name"
+                    id="schedule-name"
                     value={formData.name}
+                    maxLength={100}
                     onChange={(e) => setFormData({ ...formData, name: e.target.value })}
                     required
                   />
                 </div>
                 <div>
-                  <Label htmlFor="frequency">Frequency</Label>
-                  <Select value={formData.frequency} onValueChange={(value: any) => setFormData({ ...formData, frequency: value })}>
-                    <SelectTrigger>
-                      <SelectValue />
-                    </SelectTrigger>
+                  <Label>Backup Type</Label>
+                  <Select value={formData.backupType} onValueChange={(value) => setFormData({ ...formData, backupType: value as 'database' | 'full' })}>
+                    <SelectTrigger><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="database">Database</SelectItem>
+                      <SelectItem value="full">Full</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+
+              <div>
+                <Label htmlFor="schedule-description">Description</Label>
+                <Textarea
+                  id="schedule-description"
+                  value={formData.description}
+                  maxLength={500}
+                  onChange={(e) => setFormData({ ...formData, description: e.target.value })}
+                />
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div>
+                  <Label>Frequency</Label>
+                  <Select value={formData.frequency} onValueChange={(value) => setFormData({ ...formData, frequency: value as BackupFrequency })}>
+                    <SelectTrigger><SelectValue /></SelectTrigger>
                     <SelectContent>
                       <SelectItem value="daily">Daily</SelectItem>
                       <SelectItem value="weekly">Weekly</SelectItem>
@@ -293,64 +215,50 @@ export default function BackupScheduleManager() {
                     </SelectContent>
                   </Select>
                 </div>
-              </div>
-
-              <div>
-                <Label htmlFor="description">Description</Label>
-                <Textarea
-                  id="description"
-                  value={formData.description}
-                  onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-                />
-              </div>
-
-              <div className="grid grid-cols-3 gap-4">
+                {formData.frequency === 'weekly' && (
+                  <div>
+                    <Label>Day of week</Label>
+                    <Select value={String(formData.dayOfWeek ?? 0)} onValueChange={(value) => setFormData({ ...formData, dayOfWeek: Number(value) })}>
+                      <SelectTrigger><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        {DAYS_OF_WEEK.map((day, index) => (
+                          <SelectItem key={day} value={String(index)}>{day}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                )}
+                {formData.frequency === 'monthly' && (
+                  <div>
+                    <Label htmlFor="schedule-day">Day of month</Label>
+                    <Input
+                      id="schedule-day"
+                      type="number"
+                      min={1}
+                      max={31}
+                      value={formData.dayOfMonth ?? 1}
+                      onChange={(e) => setFormData({ ...formData, dayOfMonth: Math.min(31, Math.max(1, parseInt(e.target.value, 10) || 1)) })}
+                      required
+                    />
+                  </div>
+                )}
                 <div>
-                  <Label htmlFor="time">Time</Label>
+                  <Label htmlFor="schedule-time">Time (24-hour, organisation time zone)</Label>
                   <Input
-                    id="time"
+                    id="schedule-time"
                     type="time"
                     value={formData.time}
                     onChange={(e) => setFormData({ ...formData, time: e.target.value })}
                     required
                   />
                 </div>
-                <div>
-                  <Label htmlFor="backupType">Backup Type</Label>
-                  <Select value={formData.backupType} onValueChange={(value: any) => setFormData({ ...formData, backupType: value })}>
-                    <SelectTrigger>
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="database">Database Only</SelectItem>
-                      <SelectItem value="files">Files Only</SelectItem>
-                      <SelectItem value="full">Full System</SelectItem>
-                      <SelectItem value="incremental">Incremental</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div>
-                  <Label htmlFor="retention">Retention (Days)</Label>
-                  <Input
-                    id="retention"
-                    type="number"
-                    min="1"
-                    value={formData.retentionDays}
-                    onChange={(e) => setFormData({ ...formData, retentionDays: parseInt(e.target.value) })}
-                    required
-                  />
-                </div>
               </div>
 
-              <div className="flex gap-4">
-                <Button type="submit">
+              <div className="flex gap-2">
+                <Button type="submit" disabled={saving}>
                   {editingSchedule ? 'Update' : 'Create'} Schedule
                 </Button>
-                <Button type="button" variant="outline" onClick={() => {
-                  setShowForm(false);
-                  setEditingSchedule(null);
-                  resetForm();
-                }}>
+                <Button type="button" variant="outline" onClick={closeForm}>
                   Cancel
                 </Button>
               </div>
@@ -359,90 +267,65 @@ export default function BackupScheduleManager() {
         </Card>
       )}
 
-      <div className="space-y-4">
+      <div className="space-y-3">
         {schedules.map((schedule) => (
           <Card key={schedule._id}>
             <CardContent className="p-4">
-              <div className="flex items-center justify-between">
-                <div className="flex-1">
+              <div className="flex items-center justify-between gap-4">
+                <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-3 mb-2">
-                    {getTypeIcon(schedule.backupType)}
-                    <h4 className="font-semibold">{schedule.name}</h4>
-                    <Badge variant={schedule.isActive ? "default" : "secondary"}>
-                      {schedule.isActive ? 'Active' : 'Inactive'}
+                    <Database className="h-4 w-4" />
+                    <h4 className="font-semibold truncate">{schedule.name}</h4>
+                    <Badge variant={schedule.isActive ? 'default' : 'secondary'}>
+                      {schedule.isActive ? 'Active' : 'Paused'}
                     </Badge>
-                    {schedule.isEncrypted && (
-                      <Badge variant="outline">
-                        <Shield className="h-3 w-3 mr-1" />
-                        Encrypted
-                      </Badge>
-                    )}
                   </div>
-                  
-                  <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm text-gray-600 dark:text-gray-400">
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-sm text-muted-foreground">
                     <div>
-                      <span className="font-medium">Frequency:</span>
+                      <span className="font-medium">When:</span>
                       <br />
-                      {schedule.frequency} at {schedule.time}
+                      {describeWhen(schedule)}
                     </div>
                     <div>
-                      <span className="font-medium">Type:</span>
+                      <span className="font-medium">Next run:</span>
                       <br />
-                      {schedule.backupType}
+                      {schedule.isActive ? new Date(schedule.nextRun).toLocaleString() : 'Paused'}
                     </div>
                     <div>
-                      <span className="font-medium">Next Run:</span>
+                      <span className="font-medium">Last run:</span>
                       <br />
-                      {new Date(schedule.nextRun).toLocaleString()}
-                    </div>
-                    <div>
-                      <span className="font-medium">Retention:</span>
-                      <br />
-                      {schedule.retentionDays} days
+                      {schedule.lastRun ? new Date(schedule.lastRun).toLocaleString() : 'Never'}
                     </div>
                   </div>
-                  
                   {schedule.description && (
-                    <p className="text-sm text-gray-600 dark:text-gray-400 mt-2">
-                      {schedule.description}
-                    </p>
+                    <p className="text-sm text-muted-foreground mt-2">{schedule.description}</p>
                   )}
                 </div>
-                
-                <div className="flex gap-2">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => toggleSchedule(schedule._id, schedule.isActive)}
-                  >
-                    {schedule.isActive ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
-                  </Button>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => handleEdit(schedule)}
-                  >
-                    <Edit className="h-4 w-4" />
-                  </Button>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => handleDelete(schedule._id)}
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </Button>
-                </div>
+
+                {canManage && (
+                  <div className="flex gap-2">
+                    <Button variant="outline" size="sm" onClick={() => toggleSchedule(schedule)} aria-label={schedule.isActive ? 'Pause schedule' : 'Activate schedule'}>
+                      {schedule.isActive ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
+                    </Button>
+                    <Button variant="outline" size="sm" onClick={() => handleEdit(schedule)} aria-label="Edit schedule">
+                      <Edit className="h-4 w-4" />
+                    </Button>
+                    <Button variant="outline" size="sm" onClick={() => handleDelete(schedule._id)} aria-label="Delete schedule">
+                      <Trash2 className="h-4 w-4" />
+                    </Button>
+                  </div>
+                )}
               </div>
             </CardContent>
           </Card>
         ))}
-        
+
         {schedules.length === 0 && (
           <Card>
             <CardContent className="p-8 text-center">
-              <Calendar className="h-12 w-12 mx-auto mb-4 text-gray-300 dark:text-gray-600" />
-              <p className="text-gray-500 dark:text-gray-400">No backup schedules found</p>
-              <p className="text-sm text-gray-400 dark:text-gray-500">Create your first schedule to automate backups</p>
+              <Calendar className="h-12 w-12 mx-auto mb-4 opacity-40" />
+              <p className="text-muted-foreground">No backup schedules</p>
+              {canManage && <p className="text-sm text-muted-foreground">Create a schedule to back up the database automatically</p>}
             </CardContent>
           </Card>
         )}

@@ -122,13 +122,14 @@ const ProjectFileSchema: Schema = new Schema({
     enum: ['department', 'user', 'both'],
     default: 'department'
   },
+  // Inline bytes on older records only; new uploads are stored on disk at `path`.
   fileData: {
     type: Buffer
   },
   storageType: {
     type: String,
     enum: ['disk', 'database'],
-    default: 'database'
+    default: 'disk'
   },
   compressed: {
     type: Boolean,

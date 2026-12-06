@@ -9,6 +9,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
 import { TrendingUp, Download, Calendar, ArrowUpRight, ArrowDownRight } from "lucide-react";
 import { reportingApi } from "@/lib/api/finance/reportingApi";
+import api from "@/lib/api/api";
 import { DrillDownModal } from "@/components/finance/DrillDownModal";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
@@ -39,10 +40,7 @@ const ProfitLossPage = () => {
     setLoading(true);
     try {
       // Fetch main P&L with budget comparison
-      const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/financial-reports/profit-loss?startDate=${startDate}&endDate=${endDate}&includeBudget=true&compareYoY=true`, {
-        headers: { Authorization: `Bearer ${localStorage.getItem('auth-token')}` }
-      });
-      const plData = await response.json();
+      const { data: plData } = await api.get(`/financial-reports/profit-loss?startDate=${startDate}&endDate=${endDate}&includeBudget=true&compareYoY=true`);
       
       if (plData.success) {
         setProfitLossData(plData.data);
@@ -79,17 +77,11 @@ const ProfitLossPage = () => {
       }
       
       // Fetch multi-period data
-      const multiRes = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/financial-reports/profit-loss/multi-period?startDate=${startDate}&endDate=${endDate}&periodType=monthly`, {
-        headers: { Authorization: `Bearer ${localStorage.getItem('auth-token')}` }
-      });
-      const multiData = await multiRes.json();
+      const { data: multiData } = await api.get(`/financial-reports/profit-loss/multi-period?startDate=${startDate}&endDate=${endDate}&periodType=monthly`);
       if (multiData.success) setMultiPeriod(multiData.data.periods);
       
       // Fetch forecast data
-      const forecastRes = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/financial-reports/forecast?months=3`, {
-        headers: { Authorization: `Bearer ${localStorage.getItem('auth-token')}` }
-      });
-      const forecastData = await forecastRes.json();
+      const { data: forecastData } = await api.get('/financial-reports/forecast?months=3');
       if (forecastData.success) setForecast(forecastData.data);
       
     } catch (error) {
@@ -107,10 +99,7 @@ const ProfitLossPage = () => {
 
   const drillDown = async (accountId: string, accountName: string, accountCode: string) => {
     try {
-      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/financial-reports/account-transactions/${accountId}?startDate=${startDate}&endDate=${endDate}`, {
-        headers: { Authorization: `Bearer ${localStorage.getItem('auth-token')}` }
-      });
-      const data = await res.json();
+      const { data } = await api.get(`/financial-reports/account-transactions/${accountId}?startDate=${startDate}&endDate=${endDate}`);
       if (data.success) {
         setDrillDownData({
           account: { name: accountName, code: accountCode },

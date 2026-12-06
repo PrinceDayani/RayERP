@@ -25,6 +25,8 @@ if (typeof window !== 'undefined' && !API_URL) {
 const api = axios.create({
   baseURL: API_URL ? `${API_URL}/api` : '/api',
   withCredentials: true,
+  // Default only: a caller's own timeout (large exports, imports) takes precedence
+  timeout: 10000,
   headers: {
     "Content-Type": "application/json",
   },
@@ -48,9 +50,6 @@ api.interceptors.request.use(
       config.url = config.url.replace(/([^:])\/\//g, '$1/');
     }
     
-    // Add timeout to prevent hanging requests
-    config.timeout = 10000; // 10 seconds
-    
     // Ensure proper headers for CORS
     config.headers['Accept'] = 'application/json';
     config.headers['Cache-Control'] = 'no-cache';
@@ -73,11 +72,18 @@ api.interceptors.response.use(
     
     config.__retryCount = config.__retryCount || 0;
     
+    // Retry only reads. A write that failed partway may already have been applied, and
+    // replaying it could create a duplicate voucher, journal or payment.
+    const method = (config.method || 'get').toLowerCase();
+    const isIdempotentRead = method === 'get' || method === 'head';
+
     // Retry on network errors or 5xx errors
-    const shouldRetry = !error.response || 
+    const shouldRetry = isIdempotentRead && (
+      !error.response ||
       (error.response.status >= 500 && error.response.status < 600) ||
       error.code === 'ECONNABORTED' ||
-      error.code === 'ERR_NETWORK';
+      error.code === 'ERR_NETWORK'
+    );
     
     if (shouldRetry) {
       config.__retryCount += 1;

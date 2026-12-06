@@ -30,7 +30,7 @@ interface FinanceRecordActionsProps {
     onView: () => void;
     onDownloadPDF: () => void;
     onSendEmail: () => void;
-    onDuplicate: () => void;
+    onDuplicate?: () => void;
     onMarkPaid?: () => void;
     onRecordPayment?: () => void;
     onViewLedger?: () => void;
@@ -92,10 +92,12 @@ export default function FinanceRecordActions({
                     </DropdownMenuItem>
                 )}
                 <DropdownMenuSeparator />
-                <DropdownMenuItem onClick={onDuplicate}>
-                    <Copy className="mr-2 h-4 w-4" />
-                    Duplicate
-                </DropdownMenuItem>
+                {onDuplicate && (
+                    <DropdownMenuItem onClick={onDuplicate}>
+                        <Copy className="mr-2 h-4 w-4" />
+                        Duplicate
+                    </DropdownMenuItem>
+                )}
                 {recordType === 'invoice' && onMarkPaid && (
                     <DropdownMenuItem onClick={onMarkPaid}>
                         <CheckCircle className="mr-2 h-4 w-4" />

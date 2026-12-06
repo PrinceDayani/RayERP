@@ -1,17 +1,26 @@
 import { Server } from 'socket.io';
 import ApprovalRequest from '../models/ApprovalRequest';
+import { isAdmin } from '../utils/effectivePermissions';
+import { logger } from '../utils/logger';
 
 export const setupApprovalSocket = (io: Server) => {
   io.on('connection', (socket) => {
-    // Join approval room
-    socket.on('approval:join', (userId) => {
+    // Rooms come from the authenticated connection, never from the payload. The
+    // shared approvals feed carries every request, so it is for administrators only.
+    socket.on('approval:join', async () => {
+      const userId = (socket as any).userId;
+      if (!userId) return;
       socket.join(`user:${userId}`);
-      socket.join('approvals');
+      try {
+        if (await isAdmin(socket.data.user)) socket.join('approvals');
+      } catch (error: any) {
+        logger.error('Approval room check failed', { socketId: socket.id, message: error?.message });
+      }
     });
 
     // Leave approval room
-    socket.on('approval:leave', (userId) => {
-      socket.leave(`user:${userId}`);
+    socket.on('approval:leave', () => {
+      socket.leave('approvals');
     });
   });
 };

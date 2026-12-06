@@ -6,6 +6,10 @@ import rateLimit from 'express-rate-limit';
 import { body, param, query, validationResult } from 'express-validator';
 import { createCustomerLedgerAccount } from '../utils/customerLedger';
 import Notification from '../models/Notification';
+import { Types } from 'mongoose';
+import { isRoot } from '../utils/effectivePermissions';
+import { emitToUser } from '../utils/socket.utils';
+import { ROOT_ROOM } from '../socket/auth.socket';
 
 // Rate limiting for contact operations
 export const contactRateLimit = rateLimit({
@@ -60,6 +64,72 @@ const handleValidationErrors = (req: Request, res: Response) => {
   return null;
 };
 
+// Contact.department is a Department id, while Employee.department / departments hold
+// department names; resolve the user's department names to ids.
+const userDepartmentIds = async (userId: Types.ObjectId): Promise<Types.ObjectId[]> => {
+  const Employee = require('../modules/hr/employees/Employee').default;
+  const Department = require('../modules/hr/departments/Department').default;
+  const employee = await Employee.findOne({ user: userId }).select('department departments').lean();
+  if (!employee) return [];
+  const names = Array.from(new Set([...(employee.departments || []), ...(employee.department ? [employee.department] : [])]));
+  if (names.length === 0) return [];
+  const departments = await Department.find({ name: { $in: names } }).select('_id').lean();
+  return departments.map((d: any) => d._id);
+};
+
+// Contacts the user may see: all of them for Root; otherwise universal contacts, their own
+// personal contacts and departmental contacts of their departments. Ids are ObjectIds so the
+// filter also works in an aggregation $match.
+const contactVisibilityFilter = async (user: any): Promise<Record<string, any>> => {
+  if (isRoot(user)) return {};
+  const userId = new Types.ObjectId(String(user._id));
+  const conditions: any[] = [
+    { visibilityLevel: 'universal' },
+    { visibilityLevel: 'personal', createdBy: userId }
+  ];
+  const departmentIds = await userDepartmentIds(userId);
+  if (departmentIds.length > 0) {
+    conditions.push({ visibilityLevel: 'departmental', department: { $in: departmentIds } });
+  }
+  return { $or: conditions };
+};
+
+const refId = (value: any): string | null => {
+  const id = value && typeof value === 'object' && value._id ? value._id : value;
+  return id ? id.toString() : null;
+};
+
+// Sends a contact event only to users who may see the contact (see contactVisibilityFilter):
+// everyone for universal contacts; otherwise the creator, members of the contact's department
+// and Root.
+const emitContactEvent = async (contact: any, event: string, payload: any): Promise<void> => {
+  try {
+    const { io } = await import('../server');
+    if (contact.visibilityLevel === 'universal') {
+      io.emit(event, payload);
+      return;
+    }
+    const rooms = new Set<string>([ROOT_ROOM]);
+    const creatorId = refId(contact.createdBy);
+    if (creatorId) rooms.add(`user-${creatorId}`);
+    const departmentId = refId(contact.department);
+    if (contact.visibilityLevel === 'departmental' && departmentId) {
+      const Employee = require('../modules/hr/employees/Employee').default;
+      const Department = require('../modules/hr/departments/Department').default;
+      const department = await Department.findById(departmentId).select('name').lean();
+      if (department) {
+        const members = await Employee.find({ $or: [{ department: department.name }, { departments: department.name }] })
+          .select('user')
+          .lean();
+        members.forEach((m: any) => m.user && rooms.add(`user-${m.user}`));
+      }
+    }
+    io.to(Array.from(rooms)).emit(event, payload);
+  } catch (error) {
+    logger.error('Contact event emit failed', { event, message: error instanceof Error ? error.message : 'Unknown error' });
+  }
+};
+
 const sanitizeContactData = (data: any) => {
   const sanitized: any = {};
   const allowedFields = [
@@ -96,39 +166,8 @@ export const getContacts = async (req: Request, res: Response) => {
     const limitNum = Math.min(100, Math.max(1, parseInt(limit as string) || 50));
     const skip = (pageNum - 1) * limitNum;
     
-    const User = require('../models/User').default;
-    const Employee = require('../modules/hr/employees/Employee').default;
-    
-    const [user, employee] = await Promise.all([
-      User.findById(userId).populate('role').lean(),
-      Employee.findOne({ user: userId }).lean()
-    ]);
-    
-    if (!user) {
-      logger.warn('User not found during contact fetch', { userId });
-      return res.status(404).json({ success: false, message: 'User not found' });
-    }
-    
-    const isRoot = user.role?.name === 'root';
-    
     // Build visibility filter
-    const filter: any = {};
-    
-    if (!isRoot) {
-      const orConditions: any[] = [
-        { visibilityLevel: 'universal' },
-        { visibilityLevel: 'personal', createdBy: userId }
-      ];
-      
-      if (employee?.department) {
-        orConditions.push({
-          visibilityLevel: 'departmental',
-          department: employee.department
-        });
-      }
-      
-      filter.$or = orConditions;
-    }
+    const filter: any = await contactVisibilityFilter(req.user);
     
     if (status && status !== 'all') {
       filter.status = status;
@@ -202,32 +241,23 @@ export const getContactById = async (req: Request, res: Response) => {
       return res.status(400).json({ message: 'Invalid contact ID' });
     }
     
-    const User = require('../models/User').default;
-    const Employee = require('../modules/hr/employees/Employee').default;
-    
-    const [user, employee, contact] = await Promise.all([
-      User.findById(userId).populate('role').lean(),
-      Employee.findOne({ user: userId }).lean(),
-      Contact.findById(id)
-        .populate('department', 'name')
-        .populate('createdBy', 'name email')
-        .lean()
-    ]);
+    const contact = await Contact.findById(id)
+      .populate('department', 'name')
+      .populate('createdBy', 'name email')
+      .lean();
 
     if (!contact) {
       return res.status(404).json({ message: 'Contact not found' });
     }
     
-    const isRoot = user?.role?.name === 'root';
-    
     // Check visibility permissions
-    const canView = isRoot ||
+    const contactDepartmentId = (contact.department as any)?._id;
+    const canView = isRoot(req.user) ||
       contact.visibilityLevel === 'universal' ||
-      (contact.visibilityLevel === 'personal' && contact.createdBy._id.toString() === userId) ||
-      (contact.visibilityLevel === 'departmental' && 
-       employee?.department && 
-       contact.department?._id && 
-       employee.department.toString() === contact.department._id.toString());
+      (contact.visibilityLevel === 'personal' && (contact.createdBy as any)?._id?.toString() === userId) ||
+      (contact.visibilityLevel === 'departmental' &&
+       !!contactDepartmentId &&
+       (await userDepartmentIds(new Types.ObjectId(userId))).some(deptId => deptId.equals(contactDepartmentId)));
     
     if (!canView) {
       return res.status(403).json({ message: 'Access denied' });
@@ -348,9 +378,7 @@ export const createContact = async (req: Request, res: Response) => {
         });
         
         // Emit real-time notification
-        if (global.io) {
-          global.io.to(userId).emit('notification:new', notification);
-        }
+        emitToUser(userId, 'notification:new', notification);
       } catch (ledgerError) {
         logger.warn('Failed to create ledger account', { 
           error: ledgerError instanceof Error ? ledgerError.message : 'Unknown error',
@@ -370,14 +398,12 @@ export const createContact = async (req: Request, res: Response) => {
     });
     
     // Emit real-time update
-    if (global.io) {
-      global.io.emit('contact:created', {
-        _id: savedContact._id,
-        name: savedContact.name,
-        email: savedContact.email,
-        isCustomer: savedContact.isCustomer
-      });
-    }
+    await emitContactEvent(savedContact, 'contact:created', {
+      _id: savedContact._id,
+      name: savedContact.name,
+      email: savedContact.email,
+      isCustomer: savedContact.isCustomer
+    });
     
     return res.status(201).json({ success: true, data: savedContact });
   } catch (error) {
@@ -489,9 +515,7 @@ export const updateContact = async (req: Request, res: Response) => {
         });
         
         // Emit real-time notification
-        if (global.io) {
-          global.io.to(userId).emit('notification:new', notification);
-        }
+        emitToUser(userId, 'notification:new', notification);
       } catch (ledgerError) {
         logger.warn('Failed to create ledger account on update', { 
           error: ledgerError instanceof Error ? ledgerError.message : 'Unknown error',
@@ -517,21 +541,17 @@ export const updateContact = async (req: Request, res: Response) => {
         metadata: { contactId: updatedContact._id }
       });
       
-      if (global.io) {
-        global.io.to(userId).emit('notification:new', notification);
-      }
+      emitToUser(userId, 'notification:new', notification);
     } catch (notifError) {
       logger.warn('Failed to send update notification', { error: notifError });
     }
     
-    if (global.io) {
-      global.io.emit('contact:updated', {
-        _id: updatedContact._id,
-        name: updatedContact.name,
-        email: updatedContact.email,
-        isCustomer: updatedContact.isCustomer
-      });
-    }
+    await emitContactEvent(updatedContact, 'contact:updated', {
+      _id: updatedContact._id,
+      name: updatedContact.name,
+      email: updatedContact.email,
+      isCustomer: updatedContact.isCustomer
+    });
     
     return res.status(200).json({ success: true, data: updatedContact });
   } catch (error) {
@@ -580,9 +600,7 @@ export const deleteContact = async (req: Request, res: Response) => {
     const duration = Date.now() - startTime;
     logger.info('Contact deleted successfully', { userId, contactId: id, duration });
 
-    if (global.io) {
-      global.io.emit('contact:deleted', id);
-    }
+    await emitContactEvent(contact, 'contact:deleted', id);
 
     return res.status(200).json({ success: true, message: 'Contact deleted successfully' });
   } catch (error) {
@@ -623,38 +641,23 @@ export const searchContacts = async (req: Request, res: Response) => {
     
     const limitNum = Math.min(50, Math.max(1, parseInt(limit as string) || 20));
     
-    const User = require('../models/User').default;
-    const Employee = require('../modules/hr/employees/Employee').default;
-    
-    const user = await User.findById(userId).populate('role').lean();
-    const employee = await Employee.findOne({ user: userId }).lean();
-    const isRoot = user?.role?.name === 'root';
-    
-    const visibilityFilter: any = {};
-    if (!isRoot) {
-      visibilityFilter.$or = [
-        { visibilityLevel: 'universal' },
-        { visibilityLevel: 'personal', createdBy: userId }
-      ];
-      
-      if (employee?.department) {
-        visibilityFilter.$or.push({
-          visibilityLevel: 'departmental',
-          department: employee.department
-        });
-      }
-    }
+    const visibilityFilter = await contactVisibilityFilter(req.user);
 
+    // $and keeps the visibility $or and the search $or from overwriting each other.
     const searchRegex = new RegExp(sanitizedQuery, 'i');
     const contacts = await Contact.find({
-      ...visibilityFilter,
-      $or: [
-        { name: searchRegex },
-        { email: searchRegex },
-        { phone: searchRegex },
-        { company: searchRegex },
-        { role: searchRegex },
-      ],
+      $and: [
+        visibilityFilter,
+        {
+          $or: [
+            { name: searchRegex },
+            { email: searchRegex },
+            { phone: searchRegex },
+            { company: searchRegex },
+            { role: searchRegex },
+          ]
+        }
+      ]
     })
     .populate('department', 'name')
     .populate('createdBy', 'name email')
@@ -704,30 +707,8 @@ export const filterContacts = async (req: Request, res: Response) => {
       sortOrder = 'asc'
     } = req.query;
     
-    // Get user with employee info
-    const User = require('../models/User').default;
-    const Employee = require('../modules/hr/employees/Employee').default;
-    
-    const user = await User.findById(userId).populate('role');
-    const employee = await Employee.findOne({ user: userId });
-    const isRoot = user?.role?.name === 'root';
-    
     // Build visibility filter
-    const filter: any = {};
-    
-    if (!isRoot) {
-      filter.$or = [
-        { visibilityLevel: 'universal' },
-        { visibilityLevel: 'personal', createdBy: userId }
-      ];
-      
-      if (employee?.department) {
-        filter.$or.push({
-          visibilityLevel: 'departmental',
-          department: employee.department
-        });
-      }
-    }
+    const filter: any = await contactVisibilityFilter(req.user);
     
     if (visibilityLevel) filter.visibilityLevel = visibilityLevel;
     if (contactType) filter.contactType = contactType;
@@ -786,31 +767,7 @@ export const getCustomers = async (req: Request, res: Response) => {
     const limitNum = Math.min(200, Math.max(1, parseInt(limit as string) || 100));
     const skip = (pageNum - 1) * limitNum;
     
-    const User = require('../models/User').default;
-    const Employee = require('../modules/hr/employees/Employee').default;
-    
-    const [user, employee] = await Promise.all([
-      User.findById(userId).populate('role').lean(),
-      Employee.findOne({ user: userId }).lean()
-    ]);
-    
-    const isRoot = user?.role?.name === 'root';
-    
-    const filter: any = { isCustomer: true, status: 'active' };
-    
-    if (!isRoot) {
-      filter.$or = [
-        { visibilityLevel: 'universal' },
-        { visibilityLevel: 'personal', createdBy: userId }
-      ];
-      
-      if (employee?.department) {
-        filter.$or.push({
-          visibilityLevel: 'departmental',
-          department: employee.department
-        });
-      }
-    }
+    const filter: any = { isCustomer: true, status: 'active', ...(await contactVisibilityFilter(req.user)) };
     
     const [customers, total] = await Promise.all([
       Contact.find(filter)
@@ -840,31 +797,10 @@ export const getContactStats = async (req: Request, res: Response) => {
   try {
     const userId = getUserId(req);
     
-    // Get user with employee info
-    const User = require('../models/User').default;
-    const Employee = require('../modules/hr/employees/Employee').default;
     const Department = require('../modules/hr/departments/Department').default;
-    
-    const user = await User.findById(userId).populate('role');
-    const employee = await Employee.findOne({ user: userId });
-    const isRoot = user?.role?.name === 'root';
-    
+
     // Build visibility filter
-    const visibilityMatch: any = {};
-    
-    if (!isRoot) {
-      visibilityMatch.$or = [
-        { visibilityLevel: 'universal' },
-        { visibilityLevel: 'personal', createdBy: userId }
-      ];
-      
-      if (employee?.department) {
-        visibilityMatch.$or.push({
-          visibilityLevel: 'departmental',
-          department: employee.department
-        });
-      }
-    }
+    const visibilityMatch = await contactVisibilityFilter(req.user);
     
     const [stats, filterOptions, departments] = await Promise.all([
       // Get statistics

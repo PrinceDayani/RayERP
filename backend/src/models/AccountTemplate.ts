@@ -45,7 +45,7 @@ export interface IAccountMapping extends Document {
 const AccountMappingSchema = new Schema<IAccountMapping>({
   externalSystem: { type: String, required: true },
   externalAccountCode: { type: String, required: true },
-  internalAccountId: { type: Schema.Types.ObjectId, ref: 'Account', required: true },
+  internalAccountId: { type: Schema.Types.ObjectId, ref: 'ChartOfAccount', required: true },
   mappingRules: Schema.Types.Mixed,
   isActive: { type: Boolean, default: true }
 }, { timestamps: true });
@@ -65,7 +65,7 @@ export interface IOpeningBalance extends Document {
 }
 
 const OpeningBalanceSchema = new Schema<IOpeningBalance>({
-  accountId: { type: Schema.Types.ObjectId, ref: 'Account', required: true },
+  accountId: { type: Schema.Types.ObjectId, ref: 'ChartOfAccount', required: true },
   fiscalYear: { type: String, required: true },
   debitBalance: { type: Number, default: 0 },
   creditBalance: { type: Number, default: 0 },

@@ -13,6 +13,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from 
 import { Badge } from '../ui/badge';
 import { toast } from 'react-hot-toast';
 import InvoiceViewer from './InvoiceViewer';
+import api from '@/lib/api/api';
 
 interface LineItem {
   description: string;
@@ -49,36 +50,15 @@ export default function TallyInvoice() {
 
   const fetchInvoices = async () => {
     try {
-      const token = localStorage.getItem('auth-token');
-      if (!token) {
-        toast.error('No authentication token found. Please login again.');
-        setLoading(false);
-        return;
-      }
-
-      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/tally-invoices`, {
-        headers: { 
-          'Authorization': `Bearer ${token}`,
-          'Content-Type': 'application/json'
-        }
-      });
-      
-      const data = await res.json();
-      
-      if (res.status === 401) {
-        toast.error('Authentication failed. Please login again.');
-        console.error('Auth error:', data);
-        return;
-      }
+      const { data } = await api.get('/tally-invoices');
       
       if (data.success) {
         setInvoices(data.data || []);
       } else {
         toast.error(data.message || 'Failed to fetch invoices');
       }
-    } catch (error) {
-      console.error('Error:', error);
-      toast.error('Failed to fetch invoices');
+    } catch (error: any) {
+      toast.error(error?.response?.data?.message || 'Failed to fetch invoices');
     } finally {
       setLoading(false);
     }
@@ -86,26 +66,17 @@ export default function TallyInvoice() {
 
   const downloadPDF = async (invoiceId: string, invoiceNumber: string) => {
     try {
-      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/tally-invoices/${invoiceId}/pdf`, {
-        headers: { Authorization: `Bearer ${localStorage.getItem('auth-token')}` }
-      });
-      
-      if (res.ok) {
-        const blob = await res.blob();
-        const url = window.URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `invoice-${invoiceNumber}.pdf`;
-        document.body.appendChild(a);
-        a.click();
-        window.URL.revokeObjectURL(url);
-        document.body.removeChild(a);
-        toast.success('Invoice downloaded successfully');
-      } else {
-        toast.error('Failed to download invoice');
-      }
+      const { data: blob } = await api.get(`/tally-invoices/${invoiceId}/pdf`, { responseType: 'blob' });
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `invoice-${invoiceNumber}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      window.URL.revokeObjectURL(url);
+      document.body.removeChild(a);
+      toast.success('Invoice downloaded successfully');
     } catch (error) {
-      console.error('Error:', error);
       toast.error('Failed to download invoice');
     }
   };
@@ -357,16 +328,7 @@ function TallyInvoiceForm({ onClose, onSuccess }: { onClose: () => void; onSucce
     setLoading(true);
 
     try {
-      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/tally-invoices`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${localStorage.getItem('auth-token')}`
-        },
-        body: JSON.stringify(formData)
-      });
-
-      const data = await res.json();
+      const { data } = await api.post('/tally-invoices', formData);
       
       if (data.success) {
         toast.success('Tally invoice created successfully');
@@ -375,9 +337,8 @@ function TallyInvoiceForm({ onClose, onSuccess }: { onClose: () => void; onSucce
       } else {
         toast.error(data.message || 'Failed to create invoice');
       }
-    } catch (error) {
-      console.error('Error:', error);
-      toast.error('Failed to create invoice');
+    } catch (error: any) {
+      toast.error(error?.response?.data?.message || 'Failed to create invoice');
     } finally {
       setLoading(false);
     }

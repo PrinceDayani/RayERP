@@ -10,6 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { BookOpen, Download, Filter, Plus } from 'lucide-react';
 import { format } from 'date-fns';
+import api from '@/lib/api/api';
 
 interface LedgerEntry {
   _id: string;
@@ -48,15 +49,7 @@ export default function GeneralLedgerPage() {
 
   const fetchAccounts = async () => {
     try {
-      const token = localStorage.getItem('auth-token');
-      const headers: any = {};
-      if (token) headers['Authorization'] = `Bearer ${token}`;
-      
-      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/general-ledger/accounts`, {
-        headers,
-        credentials: 'include'
-      });
-      const data = await res.json();
+      const { data } = await api.get('/general-ledger/accounts');
       const ledgers = (data.accounts || []).filter((a: Account & { isGroup?: boolean }) => !a.isGroup);
       setAccounts(ledgers);
     } catch (error) {
@@ -68,26 +61,11 @@ export default function GeneralLedgerPage() {
     if (!selectedAccount) return;
     setLoading(true);
     try {
-      const token = localStorage.getItem('auth-token');
-      const headers: any = {};
-      if (token) headers['Authorization'] = `Bearer ${token}`;
-      
       const params = new URLSearchParams();
       if (filters.startDate) params.append('startDate', filters.startDate);
       if (filters.endDate) params.append('endDate', filters.endDate);
 
-      const res = await fetch(
-        `${process.env.NEXT_PUBLIC_API_URL}/api/general-ledger/accounts/${selectedAccount}/ledger?${params}`,
-        { headers, credentials: 'include' }
-      );
-      
-      if (!res.ok) {
-        console.error('Failed to fetch ledger:', res.status, res.statusText);
-        setEntries([]);
-        return;
-      }
-      
-      const data = await res.json();
+      const { data } = await api.get(`/general-ledger/accounts/${selectedAccount}/ledger?${params}`);
       setEntries(data.entries || []);
     } catch (error) {
       console.error('Error fetching ledger:', error);
@@ -126,39 +104,17 @@ export default function GeneralLedgerPage() {
 
   const handleAddEntry = async (formData: any) => {
     try {
-      const token = localStorage.getItem('auth-token');
-      const headers: any = { 'Content-Type': 'application/json' };
-      if (token) headers['Authorization'] = `Bearer ${token}`;
-
-      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/general-ledger/journal-entries`, {
-        method: 'POST',
-        headers,
-        credentials: 'include',
-        body: JSON.stringify(formData)
-      });
-      if (!res.ok) {
-        const error = await res.json().catch(() => ({ message: 'Failed to create entry' }));
-        throw new Error(error.message || 'Failed to create entry');
-      }
-      const entry = await res.json();
+      const { data: entry } = await api.post('/general-ledger/journal-entries', formData);
       
       // Auto-post the entry
-      const postRes = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/general-ledger/journal-entries/${entry._id}/post`, {
-        method: 'POST',
-        headers,
-        credentials: 'include'
-      });
-      if (!postRes.ok) {
-        const error = await postRes.json().catch(() => ({ message: 'Failed to post entry' }));
-        throw new Error(error.message || 'Failed to post entry');
-      }
+      await api.post(`/general-ledger/journal-entries/${entry._id}/post`);
       
       setShowAddDialog(false);
       fetchLedgerEntries();
       alert('Entry added successfully!');
     } catch (error) {
       console.error('Error:', error);
-      alert(error instanceof Error ? error.message : 'Failed to add entry');
+      alert((error as any)?.response?.data?.message || (error instanceof Error ? error.message : 'Failed to add entry'));
     }
   };
 

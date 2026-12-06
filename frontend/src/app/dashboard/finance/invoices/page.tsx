@@ -18,6 +18,7 @@ import BulkActionsToolbar from './components/BulkActionsToolbar';
 import FinanceRecordActions from './components/FinanceRecordActions';
 import EmptyState from './components/EmptyState';
 import InvoiceForm from './components/InvoiceForm';
+import api from '@/lib/api/api';
 import PaymentForm from './components/PaymentForm';
 
 interface FinanceRecord {
@@ -59,8 +60,7 @@ export default function EnhancedFinancePage() {
 
   const fetchAnalytics = async () => {
     try {
-      const response = await fetch('/api/finance/analytics');
-      const data = await response.json();
+      const { data } = await api.get('/finance/analytics');
       if (data.success) {
         setAnalyticsData(data.data);
       }
@@ -100,8 +100,7 @@ export default function EnhancedFinancePage() {
         ...(filters.statuses?.length > 0 && { statuses: filters.statuses.join(',') }),
       });
 
-      const response = await fetch(`/api/finance?${params}`);
-      const data = await response.json();
+      const { data } = await api.get(`/finance?${params}`);
 
       if (data.success) {
         let sortedRecords = data.data || [];
@@ -140,22 +139,63 @@ export default function EnhancedFinancePage() {
   };
 
   const handleBulkDelete = async () => {
-    if (confirm(`Delete ${selectedRecords.size} records?`)) {
-      // API call to bulk delete
+    if (!confirm(`Delete ${selectedRecords.size} records?`)) return;
+    try {
+      const { data } = await api.post('/finance/bulk-delete', { ids: Array.from(selectedRecords) });
+      alert(data.message || 'Records deleted');
       setSelectedRecords(new Set());
       fetchRecords();
+    } catch (error: any) {
+      alert(error?.response?.data?.message || 'Failed to delete records');
     }
   };
 
   const handleBulkApprove = async () => {
-    // API call to bulk approve
-    setSelectedRecords(new Set());
-    fetchRecords();
+    try {
+      const { data } = await api.post('/finance/bulk-approve', { ids: Array.from(selectedRecords) });
+      alert(data.message || 'Records approved');
+      setSelectedRecords(new Set());
+      fetchRecords();
+    } catch (error: any) {
+      alert(error?.response?.data?.message || 'Failed to approve records');
+    }
   };
 
   const handleBulkSend = async () => {
-    // API call to bulk send emails
+    const selected = records.filter(r => selectedRecords.has(r._id));
+    const results = await Promise.allSettled(selected.map(r =>
+      api.post(`/finance/${r.type === 'invoice' ? 'invoices' : 'payments'}/${r._id}/send`)
+    ));
+    const failed = results.filter(r => r.status === 'rejected').length;
+    alert(failed === 0 ? `Sent ${selected.length} emails` : `Sent ${selected.length - failed} of ${selected.length} emails; ${failed} failed`);
     setSelectedRecords(new Set());
+  };
+
+  const handleDuplicate = async (invoiceId: string) => {
+    try {
+      await api.post(`/finance/invoices/${invoiceId}/duplicate`);
+      alert('Invoice duplicated as a new draft');
+      fetchRecords();
+    } catch (error: any) {
+      alert(error?.response?.data?.message || 'Failed to duplicate invoice');
+    }
+  };
+
+  const handleDownloadPDF = async (record: any) => {
+    try {
+      const endpoint = record.type === 'invoice' ? 'invoices' : 'payments';
+      const { data } = await api.get(`/finance/${endpoint}/${record._id}/pdf`, { responseType: 'blob' });
+      const url = window.URL.createObjectURL(data);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${record.invoiceNumber || record.paymentNumber || record._id}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      window.URL.revokeObjectURL(url);
+      document.body.removeChild(a);
+    } catch (error: any) {
+      alert(error?.response?.data?.message || 'Failed to download PDF');
+    }
   };
 
   const handleRecordPayment = (invoiceId: string) => {
@@ -165,21 +205,13 @@ export default function EnhancedFinancePage() {
 
   const handleViewLedger = async (recordId: string, recordType: string) => {
     try {
-      const token = localStorage.getItem('auth-token');
-      const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5001';
       const endpoint = recordType === 'invoice' ? 'invoices' : 'payments';
-      const response = await fetch(`${API_URL}/api/finance/${endpoint}/${recordId}`, {
-        headers: { 'Authorization': `Bearer ${token}` },
-        credentials: 'include',
-      });
-      if (response.ok) {
-        const data = await response.json();
-        const accountId = data.data?.accountId || data.data?.account?._id;
-        if (accountId) {
-          router.push(`/dashboard/finance/account-ledger/${accountId}?highlight=${recordId}`);
-        } else {
-          router.push(`/dashboard/finance/account-ledger`);
-        }
+      const { data } = await api.get(`/finance/${endpoint}/${recordId}`);
+      const accountId = data.data?.accountId || data.data?.account?._id;
+      if (accountId) {
+        router.push(`/dashboard/finance/account-ledger/${accountId}?highlight=${recordId}`);
+      } else {
+        router.push(`/dashboard/finance/account-ledger`);
       }
     } catch (error) {
       console.error('Failed to fetch record:', error);
@@ -190,131 +222,56 @@ export default function EnhancedFinancePage() {
   const handleApprove = async (recordId: string, recordType: string) => {
     if (!confirm('Approve this record?')) return;
     try {
-      const token = localStorage.getItem('auth-token');
-      const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5001';
       const endpoint = recordType === 'invoice' ? 'invoices' : 'payments';
-      const response = await fetch(`${API_URL}/api/finance/${endpoint}/${recordId}/approve`, {
-        method: 'PATCH',
-        headers: { 
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`
-        },
-        credentials: 'include',
-      });
-      if (response.ok) {
-        alert('Record approved successfully');
-        fetchRecords();
-      } else {
-        const error = await response.json();
-        alert(error.message || 'Failed to approve');
-      }
-    } catch (error) {
-      console.error('Failed to approve:', error);
-      alert('Failed to approve record');
+      await api.patch(`/finance/${endpoint}/${recordId}/approve`);
+      alert('Record approved successfully');
+      fetchRecords();
+    } catch (error: any) {
+      alert(error?.response?.data?.message || 'Failed to approve record');
     }
   };
 
   const handleMarkPaid = async (invoiceId: string) => {
     if (!confirm('Mark this invoice as paid?')) return;
     try {
-      const token = localStorage.getItem('auth-token');
-      const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5001';
-      const response = await fetch(`${API_URL}/api/finance/invoices/${invoiceId}/mark-paid`, {
-        method: 'PATCH',
-        headers: { 
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`
-        },
-        credentials: 'include',
-      });
-      if (response.ok) {
-        alert('Invoice marked as paid');
-        fetchRecords();
-      } else {
-        const error = await response.json();
-        alert(error.message || 'Failed to mark as paid');
-      }
-    } catch (error) {
-      console.error('Failed to mark as paid:', error);
-      alert('Failed to mark invoice as paid');
+      await api.patch(`/finance/invoices/${invoiceId}/mark-paid`);
+      alert('Invoice marked as paid');
+      fetchRecords();
+    } catch (error: any) {
+      alert(error?.response?.data?.message || 'Failed to mark invoice as paid');
     }
   };
 
   const handleSendEmail = async (recordId: string, recordType: string) => {
     try {
-      const token = localStorage.getItem('auth-token');
-      const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5001';
       const endpoint = recordType === 'invoice' ? 'invoices' : 'payments';
-      const response = await fetch(`${API_URL}/api/finance/${endpoint}/${recordId}/send`, {
-        method: 'POST',
-        headers: { 
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`
-        },
-        credentials: 'include',
-      });
-      if (response.ok) {
-        alert('Email sent successfully');
-      } else {
-        const error = await response.json();
-        alert(error.message || 'Failed to send email');
-      }
-    } catch (error) {
-      console.error('Failed to send email:', error);
-      alert('Failed to send email');
+      await api.post(`/finance/${endpoint}/${recordId}/send`);
+      alert('Email sent successfully');
+    } catch (error: any) {
+      alert(error?.response?.data?.message || 'Failed to send email');
     }
   };
 
   const handleDelete = async (recordId: string, recordType: string) => {
     if (!confirm('Delete this record? This action cannot be undone.')) return;
     try {
-      const token = localStorage.getItem('auth-token');
-      const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5001';
       const endpoint = recordType === 'invoice' ? 'invoices' : 'payments';
-      const response = await fetch(`${API_URL}/api/finance/${endpoint}/${recordId}`, {
-        method: 'DELETE',
-        headers: { 
-          'Authorization': `Bearer ${token}`
-        },
-        credentials: 'include',
-      });
-      if (response.ok) {
-        alert('Record deleted successfully');
-        fetchRecords();
-      } else {
-        const error = await response.json();
-        alert(error.message || 'Failed to delete');
-      }
-    } catch (error) {
-      console.error('Failed to delete:', error);
-      alert('Failed to delete record');
+      await api.delete(`/finance/${endpoint}/${recordId}`);
+      alert('Record deleted successfully');
+      fetchRecords();
+    } catch (error: any) {
+      alert(error?.response?.data?.message || 'Failed to delete record');
     }
   };
 
   const handleInvoiceSubmit = async (data: any) => {
     try {
       setSubmitting(true);
-      const token = localStorage.getItem('auth-token');
-      const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5001';
-      const response = await fetch(`${API_URL}/api/finance/invoices`, {
-        method: 'POST',
-        headers: { 
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`
-        },
-        credentials: 'include',
-        body: JSON.stringify(data),
-      });
-      if (response.ok) {
-        setShowInvoiceForm(false);
-        fetchRecords();
-      } else {
-        const error = await response.json();
-        alert(error.message || 'Failed to create invoice');
-      }
-    } catch (error) {
-      console.error('Failed to create invoice:', error);
-      alert('Failed to create invoice');
+      await api.post('/finance/invoices', data);
+      setShowInvoiceForm(false);
+      fetchRecords();
+    } catch (error: any) {
+      alert(error?.response?.data?.message || 'Failed to create invoice');
     } finally {
       setSubmitting(false);
     }
@@ -323,27 +280,11 @@ export default function EnhancedFinancePage() {
   const handlePaymentSubmit = async (data: any) => {
     try {
       setSubmitting(true);
-      const token = localStorage.getItem('auth-token');
-      const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5001';
-      const response = await fetch(`${API_URL}/api/finance/payments`, {
-        method: 'POST',
-        headers: { 
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`
-        },
-        credentials: 'include',
-        body: JSON.stringify(data),
-      });
-      if (response.ok) {
-        setShowPaymentForm(false);
-        fetchRecords();
-      } else {
-        const error = await response.json();
-        alert(error.message || 'Failed to create payment');
-      }
-    } catch (error) {
-      console.error('Failed to create payment:', error);
-      alert('Failed to create payment');
+      await api.post('/finance/payments', data);
+      setShowPaymentForm(false);
+      fetchRecords();
+    } catch (error: any) {
+      alert(error?.response?.data?.message || 'Failed to create payment');
     } finally {
       setSubmitting(false);
     }
@@ -564,9 +505,9 @@ export default function EnhancedFinancePage() {
                               recordType={record.type}
                               status={record.status}
                               onView={() => router.push(`/dashboard/finance/invoices/${record._id}`)}
-                              onDownloadPDF={() => window.open(`/api/finance/${record.type === 'invoice' ? 'invoices' : 'payments'}/${record._id}/pdf`, '_blank')}
+                              onDownloadPDF={() => handleDownloadPDF(record)}
                               onSendEmail={() => handleSendEmail(record._id, record.type)}
-                              onDuplicate={() => {}}
+                              onDuplicate={record.type === 'invoice' ? () => handleDuplicate(record._id) : undefined}
                               onMarkPaid={record.type === 'invoice' ? () => handleMarkPaid(record._id) : undefined}
                               onRecordPayment={record.type === 'invoice' ? () => handleRecordPayment(record._id) : undefined}
                               onViewLedger={() => handleViewLedger(record._id, record.type)}

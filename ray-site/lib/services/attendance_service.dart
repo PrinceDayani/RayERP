@@ -1,3 +1,5 @@
+import 'dart:math' show Random;
+
 import 'package:flutter/foundation.dart';
 
 import '../models/attendance_record.dart';
@@ -54,21 +56,45 @@ class AttendanceService {
     );
   }
 
+  static final _random = Random.secure();
+
+  /// A fresh key for one check-in or check-out. Retries reuse it, so a mark the server already saved
+  /// (say the reply timed out) is answered with that record instead of "Already checked in".
+  static String newRequestId() =>
+      List.generate(16, (_) => _random.nextInt(256).toRadixString(16).padLeft(2, '0')).join();
+
   /// [capturedAt] marks an entry recorded without network; the server then uses that time.
-  Future<AttendanceRecord> checkIn(AttendanceLocation location, {DateTime? capturedAt}) =>
-      _mark('/attendance/checkin', location, capturedAt);
-
-  Future<AttendanceRecord> checkOut(AttendanceLocation location, {DateTime? capturedAt}) =>
-      _mark('/attendance/checkout', location, capturedAt);
-
-  Future<AttendanceRecord> _mark(String path, AttendanceLocation location, DateTime? capturedAt) async {
-    final data = await _api.post(path, {
-      'location': location.toRequestJson(),
-      if (capturedAt != null) 'capturedAt': capturedAt.toUtc().toIso8601String(),
-    }) as Map<String, dynamic>;
+  Future<AttendanceRecord> mark(
+    MarkKind kind,
+    AttendanceLocation location, {
+    required String requestId,
+    DateTime? capturedAt,
+  }) async {
+    final data = await _api.post(
+      kind == MarkKind.checkIn ? '/attendance/checkin' : '/attendance/checkout',
+      {
+        'location': location.toRequestJson(),
+        if (capturedAt != null) 'capturedAt': capturedAt.toUtc().toIso8601String(),
+      },
+      headers: {'Idempotency-Key': requestId},
+    ) as Map<String, dynamic>;
     revision.value++;
     return AttendanceRecord.fromJson(data['attendance'] as Map<String, dynamic>);
   }
+
+  /// Attaches the stamped photo at [filePath] to the check-in or check-out sent with [requestId].
+  Future<void> uploadPhoto(String filePath, {required String requestId}) async {
+    await _api.postFile(
+      '/attendance/photo',
+      field: 'photo',
+      filePath: filePath,
+      headers: {'Idempotency-Key': requestId},
+    );
+  }
+
+  /// The photo sent with a record's check-in or check-out, for approvers.
+  Future<Uint8List> photo(String recordId, MarkKind kind) =>
+      _api.getBytes('/attendance/$recordId/photo/${kind == MarkKind.checkIn ? 'checkin' : 'checkout'}');
 
   Future<void> request({
     required DateTime day,

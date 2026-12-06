@@ -11,6 +11,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Plus, Trash2 } from "lucide-react";
 import { BudgetCategory, BudgetItem, BudgetTemplate, Currency } from "@/types/budget";
 import { formatCurrency } from "@/utils/currency";
+import api from "@/lib/api/api";
 
 interface BudgetDialogProps {
   open: boolean;
@@ -49,25 +50,14 @@ export default function BudgetDialog({ open, onOpenChange, onSuccess, projectId,
     if (!projectId) return;
     
     try {
-      const token = localStorage.getItem('auth-token');
-      if (!token) return;
-
-      const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/projects/${projectId}`, {
-        headers: {
-          'Authorization': `Bearer ${token}`
-        }
-      });
-      
-      if (response.ok) {
-        const data = await response.json();
-        const project = data.data || data;
-        if (project && project._id) {
-          setFormData(prev => ({
-            ...prev,
-            projectId: project._id,
-            projectName: project.name || 'Unnamed Project'
-          }));
-        }
+      const { data } = await api.get(`/projects/${projectId}`);
+      const project = data.data || data;
+      if (project && project._id) {
+        setFormData(prev => ({
+          ...prev,
+          projectId: project._id,
+          projectName: project.name || 'Unnamed Project'
+        }));
       }
     } catch (error) {
       console.error('Error fetching project:', error);
@@ -100,35 +90,24 @@ export default function BudgetDialog({ open, onOpenChange, onSuccess, projectId,
     if (!budgetId || !projectId) return;
     
     try {
-      const token = localStorage.getItem('auth-token');
-      if (!token) return;
-
-      const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/projects/${projectId}/budget/${budgetId}`, {
-        headers: {
-          'Authorization': `Bearer ${token}`
-        }
-      });
+      const { data } = await api.get(`/projects/${projectId}/budget/${budgetId}`);
+      const budget = data.data || data;
       
-      if (response.ok) {
-        const data = await response.json();
-        const budget = data.data || data;
-        
-        setFormData(prev => ({
-          ...prev,
-          totalBudget: budget.totalBudget || 0,
-          currency: budget.currency || 'INR'
-        }));
-        
-        if (budget.categories) {
-          setCategories(budget.categories.map((cat: any) => ({
-            ...cat,
-            _id: cat._id || Math.random().toString(36).substr(2, 9),
-            items: cat.items?.map((item: any) => ({
-              ...item,
-              _id: item._id || Math.random().toString(36).substr(2, 9)
-            })) || []
-          })));
-        }
+      setFormData(prev => ({
+        ...prev,
+        totalBudget: budget.totalBudget || 0,
+        currency: budget.currency || 'INR'
+      }));
+      
+      if (budget.categories) {
+        setCategories(budget.categories.map((cat: any) => ({
+          ...cat,
+          _id: cat._id || Math.random().toString(36).substr(2, 9),
+          items: cat.items?.map((item: any) => ({
+            ...item,
+            _id: item._id || Math.random().toString(36).substr(2, 9)
+          })) || []
+        })));
       }
     } catch (error) {
       console.error('Error fetching budget:', error);
@@ -137,19 +116,8 @@ export default function BudgetDialog({ open, onOpenChange, onSuccess, projectId,
 
   const fetchTemplates = async () => {
     try {
-      const token = localStorage.getItem('auth-token');
-      if (!token) return;
-
-      const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/budget-templates`, {
-        headers: {
-          'Authorization': `Bearer ${token}`
-        }
-      });
-      
-      if (response.ok) {
-        const data = await response.json();
-        setTemplates(data.data || []);
-      }
+      const { data } = await api.get('/budget-templates');
+      setTemplates(data.data || []);
     } catch (error) {
       console.error("Error fetching templates:", error);
       setTemplates([]);
@@ -295,46 +263,19 @@ export default function BudgetDialog({ open, onOpenChange, onSuccess, projectId,
         }))
       };
 
-      const token = localStorage.getItem('auth-token');
-      if (!token) {
-        alert('Authentication required. Please login again.');
-        return;
-      }
-
       const url = editMode && budgetId 
-        ? `${process.env.NEXT_PUBLIC_API_URL}/api/projects/${formData.projectId}/budget/${budgetId}`
-        : `${process.env.NEXT_PUBLIC_API_URL}/api/projects/${formData.projectId}/budget`;
+        ? `/projects/${formData.projectId}/budget/${budgetId}`
+        : `/projects/${formData.projectId}/budget`;
       
-      const response = await fetch(url, {
-        method: editMode ? 'PUT' : 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`
-        },
-        body: JSON.stringify(budgetData)
-      });
-
-      const result = await response.json();
-
-      if (!response.ok) {
-        throw new Error(result.message || `Failed to ${editMode ? 'update' : 'create'} budget`);
-      }
+      const { data: result } = editMode
+        ? await api.put(url, budgetData)
+        : await api.post(url, budgetData);
       
       // If sendForApproval is checked and we just created a budget, submit it
       if (!editMode && sendForApproval && result.data?._id) {
         try {
-          const submitResponse = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/projects/${formData.projectId}/budget/${result.data._id}/submit`, {
-            method: 'POST',
-            headers: {
-              'Authorization': `Bearer ${token}`
-            }
-          });
-          
-          if (submitResponse.ok) {
-            alert('Budget created and sent for approval successfully!');
-          } else {
-            alert('Budget created but failed to send for approval');
-          }
+          await api.post(`/projects/${formData.projectId}/budget/${result.data._id}/submit`);
+          alert('Budget created and sent for approval successfully!');
         } catch (submitError) {
           console.error('Error submitting for approval:', submitError);
           alert('Budget created but failed to send for approval');
@@ -347,7 +288,7 @@ export default function BudgetDialog({ open, onOpenChange, onSuccess, projectId,
       onOpenChange(false);
     } catch (error: any) {
       console.error(`Error ${editMode ? 'updating' : 'creating'} budget:`, error);
-      alert(`Failed to ${editMode ? 'update' : 'create'} budget: ${error.message}`);
+      alert(`Failed to ${editMode ? 'update' : 'create'} budget: ${error?.response?.data?.message || error.message}`);
     } finally {
       setLoading(false);
     }

@@ -35,7 +35,7 @@ export interface ITransaction extends Document {
 const transactionEntrySchema = new Schema<ITransactionEntry>({
   accountId: { 
     type: Schema.Types.ObjectId, 
-    ref: 'Account', 
+    ref: 'ChartOfAccount', 
     required: [true, 'Account ID is required'] 
   },
   accountName: { 

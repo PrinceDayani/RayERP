@@ -121,7 +121,7 @@ export function UserRoleAssignment({ isLoading }: UserRoleAssignmentProps) {
 
     setIsSaving(true);
     try {
-      const updatedUser = await adminAPI.assignRolesToUser(user._id, rolesToAssign);
+      const updatedUser = await adminAPI.assignRoleToUser(user._id, rolesToAssign[0]);
       
       setUsers(prevUsers => 
         prevUsers.map(u => 

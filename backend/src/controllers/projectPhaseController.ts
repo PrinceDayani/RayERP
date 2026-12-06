@@ -10,6 +10,7 @@ import { WorkflowEngine } from '../services/workflowEngine';
 import { WorkflowProjectIntegration } from '../services/workflowProjectIntegration';
 import { canManageWorkflows } from '../middleware/rbac.middleware';
 import { logger } from '../utils/logger';
+import { emitToProjectAudience } from '../middleware/projectAccess.middleware';
 
 const isInvalidId = (id: any) => !id || !mongoose.isValidObjectId(String(id));
 
@@ -98,7 +99,7 @@ export const createProjectPhase = async (req: Request, res: Response) => {
     });
 
     const { io } = await import('../server');
-    io.emit('project:phases:updated', { projectId: project._id.toString() });
+    await emitToProjectAudience(io, project, 'project:phases:updated', { projectId: project._id.toString() });
 
     res.status(201).json({ success: true, data: phase });
   } catch (error: any) {
@@ -142,7 +143,7 @@ export const reorderProjectPhases = async (req: Request, res: Response) => {
     const updated = await ProjectPhase.find({ project: req.params.id }).sort({ order: 1 }).lean();
 
     const { io } = await import('../server');
-    io.emit('project:phases:updated', { projectId: req.params.id });
+    await emitToProjectAudience(io, req.params.id, 'project:phases:updated', { projectId: req.params.id });
 
     res.json({ success: true, data: updated });
   } catch (error: any) {
@@ -221,7 +222,7 @@ export const updatePhase = async (req: Request, res: Response) => {
     await phase.save();
 
     const { io } = await import('../server');
-    io.emit('project:phases:updated', { projectId: phase.project.toString() });
+    await emitToProjectAudience(io, phase.project, 'project:phases:updated', { projectId: phase.project.toString() });
 
     res.json({ success: true, data: phase });
   } catch (error: any) {
@@ -264,7 +265,7 @@ export const updatePhaseMilestones = async (req: Request, res: Response) => {
     await phase.save();
 
     const { io } = await import('../server');
-    io.emit('project:phases:updated', { projectId: phase.project.toString() });
+    await emitToProjectAudience(io, phase.project, 'project:phases:updated', { projectId: phase.project.toString() });
 
     res.json({ success: true, data: phase });
   } catch (error: any) {
@@ -308,7 +309,7 @@ export const deletePhase = async (req: Request, res: Response) => {
     await phase.deleteOne();
 
     const { io } = await import('../server');
-    io.emit('project:phases:updated', { projectId: phase.project.toString() });
+    await emitToProjectAudience(io, phase.project, 'project:phases:updated', { projectId: phase.project.toString() });
 
     res.json({ success: true, message: 'Phase deleted' });
   } catch (error: any) {
@@ -342,7 +343,7 @@ export const submitPhaseForReview = async (req: Request, res: Response) => {
     );
 
     const { io } = await import('../server');
-    io.emit('project:phases:updated', { projectId: phase.project.toString() });
+    await emitToProjectAudience(io, phase.project, 'project:phases:updated', { projectId: phase.project.toString() });
 
     res.json({ success: true, data: { phase, workflowInstance } });
   } catch (error: any) {
@@ -433,7 +434,7 @@ export const reviewPhase = async (req: Request, res: Response) => {
       .lean();
 
     const { io } = await import('../server');
-    io.emit('project:phases:updated', { projectId: phase.project.toString() });
+    await emitToProjectAudience(io, phase.project, 'project:phases:updated', { projectId: phase.project.toString() });
 
     res.json({ success: true, data: { phase: refreshed, workflowInstance: updated } });
   } catch (error: any) {
@@ -469,7 +470,7 @@ export const withdrawPhaseReview = async (req: Request, res: Response) => {
     const refreshed = await ProjectPhase.findById(phase._id).lean();
 
     const { io } = await import('../server');
-    io.emit('project:phases:updated', { projectId: phase.project.toString() });
+    await emitToProjectAudience(io, phase.project, 'project:phases:updated', { projectId: phase.project.toString() });
 
     res.json({ success: true, data: refreshed });
   } catch (error: any) {

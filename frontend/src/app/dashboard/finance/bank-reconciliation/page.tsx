@@ -13,9 +13,9 @@ import { Textarea } from '@/components/ui/textarea';
 import { useToast } from '@/hooks/use-toast';
 import { CheckCircle, Upload, History, FileSpreadsheet, BarChart3, Search, Printer, AlertCircle } from 'lucide-react';
 import { bankReconciliationApi } from '@/lib/api/finance/reportingApi';
+import api from '@/lib/api/api';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts';
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL  || process.env.BACKEND_URL;
 
 export default function BankReconciliationPage() {
   const [accounts, setAccounts] = useState<any[]>([]);
@@ -63,10 +63,7 @@ export default function BankReconciliationPage() {
 
   const fetchBankAccounts = async () => {
     try {
-      const res = await fetch(`${API_URL}/api/general-ledger/accounts`, {
-        headers: { Authorization: `Bearer ${localStorage.getItem('auth-token')}` }
-      });
-      const data = await res.json();
+      const { data } = await api.get('/general-ledger/accounts');
       setAccounts((data.accounts || []).filter((a: any) => a.type === 'asset' && a.name.toLowerCase().includes('bank')));
     } catch (error) {
       console.error('Error:', error);

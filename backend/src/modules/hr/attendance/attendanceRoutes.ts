@@ -1,4 +1,5 @@
-import { Router } from 'express';
+import { Request, Router } from 'express';
+import rateLimit from 'express-rate-limit';
 import {
   getAllAttendance,
   getMyAttendance,
@@ -7,6 +8,9 @@ import {
   getAttendanceById,
   checkIn,
   checkOut,
+  receiveAttendancePhoto,
+  uploadAttendancePhoto,
+  getAttendancePhoto,
   getAttendanceStats,
   getTodayStats,
   requestAttendance,
@@ -21,6 +25,16 @@ import { requireAttendancePermission, requireManagerPermission } from './attenda
 
 const router = Router();
 
+// Keyed by account rather than IP: a whole site's phones can share one carrier IP.
+const photoUploadLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 30,
+  keyGenerator: (req: Request) => String(req.user?._id ?? req.ip),
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { message: 'Too many photo uploads. Please try again later.' }
+});
+
 router.use(protect);
 
 // View permissions - all employees can view attendance
@@ -33,6 +47,8 @@ router.get('/me', getMyAttendance);
 router.get('/pending', requireManagerPermission('attendance.edit'), getPendingAttendance);
 // Today's check-ins (with locations) and active employees not yet marked, for supervisors
 router.get('/team-today', requireManagerPermission('attendance.edit'), getTeamToday);
+// Check-in / check-out photo (kind = checkin | checkout) of someone in the approver's scope
+router.get('/:id/photo/:kind', requireManagerPermission('attendance.edit'), getAttendancePhoto);
 router.get('/:id', requirePermission('attendance.view'), getAttendanceById);
 
 // Mark/Request attendance - employees can request attendance (needs approval)
@@ -40,6 +56,9 @@ router.post('/mark', requireAttendancePermission('attendance.mark', true), reque
 router.post('/request', requireAttendancePermission('attendance.mark', true), requestAttendance);
 router.post('/checkin', requireAttendancePermission('attendance.mark', true), checkIn);
 router.post('/checkout', requireAttendancePermission('attendance.mark', true), checkOut);
+// Stamped photo (multipart field 'photo', JPEG/PNG/WebP up to 5 MB) for the caller's own check-in or
+// check-out, matched by the Idempotency-Key header that mark was sent with
+router.post('/photo', requireAttendancePermission('attendance.mark', true), photoUploadLimiter, receiveAttendancePhoto, uploadAttendancePhoto);
 
 // Approve attendance requests - only managers
 router.put('/:id/approve', requireManagerPermission('attendance.edit'), approveAttendance);

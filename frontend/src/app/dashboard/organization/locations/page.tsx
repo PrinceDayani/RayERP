@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import toast from "react-hot-toast";
-import { Loader2, MapPin, Pencil, Plus, Trash2 } from "lucide-react";
+import { Crosshair, Loader2, MapPin, Pencil, Plus, Trash2 } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -18,8 +18,9 @@ import {
 } from "@/components/ui/alert-dialog";
 import {
   errorMessage, organizationAPI,
-  type LocationInput, type LocationType, type OrganizationAddress, type OrganizationLocation
+  type LocationGeofence, type LocationInput, type LocationType, type OrganizationAddress, type OrganizationLocation
 } from "@/lib/api/organizationAPI";
+import { getBrowserPosition } from "@/lib/utils";
 import { useCanManageOrganization } from "../_components/useCanManageOrganization";
 
 const TYPE_LABELS: Record<LocationType, string> = {
@@ -40,13 +41,37 @@ const ADDRESS_FIELDS: { key: keyof OrganizationAddress; label: string; wide?: bo
 
 const emptyLocation = (): LocationInput => ({ name: "", code: "", type: "branch", address: {}, phone: "", email: "", active: true });
 
+// Geofence inputs as typed; all three empty means no geofence.
+type FenceDraft = { lat: string; lng: string; radius: string };
+
+const fenceDraftOf = (l?: OrganizationLocation): FenceDraft => ({
+  lat: l?.geofence ? String(l.geofence.lat) : "",
+  lng: l?.geofence ? String(l.geofence.lng) : "",
+  radius: l?.geofence ? String(l.geofence.radiusMeters) : "",
+});
+
+// The geofence to send, null to clear it, or an error message.
+const readFence = (f: FenceDraft): { geofence: LocationGeofence | null } | { error: string } => {
+  const filled = [f.lat, f.lng, f.radius].map(v => v.trim() !== "");
+  if (!filled.some(Boolean)) return { geofence: null };
+  if (!filled.every(Boolean)) return { error: "Enter latitude, longitude and radius, or leave all three empty" };
+  const lat = Number(f.lat), lng = Number(f.lng), radiusMeters = Number(f.radius);
+  if (!Number.isFinite(lat) || lat < -90 || lat > 90) return { error: "Latitude must be between -90 and 90" };
+  if (!Number.isFinite(lng) || lng < -180 || lng > 180) return { error: "Longitude must be between -180 and 180" };
+  if (!Number.isFinite(radiusMeters) || radiusMeters < 10 || radiusMeters > 100000) {
+    return { error: "Radius must be between 10 and 100000 metres" };
+  }
+  return { geofence: { lat, lng, radiusMeters: Math.round(radiusMeters) } };
+};
+
 const oneLine = (a: Partial<OrganizationAddress>) => [a.line1, a.city, a.state].filter(Boolean).join(", ");
 
 export default function LocationsPage() {
   const canManage = useCanManageOrganization();
   const [locations, setLocations] = useState<OrganizationLocation[] | null>(null);
-  const [draft, setDraft] = useState<{ id?: string; fields: LocationInput } | null>(null);
+  const [draft, setDraft] = useState<{ id?: string; fields: LocationInput; fence: FenceDraft } | null>(null);
   const [saving, setSaving] = useState(false);
+  const [locating, setLocating] = useState(false);
   const [deleting, setDeleting] = useState<OrganizationLocation | null>(null);
 
   const load = useCallback(async () => {
@@ -62,10 +87,15 @@ export default function LocationsPage() {
 
   const save = async () => {
     if (!draft) return;
+    const fence = readFence(draft.fence);
+    if ("error" in fence) {
+      toast.error(fence.error);
+      return;
+    }
     setSaving(true);
     try {
-      if (draft.id) await organizationAPI.updateLocation(draft.id, draft.fields);
-      else await organizationAPI.createLocation(draft.fields);
+      if (draft.id) await organizationAPI.updateLocation(draft.id, { ...draft.fields, geofence: fence.geofence });
+      else await organizationAPI.createLocation({ ...draft.fields, ...(fence.geofence ? { geofence: fence.geofence } : {}) });
       toast.success(draft.id ? "Location updated" : "Location added");
       setDraft(null);
       await load();
@@ -92,6 +122,29 @@ export default function LocationsPage() {
   const setField = <K extends keyof LocationInput>(key: K, value: LocationInput[K]) =>
     setDraft(prev => prev && { ...prev, fields: { ...prev.fields, [key]: value } });
 
+  const setFence = (key: keyof FenceDraft, value: string) =>
+    setDraft(prev => prev && { ...prev, fence: { ...prev.fence, [key]: value } });
+
+  const fillFromCurrentPosition = async () => {
+    setLocating(true);
+    try {
+      const position = await getBrowserPosition();
+      setDraft(prev => prev && {
+        ...prev,
+        fence: {
+          lat: position.lat.toFixed(6),
+          lng: position.lng.toFixed(6),
+          radius: prev.fence.radius || "200",
+        },
+      });
+      toast.success(`Location captured (accuracy ${Math.round(position.accuracy)} m)`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not get your location");
+    } finally {
+      setLocating(false);
+    }
+  };
+
   return (
     <Card>
       <CardHeader className="pb-3">
@@ -101,7 +154,7 @@ export default function LocationsPage() {
             <CardDescription>Where employees are posted. Renaming a location updates the employees posted there.</CardDescription>
           </div>
           {canManage && (
-            <Button size="sm" className="gap-1.5" onClick={() => setDraft({ fields: emptyLocation() })}>
+            <Button size="sm" className="gap-1.5" onClick={() => setDraft({ fields: emptyLocation(), fence: fenceDraftOf() })}>
               <Plus className="h-4 w-4" /> Add location
             </Button>
           )}
@@ -124,6 +177,9 @@ export default function LocationsPage() {
                       {l.code && <span className="text-xs text-muted-foreground">{l.code}</span>}
                     </div>
                     <p className="mt-1 truncate text-xs text-muted-foreground">{oneLine(l.address) || "No address"}</p>
+                    {l.geofence && (
+                      <p className="mt-0.5 text-xs text-muted-foreground">Geofence: {l.geofence.radiusMeters} m</p>
+                    )}
                   </div>
                   <Badge variant="outline" className="shrink-0">{TYPE_LABELS[l.type]}</Badge>
                 </div>
@@ -134,7 +190,7 @@ export default function LocationsPage() {
                   {canManage && (
                     <div className="flex">
                       <Button variant="ghost" size="icon" aria-label={`Edit ${l.name}`}
-                        onClick={() => setDraft({ id: l._id, fields: { name: l.name, code: l.code || "", type: l.type, address: { ...l.address }, phone: l.phone || "", email: l.email || "", active: l.active } })}>
+                        onClick={() => setDraft({ id: l._id, fields: { name: l.name, code: l.code || "", type: l.type, address: { ...l.address }, phone: l.phone || "", email: l.email || "", active: l.active }, fence: fenceDraftOf(l) })}>
                         <Pencil className="h-4 w-4" />
                       </Button>
                       <Button variant="ghost" size="icon" aria-label={`Delete ${l.name}`} onClick={() => setDeleting(l)}>
@@ -190,6 +246,33 @@ export default function LocationsPage() {
               <div className="space-y-1.5">
                 <Label htmlFor="loc-email">Email</Label>
                 <Input id="loc-email" value={draft.fields.email || ""} onChange={e => setField("email", e.target.value)} />
+              </div>
+              <div className="space-y-2 rounded-md border p-3 sm:col-span-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <Label>Attendance geofence</Label>
+                  <Button type="button" variant="outline" size="sm" className="gap-1.5" onClick={fillFromCurrentPosition} disabled={locating}>
+                    {locating ? <Loader2 className="h-4 w-4 animate-spin" /> : <Crosshair className="h-4 w-4" />}
+                    Use my current location
+                  </Button>
+                </div>
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="loc-lat" className="text-xs">Latitude</Label>
+                    <Input id="loc-lat" inputMode="decimal" value={draft.fence.lat} onChange={e => setFence("lat", e.target.value)} />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="loc-lng" className="text-xs">Longitude</Label>
+                    <Input id="loc-lng" inputMode="decimal" value={draft.fence.lng} onChange={e => setFence("lng", e.target.value)} />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="loc-radius" className="text-xs">Radius (metres)</Label>
+                    <Input id="loc-radius" type="number" min={10} max={100000} value={draft.fence.radius} onChange={e => setFence("radius", e.target.value)} />
+                  </div>
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  Check-ins and check-outs farther than the radius from this point are still accepted, but flagged
+                  &ldquo;Outside work location&rdquo; for the approver. Leave all three empty for no geofence.
+                </p>
               </div>
               <label className="flex items-center gap-2 text-sm sm:col-span-2">
                 <Switch checked={draft.fields.active} onCheckedChange={v => setField("active", v)} />

@@ -241,7 +241,7 @@ JournalEntrySchema.post('save', async function(doc: IJournalEntry) {
       if (!account) continue;
       
       // Calculate balance based on account type
-      const isDebitNormal = ['asset', 'expense'].includes(account.type);
+      const isDebitNormal = ['ASSET', 'EXPENSE'].includes(String(account.type).toUpperCase());
       const balance = isDebitNormal ? line.debit - line.credit : line.credit - line.debit;
       
       ledgerEntries.push({

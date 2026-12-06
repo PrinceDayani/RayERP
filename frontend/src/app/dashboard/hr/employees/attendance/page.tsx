@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
+import { useSocket } from '@/hooks/useSocket';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -16,12 +17,17 @@ import {
   XCircle, 
   Plus,
   ArrowLeft,
-  BarChart3
+  BarChart3,
+  Camera,
+  MapPin,
+  Loader2
 } from 'lucide-react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { toast } from '@/components/ui/use-toast';
 import Link from 'next/link';
-import attendanceAPI, { TodayStats } from '@/lib/api/hr/attendanceAPI';
+import attendanceAPI, { TodayStats, PendingAttendance, AttendanceLocation } from '@/lib/api/hr/attendanceAPI';
+import { unwrapResponse } from '@/lib/api/unwrap';
+import { getBrowserPosition } from '@/lib/utils';
 import employeeAPI from '@/lib/api/hr/employeesAPI';
 import { getProjectsMinimal } from '@/lib/api/projectsAPI';
 import { organizationAPI } from '@/lib/api/organizationAPI';
@@ -51,10 +57,13 @@ interface Employee {
   firstName: string;
   lastName: string;
   employeeId: string;
+  // The linked User id; marks on one's own record must carry a location.
+  user?: string;
 }
 
 const AttendanceManagement = () => {
   const { user, isAuthenticated } = useAuth();
+  const socket = useSocket();
   const [attendance, setAttendance] = useState<AttendanceRecord[]>([]);
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [loading, setLoading] = useState(true);
@@ -81,6 +90,15 @@ const AttendanceManagement = () => {
     totalHours: 0,
     averageHours: 0
   });
+  const [pending, setPending] = useState<PendingAttendance[]>([]);
+  // False once /attendance/pending answers 403: the caller reviews nobody's attendance.
+  const [canReview, setCanReview] = useState(true);
+  const [marking, setMarking] = useState<string | null>(null);
+  const [reviewing, setReviewing] = useState<string | null>(null);
+  const [rejecting, setRejecting] = useState<PendingAttendance | null>(null);
+  const [rejectionReason, setRejectionReason] = useState('');
+  const [photo, setPhoto] = useState<{ url: string; title: string } | null>(null);
+  const [photoLoading, setPhotoLoading] = useState<string | null>(null);
   const [todayStats, setTodayStats] = useState<TodayStats>({
     totalEmployees: 0,
     presentToday: 0,
@@ -98,6 +116,13 @@ const AttendanceManagement = () => {
       fetchTodayStats();
     }
   }, [isAuthenticated, selectedDate, selectedEmployee]);
+
+  useEffect(() => {
+    if (isAuthenticated) fetchPending();
+  }, [isAuthenticated]);
+
+  // Object URLs of viewed photos are released when the dialog closes.
+  useEffect(() => () => { if (photo) URL.revokeObjectURL(photo.url); }, [photo]);
 
   useEffect(() => {
     if (!isAuthenticated) return;
@@ -132,7 +157,7 @@ const AttendanceManagement = () => {
 
   // Socket event listeners for real-time updates
   useEffect(() => {
-    if (!isAuthenticated) return;
+    if (!isAuthenticated || !socket) return;
 
     // Listen for attendance events
     const handleAttendanceUpdate = () => {
@@ -140,22 +165,18 @@ const AttendanceManagement = () => {
       fetchAttendance();
     };
 
-    // Add event listeners if socket is available
-    if (typeof window !== 'undefined' && (window as any).io) {
-      const socket = (window as any).io();
-      socket.on('attendance:checkin', handleAttendanceUpdate);
-      socket.on('attendance:checkout', handleAttendanceUpdate);
-      socket.on('attendance:marked', handleAttendanceUpdate);
-      socket.on('attendance:updated', handleAttendanceUpdate);
+    socket.on('attendance:checkin', handleAttendanceUpdate);
+    socket.on('attendance:checkout', handleAttendanceUpdate);
+    socket.on('attendance:marked', handleAttendanceUpdate);
+    socket.on('attendance:updated', handleAttendanceUpdate);
 
-      return () => {
-        socket.off('attendance:checkin', handleAttendanceUpdate);
-        socket.off('attendance:checkout', handleAttendanceUpdate);
-        socket.off('attendance:marked', handleAttendanceUpdate);
-        socket.off('attendance:updated', handleAttendanceUpdate);
-      };
-    }
-  }, [isAuthenticated]);
+    return () => {
+      socket.off('attendance:checkin', handleAttendanceUpdate);
+      socket.off('attendance:checkout', handleAttendanceUpdate);
+      socket.off('attendance:marked', handleAttendanceUpdate);
+      socket.off('attendance:updated', handleAttendanceUpdate);
+    };
+  }, [isAuthenticated, socket]);
 
   const refreshData = async () => {
     setLoading(true);
@@ -184,7 +205,7 @@ const AttendanceManagement = () => {
 
   const fetchEmployees = async () => {
     try {
-      const data = await employeeAPI.getAll();
+      const data = unwrapResponse(await employeeAPI.getAll({ status: 'active', limit: 200 }));
       setEmployees(Array.isArray(data) ? data : []);
     } catch (error: any) {
       console.error('Error fetching employees:', error);
@@ -274,38 +295,110 @@ const AttendanceManagement = () => {
     }
   };
 
-  const handleCheckIn = async (employeeId: string) => {
+  const fetchPending = async () => {
     try {
-      await attendanceAPI.checkIn(employeeId);
-      toast({
-        title: "Success",
-        description: "Check-in recorded successfully"
-      });
-      await Promise.all([fetchAttendance(), fetchStats(), fetchTodayStats()]);
+      const { data } = await attendanceAPI.getPending();
+      setPending(data);
+      setCanReview(true);
     } catch (error: any) {
+      if (error.response?.status === 403) {
+        setCanReview(false);
+        setPending([]);
+        return;
+      }
       toast({
         title: "Error",
-        description: error.response?.data?.message || "Failed to check in",
+        description: error.response?.data?.message || "Failed to fetch pending attendance",
         variant: "destructive"
       });
     }
   };
 
-  const handleCheckOut = async (employeeId: string) => {
+  // Marking one's own attendance needs the browser's location; marking someone else does not.
+  const isOwnEmployee = (employeeId: string) =>
+    !!user?._id && employees.some(e => e._id === employeeId && e.user === user._id);
+
+  const markWithLocation = async (employeeId: string, kind: 'in' | 'out') => {
+    setMarking(employeeId);
     try {
-      await attendanceAPI.checkOut(employeeId);
+      const location = isOwnEmployee(employeeId) ? await getBrowserPosition() : undefined;
+      const result = kind === 'in'
+        ? await attendanceAPI.checkIn(employeeId, location)
+        : await attendanceAPI.checkOut(employeeId, location);
       toast({
         title: "Success",
-        description: "Check-out recorded successfully"
+        description: result?.message || (kind === 'in' ? "Check-in recorded" : "Check-out recorded")
       });
-      await Promise.all([fetchAttendance(), fetchStats(), fetchTodayStats()]);
+      await Promise.all([fetchAttendance(), fetchStats(), fetchTodayStats(), fetchPending()]);
+    } catch (error: any) {
+      toast({
+        title: kind === 'in' ? "Check-in failed" : "Check-out failed",
+        description: error.response?.data?.message || error.message || (kind === 'in' ? "Failed to check in" : "Failed to check out"),
+        variant: "destructive"
+      });
+    } finally {
+      setMarking(null);
+    }
+  };
+
+  const handleCheckIn = (employeeId: string) => markWithLocation(employeeId, 'in');
+
+  const handleCheckOut = (employeeId: string) => markWithLocation(employeeId, 'out');
+
+  const handleReview = async (record: PendingAttendance, action: 'approve' | 'reject', reason?: string) => {
+    setReviewing(record._id);
+    try {
+      const result = await attendanceAPI.approve(record._id, action, reason);
+      toast({ title: "Success", description: result?.message || `Attendance ${action === 'approve' ? 'approved' : 'rejected'}` });
+      setRejecting(null);
+      setRejectionReason('');
+      await Promise.all([fetchPending(), fetchAttendance(), fetchTodayStats()]);
     } catch (error: any) {
       toast({
         title: "Error",
-        description: error.response?.data?.message || "Failed to check out",
+        description: error.response?.data?.message || "Failed to process attendance request",
         variant: "destructive"
       });
+    } finally {
+      setReviewing(null);
     }
+  };
+
+  const showPhoto = async (record: PendingAttendance, kind: 'checkin' | 'checkout') => {
+    const key = `${record._id}-${kind}`;
+    setPhotoLoading(key);
+    try {
+      const blob = await attendanceAPI.getPhoto(record._id, kind);
+      const name = record.employee ? `${record.employee.firstName} ${record.employee.lastName}` : 'Employee';
+      setPhoto({ url: URL.createObjectURL(blob), title: `${name}: ${kind === 'checkin' ? 'check-in' : 'check-out'} photo` });
+    } catch (error: any) {
+      toast({
+        title: "Error",
+        description: error.response?.status === 404 ? "Photo not found" : "Failed to load photo",
+        variant: "destructive"
+      });
+    } finally {
+      setPhotoLoading(null);
+    }
+  };
+
+  const formatDistance = (meters: number) =>
+    meters >= 1000 ? `${(meters / 1000).toFixed(1)} km` : `${meters} m`;
+
+  const renderFix = (label: string, fix?: AttendanceLocation) => {
+    if (!fix) return null;
+    return (
+      <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+        <MapPin className="h-3 w-3" />
+        <span>{label}</span>
+        {typeof fix.distanceMeters === 'number' && (
+          <span>{formatDistance(fix.distanceMeters)} from work location</span>
+        )}
+        {typeof fix.accuracy === 'number' && <span>(accuracy {Math.round(fix.accuracy)} m)</span>}
+        {fix.outsideGeofence && <Badge variant="destructive">Outside work location</Badge>}
+        {fix.isMocked && <Badge variant="destructive">Mock location</Badge>}
+      </div>
+    );
   };
 
   const handleMarkAttendance = async () => {
@@ -455,6 +548,11 @@ const AttendanceManagement = () => {
             <TabsTrigger value="today">Today's Attendance</TabsTrigger>
             <TabsTrigger value="records">Attendance Records</TabsTrigger>
             <TabsTrigger value="checkin">Quick Check-in/out</TabsTrigger>
+            {canReview && (
+              <TabsTrigger value="pending">
+                Pending Approval{pending.length > 0 ? ` (${pending.length})` : ''}
+              </TabsTrigger>
+            )}
           </TabsList>
 
           <TabsContent value="today">
@@ -546,9 +644,12 @@ const AttendanceManagement = () => {
                         {!todayAttendance ? (
                           <Button 
                             className="w-full" 
+                            disabled={marking === employee._id}
                             onClick={() => handleCheckIn(employee._id)}
                           >
-                            <CheckCircle className="h-4 w-4 mr-2" />
+                            {marking === employee._id
+                              ? <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                              : <CheckCircle className="h-4 w-4 mr-2" />}
                             Check In
                           </Button>
                         ) : !todayAttendance.checkOut ? (
@@ -562,9 +663,12 @@ const AttendanceManagement = () => {
                             <Button 
                               variant="outline" 
                               className="w-full"
+                              disabled={marking === employee._id}
                               onClick={() => handleCheckOut(employee._id)}
                             >
-                              <XCircle className="h-4 w-4 mr-2" />
+                              {marking === employee._id
+                                ? <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                                : <XCircle className="h-4 w-4 mr-2" />}
                               Check Out
                             </Button>
                           </div>
@@ -588,10 +692,122 @@ const AttendanceManagement = () => {
                     );
                   })}
                 </div>
+                <p className="mt-4 text-xs text-muted-foreground">
+                  Checking yourself in or out asks the browser for your location. Marking someone else does not.
+                </p>
               </CardContent>
             </Card>
           </TabsContent>
+
+          {canReview && (
+            <TabsContent value="pending">
+              <Card>
+                <CardHeader>
+                  <div className="flex justify-between items-center">
+                    <CardTitle>Pending Check-ins and Check-outs</CardTitle>
+                    <Button variant="outline" onClick={fetchPending}>Refresh</Button>
+                  </div>
+                </CardHeader>
+                <CardContent>
+                  {pending.length === 0 ? (
+                    <div className="text-center py-8 text-muted-foreground">
+                      <CheckCircle className="h-12 w-12 mx-auto mb-4 opacity-50" />
+                      <p>Nothing waiting for approval</p>
+                    </div>
+                  ) : (
+                    <div className="space-y-3">
+                      {pending.map((record) => (
+                        <div key={record._id} className="flex flex-col gap-3 p-4 border rounded-lg md:flex-row md:items-start md:justify-between">
+                          <div className="flex-1 space-y-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <h3 className="font-medium">
+                                {record.employee ? `${record.employee.firstName} ${record.employee.lastName}` : 'Unknown employee'}
+                              </h3>
+                              {record.employee?.employeeId && (
+                                <span className="text-sm text-muted-foreground">{record.employee.employeeId}</span>
+                              )}
+                              <Badge className={getStatusColor(record.status)}>{record.status}</Badge>
+                              {record.capturedOffline && <Badge variant="secondary">Recorded offline</Badge>}
+                            </div>
+                            <div className="flex flex-wrap items-center gap-4 text-sm">
+                              <span>{format(new Date(record.date), 'dd MMM yyyy')}</span>
+                              <span>In: {new Date(record.checkIn).toLocaleTimeString()}</span>
+                              {record.checkOut && <span>Out: {new Date(record.checkOut).toLocaleTimeString()}</span>}
+                            </div>
+                            {renderFix('Check-in', record.checkInLocation)}
+                            {renderFix('Check-out', record.checkOutLocation)}
+                            {record.notes && <p className="text-xs text-muted-foreground">{record.notes}</p>}
+                          </div>
+                          <div className="flex flex-wrap gap-2">
+                            {record.checkInPhoto && (
+                              <Button size="sm" variant="outline" disabled={photoLoading === `${record._id}-checkin`} onClick={() => showPhoto(record, 'checkin')}>
+                                <Camera className="h-4 w-4 mr-1" />
+                                Photo{record.checkOutPhoto ? ' (in)' : ''}
+                              </Button>
+                            )}
+                            {record.checkOutPhoto && (
+                              <Button size="sm" variant="outline" disabled={photoLoading === `${record._id}-checkout`} onClick={() => showPhoto(record, 'checkout')}>
+                                <Camera className="h-4 w-4 mr-1" />
+                                Photo{record.checkInPhoto ? ' (out)' : ''}
+                              </Button>
+                            )}
+                            <Button size="sm" disabled={reviewing === record._id} onClick={() => handleReview(record, 'approve')}>
+                              <CheckCircle className="h-4 w-4 mr-1" />
+                              Approve
+                            </Button>
+                            <Button size="sm" variant="destructive" disabled={reviewing === record._id} onClick={() => { setRejecting(record); setRejectionReason(''); }}>
+                              <XCircle className="h-4 w-4 mr-1" />
+                              Reject
+                            </Button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
+            </TabsContent>
+          )}
         </Tabs>
+
+        <Dialog open={!!photo} onOpenChange={(open) => { if (!open) setPhoto(null); }}>
+          <DialogContent className="max-w-2xl">
+            <DialogHeader>
+              <DialogTitle>{photo?.title}</DialogTitle>
+            </DialogHeader>
+            {photo && (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={photo.url} alt={photo.title} className="max-h-[70vh] w-full rounded-md object-contain" />
+            )}
+          </DialogContent>
+        </Dialog>
+
+        <Dialog open={!!rejecting} onOpenChange={(open) => { if (!open) setRejecting(null); }}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>Reject attendance</DialogTitle>
+            </DialogHeader>
+            <div className="space-y-2">
+              <Label>Reason</Label>
+              <Input
+                value={rejectionReason}
+                maxLength={500}
+                onChange={(e) => setRejectionReason(e.target.value)}
+                placeholder="Shown to the employee"
+              />
+            </div>
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setRejecting(null)}>Cancel</Button>
+              <Button
+                variant="destructive"
+                disabled={!rejecting || reviewing === rejecting._id}
+                onClick={() => rejecting && handleReview(rejecting, 'reject', rejectionReason.trim() || undefined)}
+              >
+                Reject
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
 
         {/* Mark Attendance Dialog */}
         <Dialog open={isMarkAttendanceOpen} onOpenChange={setIsMarkAttendanceOpen}>

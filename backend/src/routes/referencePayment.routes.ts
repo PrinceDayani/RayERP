@@ -1,5 +1,6 @@
 import express from 'express';
 import { protect as auth } from '../middleware/auth.middleware';
+import { requirePermission } from '../middleware/rbac.middleware';
 import { Payment } from '../models/Finance';
 import ReferenceBalance from '../models/ReferenceBalance';
 import JournalEntry from '../models/JournalEntry';
@@ -10,18 +11,18 @@ import { logger } from '../utils/logger';
 const router = express.Router();
 
 // Get outstanding references
-router.get('/outstanding-references', auth, async (req, res) => {
+router.get('/outstanding-references', auth, requirePermission('payments.view'), async (req, res) => {
   try {
     const { accountId, status } = req.query;
     const filter: any = {};
     
     if (status) {
-      filter.status = status;
+      filter.status = String(status);
     } else {
       filter.status = { $in: ['OUTSTANDING', 'PARTIALLY_PAID'] };
     }
     
-    if (accountId) filter.accountId = accountId;
+    if (accountId) filter.accountId = String(accountId);
     
     const references = await ReferenceBalance.find(filter)
       .populate('journalEntryId', 'entryNumber reference description date status')
@@ -38,7 +39,7 @@ router.get('/outstanding-references', auth, async (req, res) => {
 });
 
 // Get reference details
-router.get('/reference/:id', auth, async (req, res) => {
+router.get('/reference/:id', auth, requirePermission('payments.view'), async (req, res) => {
   try {
     if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
       return res.status(400).json({ success: false, message: 'Invalid reference ID' });
@@ -62,7 +63,7 @@ router.get('/reference/:id', auth, async (req, res) => {
 });
 
 // Create payment against reference
-router.post('/pay-reference', auth, async (req, res) => {
+router.post('/pay-reference', auth, requirePermission('payments.edit'), async (req, res) => {
   const session = await mongoose.startSession();
   session.startTransaction();
   
@@ -128,7 +129,7 @@ router.post('/pay-reference', auth, async (req, res) => {
 });
 
 // Create reference balance from JE
-router.post('/create-reference', auth, async (req, res) => {
+router.post('/create-reference', auth, requirePermission('journal.create'), async (req, res) => {
   try {
     const { journalEntryId, accountId, amount, reference: refNumber, description: refDesc } = req.body;
     
@@ -191,7 +192,7 @@ router.post('/create-reference', auth, async (req, res) => {
 });
 
 // Auto-create references from JE on posting (Tally-style)
-router.post('/auto-create-from-je/:jeId', auth, async (req, res) => {
+router.post('/auto-create-from-je/:jeId', auth, requirePermission('journal.create'), async (req, res) => {
   try {
     if (!mongoose.Types.ObjectId.isValid(req.params.jeId)) {
       return res.status(400).json({ success: false, message: 'Invalid journal entry ID' });
@@ -288,7 +289,7 @@ router.post('/auto-create-from-je/:jeId', auth, async (req, res) => {
 });
 
 // Get payment allocations for a reference
-router.get('/reference/:id/payments', auth, async (req, res) => {
+router.get('/reference/:id/payments', auth, requirePermission('payments.view'), async (req, res) => {
   try {
     const reference = await ReferenceBalance.findById(req.params.id);
     if (!reference) {
@@ -306,7 +307,7 @@ router.get('/reference/:id/payments', auth, async (req, res) => {
 });
 
 // Update reference
-router.put('/reference/:id', auth, async (req, res) => {
+router.put('/reference/:id', auth, requirePermission('journal.edit'), async (req, res) => {
   try {
     const { totalAmount, description } = req.body;
     const reference = await ReferenceBalance.findById(req.params.id);
@@ -336,7 +337,7 @@ router.put('/reference/:id', auth, async (req, res) => {
 });
 
 // Delete reference
-router.delete('/reference/:id', auth, async (req, res) => {
+router.delete('/reference/:id', auth, requirePermission('journal.delete'), async (req, res) => {
   try {
     const reference = await ReferenceBalance.findById(req.params.id);
     
@@ -360,7 +361,7 @@ router.delete('/reference/:id', auth, async (req, res) => {
 });
 
 // Remove payment allocation from reference
-router.delete('/reference/:refId/payment/:paymentId', auth, async (req, res) => {
+router.delete('/reference/:refId/payment/:paymentId', auth, requirePermission('payments.edit'), async (req, res) => {
   const session = await mongoose.startSession();
   session.startTransaction();
   

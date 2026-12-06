@@ -9,7 +9,7 @@ import GenerateForecastDialog from '@/components/budget/GenerateForecastDialog';
 import ForecastChart from '@/components/budget/ForecastChart';
 import ForecastHistoryPanel from '@/components/budget/ForecastHistoryPanel';
 import { TrendingUp, Brain, BarChart3, Zap, ArrowLeft } from 'lucide-react';
-import api from '@/lib/api/axios';
+import api from '@/lib/api/api';
 import Link from 'next/link';
 import { SectionLoader } from '@/components/PageLoader';
 

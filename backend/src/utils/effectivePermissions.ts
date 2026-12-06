@@ -7,6 +7,26 @@ export const ADMIN_LEVEL = 80;
 
 const CACHE_KEY = Symbol('effectivePermissions');
 
+// Department grants per user, kept briefly so resolving them on every request stays cheap.
+// A department or employee change takes effect within DEPARTMENT_TTL_MS.
+const DEPARTMENT_TTL_MS = 60 * 1000;
+const departmentGrants = new Map<string, { permissions: string[]; expires: number }>();
+
+const loadDepartmentGrants = async (userId: string): Promise<string[]> => {
+  const cached = departmentGrants.get(userId);
+  if (cached && cached.expires > Date.now()) return cached.permissions;
+  const employee = await Employee.findOne({ user: userId }).select('department departments').lean();
+  const names = employee
+    ? Array.from(new Set([...(employee.departments || []), ...(employee.department ? [employee.department] : [])]))
+    : [];
+  const permissions = names.length > 0
+    ? (await Department.find({ name: { $in: names }, status: 'active' }).select('permissions').lean())
+        .flatMap(dept => dept.permissions || [])
+    : [];
+  departmentGrants.set(userId, { permissions, expires: Date.now() + DEPARTMENT_TTL_MS });
+  return permissions;
+};
+
 export const roleName = (user: any): string => {
   const role = user?.role;
   if (role && typeof role === 'object' && typeof role.name === 'string') return role.name;
@@ -37,20 +57,16 @@ export const getEffectivePermissions = async (user: any): Promise<Set<string>> =
   } else {
     result = new Set(rolePermissions);
     if (user._id && Types.ObjectId.isValid(String(user._id))) {
-      const employee = await Employee.findOne({ user: user._id }).select('department departments').lean();
-      const names = employee
-        ? Array.from(new Set([...(employee.departments || []), ...(employee.department ? [employee.department] : [])]))
-        : [];
-      if (names.length > 0) {
-        const departments = await Department.find({ name: { $in: names }, status: 'active' }).select('permissions').lean();
-        departments.forEach(dept => (dept.permissions || []).forEach((perm: string) => result.add(perm)));
-      }
+      (await loadDepartmentGrants(String(user._id))).forEach(perm => result.add(perm));
     }
   }
 
   Object.defineProperty(user, CACHE_KEY, { value: result, enumerable: false, configurable: true });
   return result;
 };
+
+/** The permissions already resolved for this user object (see protect), or undefined. */
+export const peekEffectivePermissions = (user: any): Set<string> | undefined => user?.[CACHE_KEY];
 
 export const hasPermission = async (user: any, permission: string): Promise<boolean> => {
   const permissions = await getEffectivePermissions(user);

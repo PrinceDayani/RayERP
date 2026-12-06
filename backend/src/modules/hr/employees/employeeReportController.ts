@@ -3,6 +3,11 @@ import Employee from './Employee';
 import Attendance from '../attendance/Attendance';
 import Leave from '../leave/Leave';
 import { addZonedDays, parseZonedDay, zonedTimeToUtc } from '../../../utils/timezoneHelper';
+import { hasPermission, isAdmin } from '../../../utils/effectivePermissions';
+
+// Pay figures are only for admins and holders of employees.view_salary.
+const canViewSalary = async (user: any) =>
+  (await isAdmin(user)) || (await hasPermission(user, 'employees.view_salary'));
 
 export const getEmployeeReport = async (req: Request, res: Response) => {
   try {
@@ -21,6 +26,7 @@ export const getEmployeeReport = async (req: Request, res: Response) => {
       range = { start, end: addZonedDays(end, 1) };
     }
 
+    const showSalary = await canViewSalary(req.user);
     const employees = await Employee.find(filter);
 
     const report = await Promise.all(employees.map(async (emp) => {
@@ -43,7 +49,7 @@ export const getEmployeeReport = async (req: Request, res: Response) => {
           name: `${emp.firstName} ${emp.lastName}`,
           department: emp.department,
           position: emp.position,
-          salary: emp.salary
+          ...(showSalary ? { salary: emp.salary } : {})
         },
         attendance: {
           totalDays: attendance.length,
@@ -69,8 +75,10 @@ export const getEmployeeReport = async (req: Request, res: Response) => {
 
 export const getDepartmentSummary = async (req: Request, res: Response) => {
   try {
+    const group: Record<string, unknown> = { _id: '$department', count: { $sum: 1 } };
+    if (await canViewSalary(req.user)) group.avgSalary = { $avg: '$salary' };
     const departments = await Employee.aggregate([
-      { $group: { _id: '$department', count: { $sum: 1 }, avgSalary: { $avg: '$salary' } } },
+      { $group: group } as any,
       { $sort: { count: -1 } }
     ]);
     

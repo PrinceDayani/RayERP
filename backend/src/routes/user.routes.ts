@@ -4,7 +4,7 @@ import { uploadDocument, deleteDocument, updateProfileEnhanced, getLoginHistory,
 import { createUser, updateUser } from '../controllers/userManagementController';
 import { protect } from '../middleware/auth.middleware';
 import { requirePermission } from '../middleware/rbac.middleware';
-import { upload } from '../middleware/upload.middleware';
+import { uploadAvatarImage, uploadHrDocument } from '../middleware/upload.middleware';
 import { uploadRateLimiter, deleteRateLimiter, profileUpdateRateLimiter } from '../middleware/rateLimiter.middleware';
 
 const router = Router();
@@ -13,8 +13,8 @@ router.get("/me", protect, getProfile);
 router.get("/profile", protect, getProfile);
 router.get("/profile/complete", protect, getCompleteProfile);
 router.put("/profile", protect, profileUpdateRateLimiter, updateProfileEnhanced);
-router.post("/profile/avatar", protect, uploadRateLimiter, upload.single('avatar'), uploadAvatar);
-router.post("/profile/documents", protect, uploadRateLimiter, upload.single('document'), uploadDocument);
+router.post("/profile/avatar", protect, uploadRateLimiter, uploadAvatarImage('avatar'), uploadAvatar);
+router.post("/profile/documents", protect, uploadRateLimiter, uploadHrDocument('document'), uploadDocument);
 router.delete("/profile/documents/:id", protect, deleteRateLimiter, deleteDocument);
 router.get("/login-history", protect, getLoginHistory);
 router.get("/active-sessions", protect, getActiveSessions);

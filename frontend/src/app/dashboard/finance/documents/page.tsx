@@ -10,6 +10,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { FileText, Upload, Download, Eye, Trash2, Filter, FolderOpen } from 'lucide-react';
 import PageHeader from '@/components/PageHeader';
 import DataTable, { Column } from '@/components/DataTable';
+import api from '@/lib/api/api';
 
 interface Document {
   _id: string;
@@ -25,7 +26,6 @@ interface Document {
   mimeType?: string;
 }
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5001';
 
 export default function DocumentsPage() {
   const [documents, setDocuments] = useState<Document[]>([]);
@@ -52,11 +52,7 @@ export default function DocumentsPage() {
   const fetchDocuments = async () => {
     try {
       setLoading(true);
-      const token = localStorage.getItem('auth-token');
-      const res = await fetch(`${API_URL}/api/finance-advanced/documents`, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
-      const data = await res.json();
+      const { data } = await api.get('/finance-advanced/documents');
       setDocuments(data.documents || []);
     } catch (error) {
       console.error('Failed to fetch documents:', error);
@@ -109,11 +105,7 @@ export default function DocumentsPage() {
 
   const fetchStats = async () => {
     try {
-      const token = localStorage.getItem('auth-token');
-      const res = await fetch(`${API_URL}/api/finance-advanced/documents/stats`, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
-      const data = await res.json();
+      const { data } = await api.get('/finance-advanced/documents/stats');
       setStats(data);
     } catch (error) {
       console.error('Failed to fetch stats:', error);
@@ -133,26 +125,15 @@ export default function DocumentsPage() {
       formData.append('entityType', 'GENERAL');
       formData.append('entityId', 'none');
 
-      const token = localStorage.getItem('auth-token');
-
-      const res = await fetch(`${API_URL}/api/finance-advanced/documents`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${token}` },
-        body: formData
+      await api.post('/finance-advanced/documents', formData, {
+        headers: { 'Content-Type': 'multipart/form-data' }
       });
-
-      const result = await res.json();
-
-      if (res.ok) {
-        alert('✅ Document uploaded successfully!');
-        await fetchDocuments();
-        await fetchStats();
-      } else {
-        alert(`❌ Upload failed: ${result.message || 'Unknown error'}`);
-      }
-    } catch (error) {
+      alert('✅ Document uploaded successfully!');
+      await fetchDocuments();
+      await fetchStats();
+    } catch (error: any) {
       console.error('Upload failed:', error);
-      alert('Upload failed. Please try again.');
+      alert(error?.response?.data?.message ? `❌ Upload failed: ${error.response.data.message}` : 'Upload failed. Please try again.');
     } finally {
       setUploading(false);
       if (e.target) e.target.value = '';
@@ -163,11 +144,7 @@ export default function DocumentsPage() {
     if (!confirm('Delete this document?')) return;
 
     try {
-      const token = localStorage.getItem('auth-token');
-      await fetch(`${API_URL}/api/finance-advanced/documents/${id}`, {
-        method: 'DELETE',
-        headers: { Authorization: `Bearer ${token}` }
-      });
+      await api.delete(`/finance-advanced/documents/${id}`);
       fetchDocuments();
       fetchStats();
     } catch (error) {
@@ -177,11 +154,7 @@ export default function DocumentsPage() {
 
   const handleDownload = async (doc: Document) => {
     try {
-      const token = localStorage.getItem('auth-token');
-      const res = await fetch(`${API_URL}/api/finance-advanced/documents/${doc._id}?download=true`, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
-      const blob = await res.blob();
+      const { data: blob } = await api.get(`/finance-advanced/documents/${doc._id}?download=true`, { responseType: 'blob' });
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
@@ -195,11 +168,7 @@ export default function DocumentsPage() {
 
   const handleView = async (doc: Document) => {
     try {
-      const token = localStorage.getItem('auth-token');
-      const res = await fetch(`${API_URL}/api/finance-advanced/documents/${doc._id}`, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
-      const data = await res.json();
+      const { data } = await api.get(`/finance-advanced/documents/${doc._id}`);
       setViewDoc(data.document || doc);
     } catch (error) {
       console.error('Failed to load document:', error);

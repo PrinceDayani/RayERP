@@ -1,13 +1,15 @@
 "use client";
 
 import React, { useState, useEffect } from 'react';
+import Link from 'next/link';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Eye, Calendar, Users } from "lucide-react";
 import { useAuth } from '@/contexts/AuthContext';
-import { useUserAssignments } from '@/hooks/useUserAssignments';
 import { PermissionGate } from '@/components/PermissionGate';
+import { projectsAPI } from '@/lib/api/projectsAPI';
+import { toast } from '@/components/ui/use-toast';
 
 interface Project {
   id: string;
@@ -20,37 +22,47 @@ interface Project {
 
 export function AssignedProjectList() {
   const { user } = useAuth();
-  const { assignments, loading } = useUserAssignments();
   const [projects, setProjects] = useState<Project[]>([]);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    if (!user || loading) return;
+    if (!user) return;
 
-    // Get project assignments
-    const projectAssignments = assignments.filter(a => a.resourceType === 'project');
-    
-    // Mock project data for demonstration
+    // Projects the user owns, manages or is on the team of (refs may be populated)
+    const refId = (ref: any) => (ref && typeof ref === 'object' ? ref._id : ref)?.toString();
     const fetchProjects = async () => {
       try {
-        const projectData = [
-          {
-            id: '1',
-            name: 'Sample Project',
-            description: 'A sample project for demonstration',
-            status: 'active',
-            dueDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(),
-            assignedMembers: 3
-          }
-        ];
-        setProjects(projectData);
-      } catch (error) {
-        console.error('Failed to fetch assigned projects:', error);
+        const list = await projectsAPI.getAll();
+        const all: any[] = Array.isArray(list) ? list : [];
+        setProjects(
+          all
+            .filter((p) =>
+              refId(p.owner) === user._id ||
+              (p.managers || []).some((m: any) => refId(m) === user._id) ||
+              (p.team || []).some((m: any) => refId(m) === user._id)
+            )
+            .map((p) => ({
+              id: p._id,
+              name: p.name,
+              description: p.description || '',
+              status: p.status,
+              dueDate: p.endDate,
+              assignedMembers: (p.team || []).length
+            }))
+        );
+      } catch (error: any) {
+        toast({
+          title: 'Could not load your projects',
+          description: error?.response?.data?.message || 'Please try again.',
+          variant: 'destructive'
+        });
+      } finally {
+        setLoading(false);
       }
     };
 
-    // Always show sample data for demonstration
     fetchProjects();
-  }, [user, assignments, loading]);
+  }, [user?._id]);
 
   if (loading) {
     return (
@@ -97,16 +109,18 @@ export function AssignedProjectList() {
             <div className="space-y-3">
               <div className="flex items-center text-sm text-muted-foreground">
                 <Calendar className="h-4 w-4 mr-2" />
-                Due: {new Date(project.dueDate).toLocaleDateString()}
+                Due: {project.dueDate ? new Date(project.dueDate).toLocaleDateString() : 'Not set'}
               </div>
               <div className="flex items-center text-sm text-muted-foreground">
                 <Users className="h-4 w-4 mr-2" />
                 {project.assignedMembers} members
               </div>
               <PermissionGate permission="projects.view">
-                <Button className="w-full" size="sm">
-                  <Eye className="h-4 w-4 mr-2" />
-                  View Project
+                <Button className="w-full" size="sm" asChild>
+                  <Link href={`/dashboard/projects/${project.id}`}>
+                    <Eye className="h-4 w-4 mr-2" />
+                    View Project
+                  </Link>
                 </Button>
               </PermissionGate>
             </div>

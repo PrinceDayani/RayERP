@@ -7,37 +7,39 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
-import { tasksAPI } from "@/lib/api/tasksAPI";
+import { tasksAPI, type TaskSearchFilters } from "@/lib/api/tasksAPI";
 import { toast } from "@/components/ui/use-toast";
 import { Search, Save, Trash2, Filter } from "lucide-react";
 
 interface SavedSearch {
   _id: string;
   name: string;
-  filters: any;
+  filters: Partial<TaskSearchFilters>;
   createdAt: Date;
 }
 
 interface TaskAdvancedSearchProps {
-  onSearch?: (filters: any) => void;
+  onSearch?: (filters: TaskSearchFilters) => void;
 }
+
+// Select items cannot carry an empty value, so "any" stands for no filter.
+const ANY = "any";
+
+const EMPTY_FILTERS: TaskSearchFilters = {
+  search: "",
+  status: "",
+  priority: "",
+  dueDateFrom: "",
+  dueDateTo: "",
+  tags: "",
+};
 
 export function TaskAdvancedSearch({ onSearch }: TaskAdvancedSearchProps) {
   const [showDialog, setShowDialog] = useState(false);
   const [showSaveDialog, setShowSaveDialog] = useState(false);
   const [savedSearches, setSavedSearches] = useState<SavedSearch[]>([]);
   const [searchName, setSearchName] = useState("");
-  const [filters, setFilters] = useState({
-    search: "",
-    status: "",
-    priority: "",
-    assignee: "",
-    project: "",
-    taskType: "",
-    dueDateFrom: "",
-    dueDateTo: "",
-    tags: "",
-  });
+  const [filters, setFilters] = useState<TaskSearchFilters>(EMPTY_FILTERS);
 
   useEffect(() => {
     fetchSavedSearches();
@@ -72,8 +74,9 @@ export function TaskAdvancedSearch({ onSearch }: TaskAdvancedSearchProps) {
   };
 
   const handleLoadSearch = (search: SavedSearch) => {
-    setFilters(search.filters);
-    onSearch?.(search.filters);
+    const loaded = { ...EMPTY_FILTERS, ...search.filters };
+    setFilters(loaded);
+    onSearch?.(loaded);
     setShowDialog(false);
   };
 
@@ -88,17 +91,7 @@ export function TaskAdvancedSearch({ onSearch }: TaskAdvancedSearchProps) {
   };
 
   const handleReset = () => {
-    setFilters({
-      search: "",
-      status: "",
-      priority: "",
-      assignee: "",
-      project: "",
-      taskType: "",
-      dueDateFrom: "",
-      dueDateTo: "",
-      tags: "",
-    });
+    setFilters(EMPTY_FILTERS);
   };
 
   return (
@@ -162,12 +155,12 @@ export function TaskAdvancedSearch({ onSearch }: TaskAdvancedSearchProps) {
 
               <div className="space-y-2">
                 <Label htmlFor="status">Status</Label>
-                <Select value={filters.status} onValueChange={(value) => setFilters({ ...filters, status: value })}>
+                <Select value={filters.status || ANY} onValueChange={(value) => setFilters({ ...filters, status: value === ANY ? "" : value })}>
                   <SelectTrigger>
                     <SelectValue placeholder="All statuses" />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="">All</SelectItem>
+                    <SelectItem value={ANY}>All</SelectItem>
                     <SelectItem value="todo">To Do</SelectItem>
                     <SelectItem value="in-progress">In Progress</SelectItem>
                     <SelectItem value="review">Review</SelectItem>
@@ -179,30 +172,16 @@ export function TaskAdvancedSearch({ onSearch }: TaskAdvancedSearchProps) {
 
               <div className="space-y-2">
                 <Label htmlFor="priority">Priority</Label>
-                <Select value={filters.priority} onValueChange={(value) => setFilters({ ...filters, priority: value })}>
+                <Select value={filters.priority || ANY} onValueChange={(value) => setFilters({ ...filters, priority: value === ANY ? "" : value })}>
                   <SelectTrigger>
                     <SelectValue placeholder="All priorities" />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="">All</SelectItem>
+                    <SelectItem value={ANY}>All</SelectItem>
                     <SelectItem value="low">Low</SelectItem>
                     <SelectItem value="medium">Medium</SelectItem>
                     <SelectItem value="high">High</SelectItem>
                     <SelectItem value="critical">Critical</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="taskType">Task Type</Label>
-                <Select value={filters.taskType} onValueChange={(value) => setFilters({ ...filters, taskType: value })}>
-                  <SelectTrigger>
-                    <SelectValue placeholder="All types" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="">All</SelectItem>
-                    <SelectItem value="individual">Individual</SelectItem>
-                    <SelectItem value="project">Project</SelectItem>
                   </SelectContent>
                 </Select>
               </div>

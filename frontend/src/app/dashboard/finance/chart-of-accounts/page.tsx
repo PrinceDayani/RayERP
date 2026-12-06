@@ -13,6 +13,7 @@ import { Badge } from '@/components/ui/badge';
 import { Plus, FolderOpen, Edit, Trash2, ArrowLeft, Download, FileText, Search, TrendingUp, TrendingDown, Coins, Layers, RefreshCw } from 'lucide-react';
 import { generalLedgerAPI, type Account } from '@/lib/api/generalLedgerAPI';
 import { chartOfAccountsAPI } from '@/lib/api/chartOfAccountsAPI';
+import api from '@/lib/api/api';
 import { toast } from '@/components/ui/use-toast';
 import FinanceAccountCreationForm from '@/components/finance/AccountCreationForm';
 
@@ -75,24 +76,17 @@ export default function ChartOfAccountsPage() {
   const handleRecalculateBalances = async () => {
     try {
       setLoading(true);
-      const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/general-ledger/recalculate-balances`, {
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${localStorage.getItem('auth-token')}`,
-          'Content-Type': 'application/json'
-        }
-      });
-      const result = await response.json();
+      const { data: result } = await api.post('/general-ledger/recalculate-balances');
       toast({
         title: 'Success',
         description: `Reset ${result.accountsReset} accounts, processed ${result.entriesProcessed} entries, updated ${result.balancesUpdated} balances`
       });
       fetchAccounts();
-    } catch (error) {
+    } catch (error: any) {
       console.error('Recalculate error:', error);
       toast({
         title: 'Error',
-        description: 'Failed to recalculate balances',
+        description: error?.response?.data?.message || 'Failed to recalculate balances',
         variant: 'destructive'
       });
     } finally {

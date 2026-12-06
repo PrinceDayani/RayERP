@@ -19,12 +19,14 @@ import { toast } from "@/components/ui/use-toast";
 import { logActivity } from "@/lib/activityLogger";
 import { ModernRoleDialog } from "./ModernRoleDialog";
 import { useAuth } from "@/contexts/AuthContext";
+import { getUserLevel, isAdminUser, isRootUser, normaliseRoleName } from "@/lib/permissions";
 
 interface Role {
   _id: string;
   name: string;
   description?: string;
   permissions: string[];
+  level?: number;
   isActive: boolean;
   createdAt: string;
 }
@@ -33,8 +35,7 @@ interface User {
   _id: string;
   name: string;
   email: string;
-  role: string;
-  roles?: Role[];
+  role?: Role | string | null;
   status: string;
   [key: string]: any;
 }
@@ -52,7 +53,14 @@ interface UnifiedRoleManagementProps {
 }
 
 export function UnifiedRoleManagement({ isLoading }: UnifiedRoleManagementProps) {
-  const { hasPermission } = useAuth();
+  const { hasPermission, user: actor } = useAuth();
+  // Mirrors the API: role create/edit and role assignment accept administrators
+  // or the specific permission; role delete takes roles.delete only.
+  const isAdmin = isAdminUser(actor);
+  const canCreateRole = isAdmin || hasPermission('roles.create') || hasPermission('roles.manage');
+  const canEditRole = isAdmin || hasPermission('roles.edit') || hasPermission('roles.manage');
+  const canDeleteRole = hasPermission('roles.delete');
+  const canAssignRoles = isAdmin || hasPermission('users.assign_roles');
   const [roles, setRoles] = useState<Role[]>([]);
   const [users, setUsers] = useState<User[]>([]);
   const [permissions, setPermissions] = useState<Permission[]>([]);
@@ -118,6 +126,15 @@ export function UnifiedRoleManagement({ isLoading }: UnifiedRoleManagementProps)
   );
 
   const activeRoles = roles.filter(role => role.isActive);
+  // The API refuses Root, and (for non-Root actors) any role at or above their own level.
+  const assignableRoles = activeRoles.filter(role =>
+    normaliseRoleName(role.name) !== 'root' &&
+    (isRootUser(actor) || (role.level ?? 0) < getUserLevel(actor))
+  );
+  const roleIdOf = (user: User): string =>
+    typeof user.role === 'string' ? user.role : user.role?._id || '';
+  const roleNameOf = (user: User): string =>
+    typeof user.role === 'string' ? user.role : user.role?.name || '';
 
   const handleRoleCreated = async (createdRole: any) => {
     setRoles([...roles, createdRole]);
@@ -183,50 +200,31 @@ export function UnifiedRoleManagement({ isLoading }: UnifiedRoleManagementProps)
 
   const handleAssignRoles = async () => {
     if (!currentUser) return;
+    const selectedRole = assignableRoles.find(role => role._id === selectedRoles[0]);
+    if (!selectedRole) {
+      toast({ title: "Select a role", description: "Every user must have a role.", variant: "destructive" });
+      return;
+    }
     try {
-      if (selectedRoles.length === 0) {
-        // No role selected - clear roles
-        const updatedUser = await adminAPI.assignRolesToUser(currentUser._id, []);
-        setUsers(users.map(u => u._id === currentUser._id ? {
-          ...u,
-          roles: []
-        } : u));
-        
-        await logActivity({
-          action: 'update',
-          resource: 'user',
-          details: `Removed all roles from user: ${currentUser.name}`
-        });
-        
-        toast({ title: "Success", description: `Roles cleared for ${currentUser.name}` });
-      } else {
-        // Single role selected
-        const selectedRole = activeRoles.find(role => role._id === selectedRoles[0]);
-        const updatedUser = await adminAPI.assignRolesToUser(currentUser._id, selectedRoles);
-        
-        // Update the user in the local state
-        setUsers(users.map(u => u._id === currentUser._id ? {
-          ...u,
-          roles: selectedRole ? [selectedRole] : []
-        } : u));
-        
-        await logActivity({
-          action: 'update',
-          resource: 'user',
-          details: `Assigned role "${selectedRole?.name}" to user: ${currentUser.name}`
-        });
-        
-        toast({ title: "Success", description: `Role updated for ${currentUser.name}` });
-      }
-      
+      await adminAPI.assignRoleToUser(currentUser._id, selectedRole._id);
+
+      setUsers(users.map(u => u._id === currentUser._id ? { ...u, role: selectedRole } : u));
+
+      await logActivity({
+        action: 'update',
+        resource: 'user',
+        details: `Assigned role "${selectedRole.name}" to user: ${currentUser.name}`
+      });
+
+      toast({ title: "Success", description: `Role updated for ${currentUser.name}` });
+
       setIsAssignRoleOpen(false);
       setCurrentUser(null);
       setSelectedRoles([]);
     } catch (error: any) {
-      console.error('Role assignment error:', error);
       toast({ 
         title: "Error", 
-        description: error.message || "Failed to assign role", 
+        description: error?.response?.data?.message || error.message || "Failed to assign role", 
         variant: "destructive" 
       });
     }
@@ -294,7 +292,7 @@ export function UnifiedRoleManagement({ isLoading }: UnifiedRoleManagementProps)
                 </SelectContent>
               </Select>
             </div>
-            {hasPermission('roles.create') && (
+            {canCreateRole && (
               <Button onClick={() => { setDialogMode('create'); setIsAddRoleOpen(true); }}>
                 <PlusIcon className="mr-2 h-4 w-4" />
                 Create Role
@@ -352,7 +350,7 @@ export function UnifiedRoleManagement({ isLoading }: UnifiedRoleManagementProps)
                       <TableCell>{new Date(role.createdAt).toLocaleDateString()}</TableCell>
                       <TableCell className="text-right">
                         <div className="flex justify-end gap-2">
-                          {hasPermission('roles.edit') && (
+                          {canEditRole && (
                             <Button
                               variant="ghost"
                               size="icon"
@@ -364,7 +362,7 @@ export function UnifiedRoleManagement({ isLoading }: UnifiedRoleManagementProps)
                               }
                             </Button>
                           )}
-                          {hasPermission('roles.edit') && (
+                          {canEditRole && (
                             <Button
                               variant="ghost"
                               size="icon"
@@ -377,7 +375,7 @@ export function UnifiedRoleManagement({ isLoading }: UnifiedRoleManagementProps)
                               <EditIcon className="h-4 w-4" />
                             </Button>
                           )}
-                          {hasPermission('roles.delete') && (
+                          {canDeleteRole && (
                             <AlertDialog>
                               <AlertDialogTrigger asChild>
                                 <Button variant="ghost" size="icon">
@@ -389,7 +387,7 @@ export function UnifiedRoleManagement({ isLoading }: UnifiedRoleManagementProps)
                                 <AlertDialogTitle>Delete Role</AlertDialogTitle>
                                 <AlertDialogDescription>
                                   Are you sure you want to delete "{role.name}"? 
-                                  {users.some(user => user.roles?.some(userRole => userRole._id === role._id)) && (
+                                  {users.some(user => roleIdOf(user) === role._id) && (
                                     <span className="text-red-500 block mt-2">
                                       Warning: This role is currently assigned to users. Please reassign users before deletion.
                                     </span>
@@ -402,7 +400,7 @@ export function UnifiedRoleManagement({ isLoading }: UnifiedRoleManagementProps)
                                 <AlertDialogAction
                                   onClick={() => handleDeleteRole(role._id)}
                                   className="bg-red-500 hover:bg-red-600"
-                                  disabled={users.some(user => user.roles?.some(userRole => userRole._id === role._id))}
+                                  disabled={users.some(user => roleIdOf(user) === role._id)}
                                 >
                                   Delete
                                 </AlertDialogAction>
@@ -454,21 +452,12 @@ export function UnifiedRoleManagement({ isLoading }: UnifiedRoleManagementProps)
                     <TableCell>{user.email}</TableCell>
                     <TableCell>
                       <div className="flex flex-wrap gap-1">
-                        {/* Show primary role first */}
-                        {user.role && typeof user.role === 'string' && (
-                          <Badge variant="default" className="text-xs">
-                            {user.role.toUpperCase()}
+                        {roleNameOf(user) ? (
+                          <Badge variant="secondary" className="text-xs">
+                            {roleNameOf(user)}
                           </Badge>
-                        )}
-                        {/* Show RBAC roles */}
-                        {user.roles && user.roles.length > 0 ? (
-                          user.roles.map((role) => (
-                            <Badge key={role._id} variant="secondary" className="text-xs">
-                              {role.name}
-                            </Badge>
-                          ))
                         ) : (
-                          !user.role && <span className="text-muted-foreground text-sm">No roles assigned</span>
+                          <span className="text-muted-foreground text-sm">No role assigned</span>
                         )}
                       </div>
                     </TableCell>
@@ -478,14 +467,13 @@ export function UnifiedRoleManagement({ isLoading }: UnifiedRoleManagementProps)
                       </Badge>
                     </TableCell>
                     <TableCell className="text-right">
-                      {hasPermission('users.assign_roles') && (
+                      {canAssignRoles && (
                         <Button
                           variant="outline"
                           size="sm"
                           onClick={() => {
                             setCurrentUser(user);
-                            // Set the first RBAC role as selected, or empty if none
-                            setSelectedRoles(user.roles && user.roles.length > 0 ? [user.roles[0]._id] : []);
+                            setSelectedRoles(roleIdOf(user) ? [roleIdOf(user)] : []);
                             setIsAssignRoleOpen(true);
                           }}
                         >
@@ -690,15 +678,14 @@ export function UnifiedRoleManagement({ isLoading }: UnifiedRoleManagementProps)
             <div className="space-y-4">
               <Label>Select Role</Label>
               <Select 
-                value={selectedRoles[0] || "no-role"} 
-                onValueChange={(value) => setSelectedRoles(value && value !== "no-role" ? [value] : [])}
+                value={selectedRoles[0] || ""} 
+                onValueChange={(value) => setSelectedRoles(value ? [value] : [])}
               >
                 <SelectTrigger>
                   <SelectValue placeholder="Select a role" />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="no-role">No Role</SelectItem>
-                  {activeRoles.map((role) => (
+                  {assignableRoles.map((role) => (
                     <SelectItem key={role._id} value={role._id}>
                       <div>
                         <div className="font-medium">{role.name}</div>

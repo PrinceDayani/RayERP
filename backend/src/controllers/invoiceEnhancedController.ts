@@ -1,46 +1,27 @@
 import { Request, Response } from 'express';
 import { Invoice } from '../models/Finance';
-import InvoiceTemplate from '../models/InvoiceTemplate';
-import { Voucher } from '../models/Voucher';
-import JournalEntry from '../models/JournalEntry';
-import nodemailer from 'nodemailer';
+import { generateInvoiceNumber } from '../utils/journalNumberGenerator';
+import { generateDueRecurringInvoices } from '../utils/recurringJobsScheduler';
+import { isSelfApproval } from '../middleware/financePermission.middleware';
+import emailService from '../services/emailService';
 
+const OPEN_INVOICE_STATUSES = ['SENT', 'VIEWED', 'PARTIALLY_PAID', 'OVERDUE'];
+const smtpConfigured = () => Boolean(process.env.SMTP_USER && process.env.SMTP_PASS);
 
-// Recurring Invoice Generation
+// Fields that describe one issued document and must not be copied onto a new one.
+const freshInvoiceFields = (source: any) => {
+  const {
+    _id, invoiceNumber, createdAt, updatedAt, approvedBy, approvedAt, approvalWorkflow, journalEntryId,
+    payments, paidDate, sentDate, viewedDate, eInvoiceIRN, eInvoiceAckNo, eInvoiceAckDate, eInvoiceQRCode,
+    remindersSent, lastReminderDate, dunningLevel, ...rest
+  } = source;
+  return rest;
+};
+
+// Recurring Invoice Generation (same routine as the daily scheduler)
 export const generateRecurringInvoices = async (req: Request, res: Response) => {
   try {
-    const today = new Date();
-    const recurringInvoices = await Invoice.find({
-      isRecurring: true,
-      nextInvoiceDate: { $lte: today },
-      $or: [{ recurringEndDate: { $gte: today } }, { recurringEndDate: null }]
-    });
-
-    const generated = [];
-    for (const parent of recurringInvoices) {
-      const newInvoice = new Invoice({
-        ...parent.toObject(),
-        _id: undefined,
-        invoiceNumber: undefined,
-        parentInvoiceId: parent._id,
-        issueDate: new Date(),
-        dueDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
-        paidAmount: 0,
-        payments: [],
-        status: 'draft',
-        createdAt: new Date()
-      });
-      
-      await newInvoice.save();
-      
-      // Update next invoice date
-      const nextDate = calculateNextDate(parent.nextRecurringDate!, parent.recurringFrequency!);
-      parent.nextRecurringDate = nextDate;
-      await parent.save();
-      
-      generated.push(newInvoice);
-    }
-
+    const generated = await generateDueRecurringInvoices(req.user._id);
     res.json({ success: true, count: generated.length, data: generated });
   } catch (error: any) {
     res.status(500).json({ success: false, message: error.message });
@@ -50,23 +31,42 @@ export const generateRecurringInvoices = async (req: Request, res: Response) => 
 // Partial Payment
 export const addPayment = async (req: Request, res: Response) => {
   try {
-    const { amount, method, reference, notes } = req.body;
+    const { method, reference, notes } = req.body;
+    const amount = Number(req.body.amount);
+    if (!Number.isFinite(amount) || amount <= 0) {
+      return res.status(400).json({ success: false, message: 'amount must be a positive number' });
+    }
+    if (!method) {
+      return res.status(400).json({ success: false, message: 'method is required' });
+    }
+
     const invoice = await Invoice.findById(req.params.id);
-    
+
     if (!invoice) {
       return res.status(404).json({ success: false, message: 'Invoice not found' });
     }
+    if (['DRAFT', 'CANCELLED', 'PAID'].includes(invoice.status)) {
+      return res.status(400).json({ success: false, message: `Cannot record a payment on a ${invoice.status} invoice` });
+    }
+    const balance = invoice.totalAmount - (invoice.paidAmount || 0);
+    if (amount > balance + 0.005) {
+      return res.status(400).json({ success: false, message: `Payment exceeds the outstanding balance of ${balance.toFixed(2)}` });
+    }
 
-    invoice.payments.push({ 
-      date: new Date(), 
-      amount, 
+    invoice.payments.push({
+      date: new Date(),
+      amount,
       currency: 'INR',
       exchangeRate: 1,
       amountInBaseCurrency: amount,
-      paymentMethod: method, 
-      reference: reference || '', 
-      notes 
+      paymentMethod: method,
+      reference: reference || '',
+      notes
     });
+    invoice.paidAmount = (invoice.paidAmount || 0) + amount;
+    invoice.balanceAmount = invoice.totalAmount - invoice.paidAmount;
+    invoice.status = invoice.balanceAmount <= 0.005 ? 'PAID' : 'PARTIALLY_PAID';
+    if (invoice.status === 'PAID') invoice.paidDate = new Date();
     await invoice.save();
 
     res.json({ success: true, data: invoice });
@@ -78,7 +78,9 @@ export const addPayment = async (req: Request, res: Response) => {
 // Invoice Aging Report
 export const getAgingReport = async (req: Request, res: Response) => {
   try {
-    const invoices = await Invoice.find({ status: { $in: ['sent', 'partial', 'overdue'] } });
+    const invoices = await Invoice.find({ status: { $in: OPEN_INVOICE_STATUSES } })
+      .select('dueDate totalAmount paidAmount')
+      .lean();
     
     const aging = {
       current: 0,
@@ -90,7 +92,7 @@ export const getAgingReport = async (req: Request, res: Response) => {
 
     invoices.forEach(inv => {
       const days = Math.floor((Date.now() - inv.dueDate.getTime()) / (1000 * 60 * 60 * 24));
-      const balance = inv.totalAmount - inv.paidAmount;
+      const balance = inv.totalAmount - (inv.paidAmount || 0);
       
       if (days <= 0) aging.current += balance;
       else if (days <= 30) aging['1-30'] += balance;
@@ -105,57 +107,35 @@ export const getAgingReport = async (req: Request, res: Response) => {
   }
 };
 
-// Auto-create Sales Voucher
+// Auto-create Sales Voucher: needs a debtors / sales / output-tax account mapping, which does not exist yet
 export const createVoucherFromInvoice = async (req: Request, res: Response) => {
   try {
-    const invoice = await Invoice.findById(req.params.id);
+    const invoice = await Invoice.findById(req.params.id).select('_id').lean();
     if (!invoice) {
       return res.status(404).json({ success: false, message: 'Invoice not found' });
     }
-
-    const voucher = new Voucher({
-      voucherType: 'sales',
-      voucherNumber: `SV-${invoice.invoiceNumber}`,
-      date: invoice.invoiceDate,
-      reference: invoice.invoiceNumber,
-      description: `Sales invoice ${invoice.invoiceNumber}`,
-      lines: [
-        { accountId: 'DEBTORS_ACCOUNT', debit: invoice.totalAmount, credit: 0, description: `Invoice ${invoice.invoiceNumber}` },
-        { accountId: 'SALES_ACCOUNT', debit: 0, credit: invoice.subtotal, description: 'Sales' },
-        { accountId: 'TAX_ACCOUNT', debit: 0, credit: invoice.totalTax, description: 'Tax' }
-      ],
-      status: 'draft',
-      createdBy: invoice.createdBy
+    res.status(501).json({
+      success: false,
+      code: 'INVOICE_VOUCHER_NOT_CONFIGURED',
+      message: 'Automatic sales vouchers need a debtors, sales and output-tax account mapping, which is not configured'
     });
-
-    await voucher.save();
-    // Link via journalEntryId instead
-    // invoice.voucherId = voucher._id;
-    await invoice.save();
-
-    res.json({ success: true, data: { invoice, voucher } });
   } catch (error: any) {
     res.status(500).json({ success: false, message: error.message });
   }
 };
 
-// E-Invoice Generation (GST India)
+// E-Invoice Generation (GST India): a real IRN can only come from the IRP through a GSP integration
 export const generateEInvoice = async (req: Request, res: Response) => {
   try {
-    const invoice = await Invoice.findById(req.params.id);
+    const invoice = await Invoice.findById(req.params.id).select('_id').lean();
     if (!invoice) {
       return res.status(404).json({ success: false, message: 'Invoice not found' });
     }
-
-    // Mock e-invoice generation (integrate with GST API in production)
-    invoice.eInvoiceIRN = `IRN${Date.now()}`;
-    invoice.eInvoiceAckNo = `ACK${Date.now()}`;
-    invoice.eInvoiceAckDate = new Date();
-    invoice.eInvoiceQRCode = `QR-${invoice.invoiceNumber}`;
-    
-    await invoice.save();
-
-    res.json({ success: true, data: invoice });
+    res.status(501).json({
+      success: false,
+      code: 'EINVOICE_NOT_CONFIGURED',
+      message: 'E-invoicing is not configured: generating an IRN requires a GSP/IRP integration'
+    });
   } catch (error: any) {
     res.status(500).json({ success: false, message: error.message });
   }
@@ -169,19 +149,20 @@ export const convertProformaToInvoice = async (req: Request, res: Response) => {
       return res.status(404).json({ success: false, message: 'Proforma not found' });
     }
 
+    const source = proforma.toObject();
     const invoice = new Invoice({
-      ...proforma.toObject(),
-      _id: undefined,
-      invoiceNumber: undefined,
-      isProforma: false,
-      status: 'draft',
-      issueDate: new Date()
+      ...freshInvoiceFields(source),
+      invoiceNumber: await generateInvoiceNumber(source.invoiceType === 'PURCHASE' ? 'PURCHASE' : 'SALES'),
+      linkedInvoiceId: proforma._id,
+      status: 'DRAFT',
+      approvalStatus: 'PENDING',
+      invoiceDate: new Date(),
+      paidAmount: 0,
+      balanceAmount: source.totalAmount,
+      createdBy: req.user._id
     });
 
     await invoice.save();
-    // Link via linkedInvoiceId instead
-    // proforma.convertedToInvoiceId = invoice._id;
-    await proforma.save();
 
     res.json({ success: true, data: invoice });
   } catch (error: any) {
@@ -197,8 +178,16 @@ export const emailInvoice = async (req: Request, res: Response) => {
       return res.status(404).json({ success: false, message: 'Invoice not found' });
     }
 
-    // Mock email sending (configure SMTP in production)
+    if (!smtpConfigured()) {
+      return res.status(501).json({ success: false, code: 'EMAIL_NOT_CONFIGURED', message: 'Email is not configured on this server' });
+    }
+    if (!invoice.partyEmail) {
+      return res.status(400).json({ success: false, message: 'Invoice has no party email' });
+    }
+
+    await emailService.sendInvoice(invoice.toObject());
     invoice.sentDate = new Date();
+    if (['DRAFT', 'APPROVED'].includes(invoice.status)) invoice.status = 'SENT';
     await invoice.save();
 
     res.json({ success: true, message: 'Invoice emailed successfully' });
@@ -215,11 +204,12 @@ export const sendReminder = async (req: Request, res: Response) => {
       return res.status(404).json({ success: false, message: 'Invoice not found' });
     }
 
-    invoice.remindersSent += 1;
-    invoice.lastReminderDate = new Date();
-    await invoice.save();
-
-    res.json({ success: true, message: 'Reminder sent successfully' });
+    // No reminder email template exists, so nothing is sent and no reminder is recorded
+    res.status(501).json({
+      success: false,
+      code: 'REMINDER_EMAIL_NOT_CONFIGURED',
+      message: 'Payment reminder emails are not configured'
+    });
   } catch (error: any) {
     res.status(500).json({ success: false, message: error.message });
   }
@@ -257,12 +247,21 @@ export const approveInvoice = async (req: Request, res: Response) => {
       return res.status(404).json({ success: false, message: 'Invoice not found' });
     }
 
+    if (isSelfApproval(req.user, invoice.createdBy)) {
+      return res.status(403).json({ success: false, message: 'You cannot approve an invoice you created' });
+    }
+    if (invoice.approvalStatus === 'APPROVED') {
+      return res.status(400).json({ success: false, message: 'Invoice is already approved' });
+    }
+
     invoice.approvalStatus = 'APPROVED';
+    if (['DRAFT', 'PENDING_APPROVAL'].includes(invoice.status)) invoice.status = 'APPROVED';
     invoice.approvalWorkflow.push({
       level: 1,
-      approverId: req.user.id,
+      approverId: req.user._id,
       status: 'APPROVED',
-      date: new Date()
+      date: new Date(),
+      comments: req.body?.comments
     });
     await invoice.save();
 
@@ -271,16 +270,3 @@ export const approveInvoice = async (req: Request, res: Response) => {
     res.status(500).json({ success: false, message: error.message });
   }
 };
-
-// Helper function
-function calculateNextDate(currentDate: Date, frequency: string): Date {
-  const next = new Date(currentDate);
-  switch (frequency) {
-    case 'daily': next.setDate(next.getDate() + 1); break;
-    case 'weekly': next.setDate(next.getDate() + 7); break;
-    case 'monthly': next.setMonth(next.getMonth() + 1); break;
-    case 'quarterly': next.setMonth(next.getMonth() + 3); break;
-    case 'yearly': next.setFullYear(next.getFullYear() + 1); break;
-  }
-  return next;
-}

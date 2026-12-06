@@ -1,17 +1,33 @@
 import { Request, Response } from 'express';
+import mongoose from 'mongoose';
 import Task from '../models/Task';
 import { logger } from '../utils/logger';
+import { resolveBulkTaskAccess } from '../middleware/taskPermission.middleware';
+import { emitToTaskAudience } from '../middleware/projectAccess.middleware';
+
+const AUDIENCE_FIELDS = 'project assignedTo assignedBy watchers';
+
+// Validates the request's task ids and the caller's access to each task; replies on refusal.
+const authorizedTaskIds = async (req: Request, res: Response): Promise<mongoose.Types.ObjectId[] | null> => {
+  const access = await resolveBulkTaskAccess(req.user, req.body?.taskIds);
+  if ('status' in access) {
+    res.status(access.status).json({ message: access.message });
+    return null;
+  }
+  return access.ids;
+};
 
 export const bulkDelete = async (req: Request, res: Response) => {
   try {
-    const { taskIds } = req.body;
+    const taskIds = await authorizedTaskIds(req, res);
+    if (!taskIds) return;
     
-    if (!taskIds?.length) return res.status(400).json({ message: 'Task IDs required' });
-    
+    // Resolve who hears about it before the tasks are gone.
+    const audience = await Task.find({ _id: { $in: taskIds } }).select(AUDIENCE_FIELDS).lean();
     const result = await Task.deleteMany({ _id: { $in: taskIds } });
     
     const { io } = await import('../server');
-    io.emit('tasks:bulk:deleted', { taskIds, count: result.deletedCount });
+    await emitToTaskAudience(io, audience, 'tasks:bulk:deleted', { taskIds, count: result.deletedCount });
     
     res.json({ success: true, deletedCount: result.deletedCount });
   } catch (error) {
@@ -22,12 +38,17 @@ export const bulkDelete = async (req: Request, res: Response) => {
 
 export const bulkAssign = async (req: Request, res: Response) => {
   try {
-    const { taskIds, assignedTo } = req.body;
+    const { assignedTo } = req.body;
     
-    if (!taskIds?.length || !assignedTo) {
-      return res.status(400).json({ message: 'Task IDs and assignee required' });
+    if (!assignedTo || !mongoose.Types.ObjectId.isValid(String(assignedTo))) {
+      return res.status(400).json({ message: 'A valid assignee is required' });
     }
+
+    const taskIds = await authorizedTaskIds(req, res);
+    if (!taskIds) return;
     
+    // Previous assignees are told too, so the tasks leave their lists.
+    const previous = await Task.find({ _id: { $in: taskIds } }).select(AUDIENCE_FIELDS).lean();
     await Task.updateMany(
       { _id: { $in: taskIds } },
       { assignedTo }
@@ -37,7 +58,7 @@ export const bulkAssign = async (req: Request, res: Response) => {
       .populate('assignedTo', 'name email');
     
     const { io } = await import('../server');
-    io.emit('tasks:bulk:assigned', { taskIds, assignedTo });
+    await emitToTaskAudience(io, [...previous, ...tasks], 'tasks:bulk:assigned', { taskIds, assignedTo });
     
     res.json({ success: true, tasks });
   } catch (error) {
@@ -48,16 +69,15 @@ export const bulkAssign = async (req: Request, res: Response) => {
 
 export const bulkStatusChange = async (req: Request, res: Response) => {
   try {
-    const { taskIds, status } = req.body;
-    
-    if (!taskIds?.length || !status) {
-      return res.status(400).json({ message: 'Task IDs and status required' });
-    }
+    const { status } = req.body;
     
     const validStatuses = ['todo', 'in-progress', 'review', 'completed', 'blocked'];
     if (!validStatuses.includes(status)) {
       return res.status(400).json({ message: 'Invalid status' });
     }
+
+    const taskIds = await authorizedTaskIds(req, res);
+    if (!taskIds) return;
     
     await Task.updateMany(
       { _id: { $in: taskIds } },
@@ -67,7 +87,7 @@ export const bulkStatusChange = async (req: Request, res: Response) => {
     const tasks = await Task.find({ _id: { $in: taskIds } });
     
     const { io } = await import('../server');
-    io.emit('tasks:bulk:status:changed', { taskIds, status });
+    await emitToTaskAudience(io, tasks, 'tasks:bulk:status:changed', { taskIds, status });
     
     res.json({ success: true, tasks });
   } catch (error) {
@@ -78,16 +98,15 @@ export const bulkStatusChange = async (req: Request, res: Response) => {
 
 export const bulkPriorityChange = async (req: Request, res: Response) => {
   try {
-    const { taskIds, priority } = req.body;
-    
-    if (!taskIds?.length || !priority) {
-      return res.status(400).json({ message: 'Task IDs and priority required' });
-    }
+    const { priority } = req.body;
     
     const validPriorities = ['low', 'medium', 'high', 'critical'];
     if (!validPriorities.includes(priority)) {
       return res.status(400).json({ message: 'Invalid priority' });
     }
+
+    const taskIds = await authorizedTaskIds(req, res);
+    if (!taskIds) return;
     
     await Task.updateMany(
       { _id: { $in: taskIds } },
@@ -97,7 +116,7 @@ export const bulkPriorityChange = async (req: Request, res: Response) => {
     const tasks = await Task.find({ _id: { $in: taskIds } });
     
     const { io } = await import('../server');
-    io.emit('tasks:bulk:priority:changed', { taskIds, priority });
+    await emitToTaskAudience(io, tasks, 'tasks:bulk:priority:changed', { taskIds, priority });
     
     res.json({ success: true, tasks });
   } catch (error) {
@@ -108,11 +127,14 @@ export const bulkPriorityChange = async (req: Request, res: Response) => {
 
 export const bulkAddTags = async (req: Request, res: Response) => {
   try {
-    const { taskIds, tags } = req.body;
+    const { tags } = req.body;
     
-    if (!taskIds?.length || !tags?.length) {
-      return res.status(400).json({ message: 'Task IDs and tags required' });
+    if (!Array.isArray(tags) || !tags.length) {
+      return res.status(400).json({ message: 'Tags required' });
     }
+
+    const taskIds = await authorizedTaskIds(req, res);
+    if (!taskIds) return;
     
     const tasks = await Task.find({ _id: { $in: taskIds } });
     
@@ -126,7 +148,7 @@ export const bulkAddTags = async (req: Request, res: Response) => {
     }
     
     const { io } = await import('../server');
-    io.emit('tasks:bulk:tags:added', { taskIds, tags });
+    await emitToTaskAudience(io, tasks, 'tasks:bulk:tags:added', { taskIds, tags });
     
     res.json({ success: true, tasks });
   } catch (error) {
@@ -137,11 +159,14 @@ export const bulkAddTags = async (req: Request, res: Response) => {
 
 export const bulkSetDueDate = async (req: Request, res: Response) => {
   try {
-    const { taskIds, dueDate } = req.body;
+    const { dueDate } = req.body;
     
-    if (!taskIds?.length || !dueDate) {
-      return res.status(400).json({ message: 'Task IDs and due date required' });
+    if (!dueDate || isNaN(new Date(dueDate).getTime())) {
+      return res.status(400).json({ message: 'A valid due date is required' });
     }
+
+    const taskIds = await authorizedTaskIds(req, res);
+    if (!taskIds) return;
     
     await Task.updateMany(
       { _id: { $in: taskIds } },
@@ -151,7 +176,7 @@ export const bulkSetDueDate = async (req: Request, res: Response) => {
     const tasks = await Task.find({ _id: { $in: taskIds } });
     
     const { io } = await import('../server');
-    io.emit('tasks:bulk:dueDate:set', { taskIds, dueDate });
+    await emitToTaskAudience(io, tasks, 'tasks:bulk:dueDate:set', { taskIds, dueDate });
     
     res.json({ success: true, tasks });
   } catch (error) {
@@ -162,9 +187,8 @@ export const bulkSetDueDate = async (req: Request, res: Response) => {
 
 export const bulkClone = async (req: Request, res: Response) => {
   try {
-    const { taskIds } = req.body;
-    
-    if (!taskIds?.length) return res.status(400).json({ message: 'Task IDs required' });
+    const taskIds = await authorizedTaskIds(req, res);
+    if (!taskIds) return;
     
     const tasks = await Task.find({ _id: { $in: taskIds } });
     const clonedTasks = [];
@@ -184,33 +208,11 @@ export const bulkClone = async (req: Request, res: Response) => {
     }
     
     const { io } = await import('../server');
-    io.emit('tasks:bulk:cloned', { originalIds: taskIds, clonedTasks });
+    await emitToTaskAudience(io, clonedTasks, 'tasks:bulk:cloned', { originalIds: taskIds, clonedTasks });
     
     res.json({ success: true, clonedTasks });
   } catch (error) {
     logger.error('Bulk clone error:', { message: error?.message });
     res.status(500).json({ message: 'Error cloning tasks', error: error instanceof Error ? error.message : 'Unknown error' });
-  }
-};
-
-export const bulkArchive = async (req: Request, res: Response) => {
-  try {
-    const { taskIds } = req.body;
-    
-    if (!taskIds?.length) return res.status(400).json({ message: 'Task IDs required' });
-    
-    // Add archived field to tasks (requires schema update)
-    await Task.updateMany(
-      { _id: { $in: taskIds } },
-      { $set: { archived: true } }
-    );
-    
-    const { io } = await import('../server');
-    io.emit('tasks:bulk:archived', { taskIds });
-    
-    res.json({ success: true, archivedCount: taskIds.length });
-  } catch (error) {
-    logger.error('Bulk archive error:', { message: error?.message });
-    res.status(500).json({ message: 'Error archiving tasks', error: error instanceof Error ? error.message : 'Unknown error' });
   }
 };

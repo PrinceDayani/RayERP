@@ -24,7 +24,6 @@ export const departmentKeys = {
   goals: (id: string) => [...departmentKeys.detail(id), 'goals'] as const,
   notifications: (id: string) => [...departmentKeys.detail(id), 'notifications'] as const,
   activityLogs: (id: string) => [...departmentKeys.detail(id), 'activity-logs'] as const,
-  compliance: (id: string) => [...departmentKeys.detail(id), 'compliance'] as const,
   deadlines: (id: string) => [...departmentKeys.detail(id), 'deadlines'] as const,
   teamStructure: (id: string) => [...departmentKeys.detail(id), 'team-structure'] as const,
   resourceUtilization: (id: string) => [...departmentKeys.detail(id), 'resource-utilization'] as const,
@@ -155,16 +154,7 @@ export function useNotifications(departmentId: string, params?: any) {
   });
 }
 
-// Compliance & Deadlines Hooks
-export function useComplianceStatus(departmentId: string) {
-  return useQuery({
-    queryKey: departmentKeys.compliance(departmentId),
-    queryFn: () => departmentApi.getComplianceStatus(departmentId).then(res => res.data),
-    staleTime: 30 * 60 * 1000, // 30 minutes
-    enabled: !!departmentId,
-  });
-}
-
+// Deadlines Hooks
 export function useUpcomingDeadlines(departmentId: string, params?: any) {
   return useQuery({
     queryKey: [...departmentKeys.deadlines(departmentId), params],

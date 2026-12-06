@@ -5,8 +5,10 @@ interface AuthenticatedSocket extends Socket {
 }
 
 export const setupSettingsHandlers = (socket: AuthenticatedSocket) => {
+  // Synced to the same user's other open sessions only; a client must not push
+  // settings to other users.
   socket.on("settings:updated", (data) => {
-    socket.broadcast.emit("settings:synced", {
+    socket.to(`user-${socket.userId}`).emit("settings:synced", {
       ...data,
       socketId: socket.id,
       timestamp: new Date().toISOString()

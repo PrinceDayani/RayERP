@@ -1,6 +1,8 @@
 import { Request, Response, NextFunction } from 'express';
 import ProjectPermission from '../models/ProjectPermission';
 import { logger } from '../utils/logger';
+import { hasPermission } from '../utils/effectivePermissions';
+import { canEditAllProjects } from './projectAccess.middleware';
 
 export const requireProjectPermission = (permission: string, managerOverride: boolean = false) => {
   return async (req: Request, res: Response, next: NextFunction) => {
@@ -12,10 +14,7 @@ export const requireProjectPermission = (permission: string, managerOverride: bo
         return res.status(401).json({ success: false, message: 'Authentication required' });
       }
 
-      const roleName = typeof user.role === 'object' && 'name' in user.role ? user.role.name : null;
-      const rolePermissions = (typeof user.role === 'object' && 'permissions' in user.role ? user.role.permissions : []) as string[];
-
-      if (roleName === 'Root' || rolePermissions.includes('projects.manage_all') || rolePermissions.includes('*')) {
+      if (await canEditAllProjects(user)) {
         return next();
       }
 
@@ -44,7 +43,7 @@ export const requireProjectPermission = (permission: string, managerOverride: bo
         return next();
       }
 
-      if (rolePermissions.includes(permission)) {
+      if (await hasPermission(user, permission)) {
         return next();
       }
 

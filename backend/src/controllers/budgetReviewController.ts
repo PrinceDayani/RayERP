@@ -1,5 +1,20 @@
 import { Request, Response } from 'express';
 import Budget from '../models/Budget';
+import { logActivity } from '../utils/activityLogger';
+
+// Server-side audit entry for a budget workflow step
+const recordBudgetActivity = (req: Request, budget: any, details: string) =>
+  logActivity({
+    userId: req.user._id,
+    userName: req.user.name,
+    action: 'update',
+    resource: budget.budgetName || 'Budget',
+    resourceType: 'budget',
+    resourceId: budget._id,
+    details,
+    metadata: { status: budget.status },
+    category: 'data'
+  });
 
 export const sendToReview = async (req: Request, res: Response) => {
   try {
@@ -21,6 +36,7 @@ export const sendToReview = async (req: Request, res: Response) => {
 
     budget.status = 'pending';
     await budget.save();
+    await recordBudgetActivity(req, budget, 'Submitted budget for approval');
 
     res.json({
       success: true,
@@ -52,6 +68,7 @@ export const returnToReview = async (req: Request, res: Response) => {
 
     budget.status = 'pending';
     await budget.save();
+    await recordBudgetActivity(req, budget, 'Returned budget to review');
 
     res.json({
       success: true,

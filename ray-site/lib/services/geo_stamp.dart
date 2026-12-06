@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math' show max;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -83,12 +84,34 @@ class GeoStampDetails {
 }
 
 class GeoStamp {
+  /// Long side of the copy uploaded with a check-in/out. At this size even an incompressible PNG
+  /// (4 bytes a pixel) stays under the server's 5 MB limit.
+  static const int uploadMaxDimension = 1024;
+
   /// Draws a caption band over the bottom of [photo] and writes the result to the app's temp
-  /// directory. The photo never leaves the device except through the user's own share action.
+  /// directory, for the user's own share action. Removed when the user signs out.
   static Future<File> renderToFile(Uint8List photo, GeoStampDetails details) async {
-    final codec = await ui.instantiateImageCodec(photo);
+    final png = await render(photo, details);
+    final directory = await getTemporaryDirectory();
+    final file = File('${directory.path}/${details.fileName}');
+    await file.writeAsBytes(png, flush: true);
+    return file;
+  }
+
+  /// The stamped photo as PNG bytes, scaled down so its long side is at most [maxDimension].
+  static Future<Uint8List> render(Uint8List photo, GeoStampDetails details, {int? maxDimension}) async {
+    final buffer = await ui.ImmutableBuffer.fromUint8List(photo);
+    final descriptor = await ui.ImageDescriptor.encoded(buffer);
+    final longSide = max(descriptor.width, descriptor.height);
+    final scale = maxDimension == null || longSide <= maxDimension ? 1.0 : maxDimension / longSide;
+    final codec = await descriptor.instantiateCodec(
+      targetWidth: (descriptor.width * scale).round(),
+      targetHeight: (descriptor.height * scale).round(),
+    );
     final image = (await codec.getNextFrame()).image;
     codec.dispose();
+    descriptor.dispose();
+    buffer.dispose();
 
     final width = image.width.toDouble();
     final height = image.height.toDouble();
@@ -125,10 +148,6 @@ class GeoStamp {
     image.dispose();
     painter.dispose();
     if (png == null) throw StateError('Could not encode the stamped photo.');
-
-    final directory = await getTemporaryDirectory();
-    final file = File('${directory.path}/${details.fileName}');
-    await file.writeAsBytes(png.buffer.asUint8List(), flush: true);
-    return file;
+    return png.buffer.asUint8List();
   }
 }

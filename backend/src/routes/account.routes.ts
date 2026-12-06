@@ -1,5 +1,6 @@
 import express from 'express';
 import { authenticateToken } from '../middleware/auth.middleware';
+import { requireFinanceAccess } from '../middleware/financePermission.middleware';
 import { accountValidation, validate } from '../middleware/validation.middleware';
 import {
   createAccount,
@@ -19,17 +20,17 @@ const router = express.Router();
 
 router.use(authenticateToken);
 
-router.post('/', createAccount);
-router.post('/bulk', bulkCreateAccounts);
-router.post('/:id/duplicate', duplicateAccount);
-router.get('/', getAccounts);
-router.get('/types', getAccountTypes);
-router.post('/types', createAccountType);
-router.put('/types/:id', updateAccountType);
-router.delete('/types/:id', deleteAccountType);
-router.get('/project/:projectId', getAccounts);
-router.get('/:id', getAccountById);
-router.put('/:id', updateAccount);
-router.delete('/:id', deleteAccount);
+router.post('/', requireFinanceAccess('accounts.create'), createAccount);
+router.post('/bulk', requireFinanceAccess('accounts.create'), bulkCreateAccounts);
+router.post('/:id/duplicate', requireFinanceAccess('accounts.create'), duplicateAccount);
+router.get('/', requireFinanceAccess('accounts.view'), getAccounts);
+router.get('/types', requireFinanceAccess('accounts.view'), getAccountTypes);
+router.post('/types', requireFinanceAccess('accounts.create'), createAccountType);
+router.put('/types/:id', requireFinanceAccess('accounts.edit'), updateAccountType);
+router.delete('/types/:id', requireFinanceAccess('accounts.delete'), deleteAccountType);
+router.get('/project/:projectId', requireFinanceAccess('accounts.view'), getAccounts);
+router.get('/:id', requireFinanceAccess('accounts.view'), getAccountById);
+router.put('/:id', requireFinanceAccess('accounts.edit'), updateAccount);
+router.delete('/:id', requireFinanceAccess('accounts.delete'), deleteAccount);
 
 export default router;

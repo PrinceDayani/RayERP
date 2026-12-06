@@ -3,6 +3,7 @@
 import { Request, Response } from 'express';
 import Task from '../models/Task';
 import { logger } from '../utils/logger';
+import { emitToTaskAudience } from '../middleware/projectAccess.middleware';
 
 export const addSubtask = async (req: Request, res: Response) => {
   try {
@@ -26,7 +27,7 @@ export const addSubtask = async (req: Request, res: Response) => {
     await parentTask.save();
     
     const { io } = await import('../server');
-    io.emit('task:subtask:added', { taskId: parentTask._id, subtask });
+    await emitToTaskAudience(io, parentTask, 'task:subtask:added', { taskId: parentTask._id, subtask });
     
     res.json({ success: true, subtask });
   } catch (error) {
@@ -57,7 +58,7 @@ export const updateChecklistItem = async (req: Request, res: Response) => {
     await task.save();
     
     const { io } = await import('../server');
-    io.emit('task:checklist:updated', { taskId: task._id, item });
+    await emitToTaskAudience(io, task, 'task:checklist:updated', { taskId: task._id, item });
     
     res.json({ success: true, checklist: task.checklist });
   } catch (error) {
@@ -78,7 +79,7 @@ export const addChecklistItem = async (req: Request, res: Response) => {
     await task.save();
     
     const { io } = await import('../server');
-    io.emit('task:checklist:added', { taskId: task._id, item: task.checklist[task.checklist.length - 1] });
+    await emitToTaskAudience(io, task, 'task:checklist:added', { taskId: task._id, item: task.checklist[task.checklist.length - 1] });
     
     res.json({ success: true, checklist: task.checklist });
   } catch (error) {
@@ -111,7 +112,7 @@ export const deleteChecklistItem = async (req: Request, res: Response) => {
     task.checklist = task.checklist.filter((c: any) => c._id?.toString() !== itemId);
     await task.save();
     const { io } = await import('../server');
-    io.emit('task:checklist:deleted', { taskId: task._id, itemId });
+    await emitToTaskAudience(io, task, 'task:checklist:deleted', { taskId: task._id, itemId });
     res.json({ success: true });
   } catch (error) {
     res.status(500).json({ message: 'Error deleting', error: error instanceof Error ? error.message : 'Unknown' });
@@ -127,7 +128,7 @@ export const deleteSubtask = async (req: Request, res: Response) => {
     parentTask.subtasks = parentTask.subtasks.filter(s => s.toString() !== subtaskId);
     await parentTask.save();
     const { io } = await import('../server');
-    io.emit('task:subtask:deleted', { taskId: parentTask._id, subtaskId });
+    await emitToTaskAudience(io, parentTask, 'task:subtask:deleted', { taskId: parentTask._id, subtaskId });
     res.json({ success: true });
   } catch (error) {
     res.status(500).json({ message: 'Error deleting', error: error instanceof Error ? error.message : 'Unknown' });

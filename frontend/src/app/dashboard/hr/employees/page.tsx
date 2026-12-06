@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/contexts/AuthContext";
+import { useSocket } from "@/hooks/useSocket";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -88,6 +89,7 @@ interface AttendanceRecord {
 
 const EmployeeManagementDashboard = () => {
   const { user, isAuthenticated } = useAuth();
+  const socket = useSocket();
   const router = useRouter();
   const [stats, setStats] = useState<EmployeeStats>({
     totalEmployees: 0,
@@ -139,25 +141,22 @@ const EmployeeManagementDashboard = () => {
 
   // Socket event listeners for real-time updates
   useEffect(() => {
-    if (!isAuthenticated) return;
+    if (!isAuthenticated || !socket) return;
 
     const handleUpdate = () => {
       fetchData();
     };
 
-    if (typeof window !== 'undefined' && (window as any).io) {
-      const socket = (window as any).io();
-      socket.on('attendance:updated', handleUpdate);
-      socket.on('leave:created', handleUpdate);
-      socket.on('leave:updated', handleUpdate);
+    socket.on('attendance:updated', handleUpdate);
+    socket.on('leave:created', handleUpdate);
+    socket.on('leave:updated', handleUpdate);
 
-      return () => {
-        socket.off('attendance:updated', handleUpdate);
-        socket.off('leave:created', handleUpdate);
-        socket.off('leave:updated', handleUpdate);
-      };
-    }
-  }, [isAuthenticated]);
+    return () => {
+      socket.off('attendance:updated', handleUpdate);
+      socket.off('leave:created', handleUpdate);
+      socket.off('leave:updated', handleUpdate);
+    };
+  }, [isAuthenticated, socket]);
 
   const fetchData = async () => {
     try {

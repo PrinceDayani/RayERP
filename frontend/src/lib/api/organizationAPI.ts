@@ -97,6 +97,13 @@ export interface LeavePolicy {
 
 export type LocationType = 'head-office' | 'branch' | 'site' | 'warehouse';
 
+// Attendance marks farther than radiusMeters (10-100000) from this point are flagged for the approver.
+export interface LocationGeofence {
+  lat: number;
+  lng: number;
+  radiusMeters: number;
+}
+
 export interface OrganizationLocation {
   _id: string;
   name: string;
@@ -105,11 +112,15 @@ export interface OrganizationLocation {
   address: Partial<OrganizationAddress>;
   phone?: string;
   email?: string;
+  geofence?: LocationGeofence;
   active: boolean;
   employeeCount: number;
 }
 
-export type LocationInput = Omit<OrganizationLocation, '_id' | 'employeeCount'>;
+// geofence: null clears it on update.
+export type LocationInput = Omit<OrganizationLocation, '_id' | 'employeeCount' | 'geofence'> & {
+  geofence?: LocationGeofence | null;
+};
 
 const put = <T>(url: string, body: unknown) => withCsrf(headers => api.put(url, body, { headers })).then(r => r.data.data as T);
 const post = <T>(url: string, body: unknown) => withCsrf(headers => api.post(url, body, { headers })).then(r => r.data as T);

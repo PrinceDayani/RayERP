@@ -1,6 +1,7 @@
 import ChartOfAccount from '../models/ChartOfAccount';
 import Contact from '../models/Contact';
 import { logger } from './logger';
+import { ADMIN_ROOM } from '../socket/auth.socket';
 import mongoose from 'mongoose';
 
 export const createCustomerLedgerAccount = async (contactId: string, contactName: string, userId: string, isVendor: boolean = false) => {
@@ -75,9 +76,9 @@ export const createCustomerLedgerAccount = async (contactId: string, contactName
       accountType
     });
 
-    // Emit real-time event for Chart of Accounts refresh
+    // Chart of Accounts refresh for administrators and the user who created the contact
     if (global.io) {
-      global.io.emit('chartOfAccounts:created', {
+      global.io.to([ADMIN_ROOM, `user-${userId}`]).emit('chartOfAccounts:created', {
         _id: ledgerAccount._id,
         code: ledgerAccount.code,
         name: ledgerAccount.name,

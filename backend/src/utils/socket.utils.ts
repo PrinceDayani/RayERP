@@ -1,7 +1,9 @@
 import { io } from "../server";
 import { logger } from "./logger";
+import { ADMIN_ROOM } from "../socket/auth.socket";
 
-// Emit to all connected clients
+// Emit to every signed-in client. Only for data any user may read; send records
+// to a user room or the admin room instead.
 export const emitToAll = (event: string, data: any): void => {
   try {
     io.emit(event, data);
@@ -41,21 +43,21 @@ export const getConnectedClientsCount = (): number => {
   }
 };
 
-// ERP-specific event emitters
+// ERP-specific event emitters: commercial records, administrators only
 export const emitOrderCreated = (orderData: any): void => {
-  emitToAll("order:created", orderData);
+  emitToRoom(ADMIN_ROOM, "order:created", orderData);
 };
 
 export const emitOrderUpdated = (orderData: any): void => {
-  emitToAll("order:updated", orderData);
+  emitToRoom(ADMIN_ROOM, "order:updated", orderData);
 };
 
 export const emitInventoryUpdated = (inventoryData: any): void => {
-  emitToAll("inventory:updated", inventoryData);
+  emitToRoom(ADMIN_ROOM, "inventory:updated", inventoryData);
 };
 
 export const emitLowStockAlert = (stockData: any): void => {
-  emitToAll("inventory:low-stock", stockData);
+  emitToRoom(ADMIN_ROOM, "inventory:low-stock", stockData);
 };
 
 export const emitNotification = (userId: string, notification: any): void => {

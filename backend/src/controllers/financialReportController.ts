@@ -816,22 +816,22 @@ async function getProfitLossData(startDate: string, endDate: string) {
     },
     {
       $lookup: {
-        from: 'accounts',
+        from: ChartOfAccount.collection.name,
         localField: '_id',
         foreignField: '_id',
         as: 'account'
       }
     },
     { $unwind: '$account' },
-    { $match: { 'ChartOfAccount.isActive': true } },
+    { $match: { 'account.isActive': true } },
     {
       $project: {
-        type: '$ChartOfAccount.type',
-        subType: '$ChartOfAccount.subType',
-        category: '$ChartOfAccount.category',
+        type: '$account.type',
+        subType: '$account.subType',
+        category: '$account.category',
         balance: {
           $cond: [
-            { $in: ['$ChartOfAccount.type', ['REVENUE', 'LIABILITY', 'EQUITY']] },
+            { $in: ['$account.type', ['REVENUE', 'LIABILITY', 'EQUITY']] },
             { $subtract: ['$totalCredit', '$totalDebit'] },
             { $subtract: ['$totalDebit', '$totalCredit'] }
           ]
@@ -1047,29 +1047,67 @@ export const getMultiPeriodPL = async (req: Request, res: Response) => {
   }
 };
 
+// Least-squares line through (0, y0), (1, y1), ...; returns the value at x.
+const linearTrendAt = (values: number[], x: number) => {
+  const n = values.length;
+  const meanX = (n - 1) / 2;
+  const meanY = values.reduce((sum, v) => sum + v, 0) / n;
+  let numerator = 0;
+  let denominator = 0;
+  values.forEach((y, i) => {
+    numerator += (i - meanX) * (y - meanY);
+    denominator += (i - meanX) ** 2;
+  });
+  const slope = denominator === 0 ? 0 : numerator / denominator;
+  return meanY + slope * (x - meanX);
+};
+
+// Projects revenue and expenses with a linear trend over the last ?history (default 12, 3-24)
+// complete months of posted actuals, for the next ?months (default 3, 1-24) months.
 export const getPLForecast = async (req: Request, res: Response) => {
   try {
-    const { months = 3 } = req.query;
-    const historicalData = await getProfitLossData(
-      new Date(Date.now() - 365 * 24 * 60 * 60 * 1000).toISOString(),
-      new Date().toISOString()
-    );
-    
-    const avgMonthlyRevenue = historicalData.totalRevenue / 12;
-    const avgMonthlyExpenses = historicalData.totalOperatingExpenses / 12;
-    const growthRate = 1.05;
-    
+    const months = Math.min(Math.max(parseInt(String(req.query.months), 10) || 3, 1), 24);
+    const historyMonths = Math.min(Math.max(parseInt(String(req.query.history), 10) || 12, 3), 24);
+
+    const now = new Date();
+    const historical = [];
+    for (let i = historyMonths; i >= 1; i--) {
+      const start = new Date(now.getFullYear(), now.getMonth() - i, 1);
+      const end = new Date(now.getFullYear(), now.getMonth() - i + 1, 0, 23, 59, 59, 999);
+      const pl = await getProfitLossData(start.toISOString(), end.toISOString());
+      historical.push({
+        month: `${start.getFullYear()}-${String(start.getMonth() + 1).padStart(2, '0')}`,
+        revenue: pl.totalRevenue,
+        expenses: pl.totalExpenses,
+        netIncome: pl.netIncome
+      });
+    }
+
+    // A trend needs at least two months with activity; otherwise there is nothing to project
+    const activeMonths = historical.filter(h => h.revenue !== 0 || h.expenses !== 0).length;
+    if (activeMonths < 2) {
+      return res.json({
+        success: true,
+        data: { historical, forecast: [], method: 'linear-trend', message: 'Not enough posted history to forecast' }
+      });
+    }
+
+    const revenues = historical.map(h => h.revenue);
+    const expenses = historical.map(h => h.expenses);
     const forecast = [];
-    for (let i = 1; i <= Number(months); i++) {
+    for (let i = 1; i <= months; i++) {
+      const at = new Date(now.getFullYear(), now.getMonth() + i - 1, 1);
+      const revenue = linearTrendAt(revenues, historyMonths - 1 + i);
+      const expense = linearTrendAt(expenses, historyMonths - 1 + i);
       forecast.push({
-        month: i,
-        revenue: avgMonthlyRevenue * Math.pow(growthRate, i),
-        expenses: avgMonthlyExpenses * Math.pow(growthRate, i),
-        netIncome: (avgMonthlyRevenue - avgMonthlyExpenses) * Math.pow(growthRate, i)
+        month: `${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, '0')}`,
+        revenue,
+        expenses: expense,
+        netIncome: revenue - expense
       });
     }
     
-    res.json({ success: true, data: { historical: historicalData, forecast } });
+    res.json({ success: true, data: { historical, forecast, method: 'linear-trend' } });
   } catch (error: any) {
     logger.error('P&L forecast error:', error);
     res.status(500).json({ success: false, message: 'Error generating forecast', error: error.message });

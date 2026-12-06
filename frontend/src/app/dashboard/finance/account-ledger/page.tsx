@@ -13,6 +13,8 @@ import { BookOpen, Search, Download, FileText, TrendingUp, TrendingDown, Coins }
 import { useCurrencyFormat } from '@/hooks/useCurrencyFormat';
 import { useToast } from '@/hooks/use-toast';
 import { useKeyboardNavigation } from '@/hooks/useKeyboardNavigation';
+import { escapeHtml } from '@/lib/escapeHtml';
+import api from '@/lib/api/api';
 
 interface Account {
   _id: string;
@@ -66,10 +68,7 @@ export default function LedgerPage() {
 
   const fetchAccounts = async () => {
     try {
-      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/general-ledger/accounts`, {
-        headers: { Authorization: `Bearer ${localStorage.getItem('auth-token')}` }
-      });
-      const data = await res.json();
+      const { data } = await api.get('/general-ledger/accounts');
       setAccounts(data.accounts || []);
       setFilteredAccounts(data.accounts || []);
     } catch (error) {
@@ -104,6 +103,7 @@ export default function LedgerPage() {
       toast({ title: 'Error', description: 'Please allow popups', variant: 'destructive' });
       return;
     }
+    printWindow.opener = null;
 
     const totalBalance = filteredAccounts.reduce((sum, a) => sum + a.balance, 0);
     const html = `<!DOCTYPE html>
@@ -138,9 +138,9 @@ td { padding: 8px; border-bottom: 1px solid #ddd; font-size: 12px; }
   </tr></thead>
   <tbody>
     ${filteredAccounts.map(a => `<tr>
-      <td>${a.code}</td>
-      <td>${a.name}</td>
-      <td style="text-transform: capitalize;">${a.type}</td>
+      <td>${escapeHtml(a.code)}</td>
+      <td>${escapeHtml(a.name)}</td>
+      <td style="text-transform: capitalize;">${escapeHtml(a.type)}</td>
       <td class="amount">${a.balance.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
     </tr>`).join('')}
   </tbody>

@@ -7,6 +7,9 @@ import ChatWindow from './ChatWindow';
 import { useSocket } from '@/hooks/useSocket';
 import { MessageCircle, Shield } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Button } from '@/components/ui/button';
+import { toast } from '@/components/ui/use-toast';
 
 interface Chat {
   _id: string;
@@ -22,6 +25,7 @@ export default function ChatInterface() {
   const [chats, setChats] = useState<Chat[]>([]);
   const [selectedChat, setSelectedChat] = useState<Chat | null>(null);
   const [loading, setLoading] = useState(true);
+  const [forwarding, setForwarding] = useState<any | null>(null);
   const socket = useSocket();
   const { user } = useAuth();
   const isRoot = (user as any)?.role?.name?.toLowerCase() === 'root';
@@ -33,10 +37,14 @@ export default function ChatInterface() {
   useEffect(() => {
     if (!socket) return;
 
-    socket.on('new_message', (data: any) => {
+    socket.on('chat:message', (data: any) => {
       if (selectedChat?._id === data.chatId) {
         setSelectedChat((prev) => {
           if (!prev) return prev;
+          // The sender already has this message from the send response
+          if (data.message?._id && prev.messages?.some((m) => m._id === data.message._id)) {
+            return prev;
+          }
           // Ensure message has proper structure before adding
           if (data.message && data.message.sender) {
             const newMessage = {
@@ -86,8 +94,18 @@ export default function ChatInterface() {
       }
     });
 
+    socket.on('chat:message_deleted', (data: any) => {
+      if (selectedChat?._id === data.chatId) {
+        setSelectedChat((prev) => prev
+          ? { ...prev, messages: prev.messages.filter((m) => m._id !== data.messageId) }
+          : prev);
+      }
+      loadChats();
+    });
+
     return () => {
-      socket.off('new_message');
+      socket.off('chat:message');
+      socket.off('chat:message_deleted');
       socket.off('message_status_update');
       socket.off('messages_read');
     };
@@ -135,9 +153,55 @@ export default function ChatInterface() {
         setSelectedChat(response.data);
       }
       loadChats();
-    } catch (error) {
-      console.error('Failed to send message:', error);
+    } catch (error: any) {
+      toast({
+        title: 'Message not sent',
+        description: error?.response?.data?.message || 'Please try again.',
+        variant: 'destructive'
+      });
     }
+  };
+
+  const handleDeleteMessage = async (message: any) => {
+    if (!selectedChat) return;
+    try {
+      await chatAPI.deleteMessage(selectedChat._id, message._id);
+      setSelectedChat((prev) => prev
+        ? { ...prev, messages: prev.messages.filter((m) => m._id !== message._id) }
+        : prev);
+      loadChats();
+    } catch (error: any) {
+      toast({
+        title: 'Could not delete message',
+        description: error?.response?.data?.message || 'Please try again.',
+        variant: 'destructive'
+      });
+    }
+  };
+
+  const handleForwardTo = async (target: Chat) => {
+    if (!selectedChat || !forwarding) return;
+    try {
+      const response = await chatAPI.forwardMessage(selectedChat._id, forwarding._id, target._id);
+      if (target._id === selectedChat._id && response.data) {
+        setSelectedChat(response.data);
+      }
+      setForwarding(null);
+      toast({ title: 'Message forwarded' });
+      loadChats();
+    } catch (error: any) {
+      toast({
+        title: 'Could not forward message',
+        description: error?.response?.data?.message || 'Please try again.',
+        variant: 'destructive'
+      });
+    }
+  };
+
+  const chatLabel = (chat: Chat) => {
+    if (chat.isGroup) return chat.groupName || 'Group Chat';
+    const others = chat.participants.filter((p) => p._id !== user?._id);
+    return others.map((p) => p.name).join(', ') || 'Unknown User';
   };
 
   if (loading) {
@@ -166,6 +230,8 @@ export default function ChatInterface() {
           <ChatWindow
             chat={selectedChat}
             onSendMessage={handleSendMessage}
+            onDeleteMessage={handleDeleteMessage}
+            onForwardMessage={setForwarding}
           />
         ) : (
           <div className="flex-1 flex items-center justify-center bg-gray-50 dark:bg-gray-900">
@@ -181,6 +247,30 @@ export default function ChatInterface() {
           </div>
         )}
       </div>
+      <Dialog open={!!forwarding} onOpenChange={(open) => !open && setForwarding(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Forward message</DialogTitle>
+            <DialogDescription>Choose a conversation to forward this message to.</DialogDescription>
+          </DialogHeader>
+          <div className="max-h-80 overflow-y-auto space-y-1">
+            {chats.length === 0 ? (
+              <p className="text-sm text-muted-foreground">No conversations available.</p>
+            ) : (
+              chats.map((chat) => (
+                <Button
+                  key={chat._id}
+                  variant="ghost"
+                  className="w-full justify-start"
+                  onClick={() => handleForwardTo(chat)}
+                >
+                  {chatLabel(chat)}
+                </Button>
+              ))
+            )}
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

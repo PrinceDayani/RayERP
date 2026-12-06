@@ -134,7 +134,6 @@ export default function PersonalizedDashboard() {
             value={data.notifications.length}
             subtitle="Unread"
             icon={Bell}
-            onClick={() => router.push('/dashboard/notifications')}
           />
           <StatCard
             title="In Progress"
@@ -375,9 +374,6 @@ export default function PersonalizedDashboard() {
                 <Bell className="h-5 w-5" />
                 Notifications
               </CardTitle>
-              <Button variant="ghost" size="sm" onClick={() => router.push('/dashboard/notifications')}>
-                View All <ArrowRight className="h-4 w-4 ml-1" />
-              </Button>
             </CardHeader>
             <CardContent>
               {data.notifications.length > 0 ? (

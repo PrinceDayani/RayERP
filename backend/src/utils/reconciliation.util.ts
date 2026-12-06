@@ -3,6 +3,17 @@ import { JournalEntry } from '../models/JournalEntry';
 import { Ledger } from '../models/Ledger';
 import { logger } from '../utils/logger';
 
+// Balance the posting code keeps on an account: opening balance plus ledger movement, debit-normal for
+// assets and expenses, credit-normal for liabilities, equity and revenue.
+const expectedBalance = (account: any, ledgerEntries: Array<{ debit: number; credit: number }>) => {
+    const debitNormal = ['ASSET', 'EXPENSE'].includes(String(account.type).toUpperCase());
+    const movement = ledgerEntries.reduce(
+        (sum, entry) => sum + (debitNormal ? entry.debit - entry.credit : entry.credit - entry.debit),
+        0
+    );
+    return (account.openingBalance || 0) + movement;
+};
+
 interface ReconciliationResult {
     success: boolean;
     issues: ReconciliationIssue[];
@@ -46,12 +57,8 @@ export async function performReconciliation(): Promise<ReconciliationResult> {
         totalAccounts = accounts.length;
 
         for (const account of accounts) {
-            const ledgerEntries = await Ledger.find({ accountId: account._id });
-
-            const calculatedBalance = ledgerEntries.reduce(
-                (sum, entry) => sum + entry.debit - entry.credit,
-                0
-            );
+            const ledgerEntries = await Ledger.find({ accountId: account._id }).select('debit credit').lean();
+            const calculatedBalance = expectedBalance(account, ledgerEntries);
 
             const balanceDiff = Math.abs(account.balance - calculatedBalance);
 
@@ -70,7 +77,7 @@ export async function performReconciliation(): Promise<ReconciliationResult> {
         }
 
         // Check 2: Verify journal entries are balanced
-        const journalEntries = await JournalEntry.find({ status: 'posted' });
+        const journalEntries = await JournalEntry.find({ status: 'POSTED' });
         totalEntries = journalEntries.length;
 
         for (const entry of journalEntries) {
@@ -96,7 +103,7 @@ export async function performReconciliation(): Promise<ReconciliationResult> {
         const orphanedLedgers = await Ledger.aggregate([
             {
                 $lookup: {
-                    from: 'accounts',
+                    from: ChartOfAccount.collection.name,
                     localField: 'accountId',
                     foreignField: '_id',
                     as: 'account'
@@ -139,7 +146,8 @@ export async function performReconciliation(): Promise<ReconciliationResult> {
 }
 
 /**
- * Fix account balance mismatches by recalculating from ledger
+ * Fix account balance mismatches by recalculating from ledger. Manual use only: the scheduled
+ * reconciliation reports mismatches and never calls this.
  */
 export async function fixBalanceMismatches(accountIds?: string[]): Promise<number> {
     let query: any = { isActive: true };
@@ -151,12 +159,8 @@ export async function fixBalanceMismatches(accountIds?: string[]): Promise<numbe
     let fixed = 0;
 
     for (const account of accounts) {
-        const ledgerEntries = await Ledger.find({ accountId: account._id });
-
-        const calculatedBalance = ledgerEntries.reduce(
-            (sum, entry) => sum + entry.debit - entry.credit,
-            0
-        );
+        const ledgerEntries = await Ledger.find({ accountId: account._id }).select('debit credit').lean();
+        const calculatedBalance = expectedBalance(account, ledgerEntries);
 
         if (Math.abs(account.balance - calculatedBalance) > 0.01) {
             account.balance = calculatedBalance;

@@ -22,6 +22,21 @@ Map<String, dynamic> recordJson({
 
 void main() {
   group('AttendanceRecord.fromJson', () {
+    test('reads uploaded photos and the geofence flags approvers see', () {
+      final record = AttendanceRecord.fromJson({
+        ...recordJson(),
+        'checkInPhoto': 'attendance/0123456789abcdef01234567-in-0123456789abcdef.png',
+        'checkInLocation': {'lat': 23.03, 'lng': 72.58, 'isMocked': true, 'distanceMeters': 812.4, 'outsideGeofence': true},
+      });
+      expect(record.hasCheckInPhoto, isTrue);
+      expect(record.hasCheckOutPhoto, isFalse);
+      expect(record.checkInLocation!.distanceMeters, 812);
+      expect(record.checkInLocation!.outsideGeofence, isTrue);
+      expect(record.checkInLocation!.isMocked, isTrue);
+      // Server-computed fields are never sent back
+      expect(record.checkInLocation!.toRequestJson().keys, isNot(contains('distanceMeters')));
+    });
+
     test('keeps the attendance day as a UTC calendar date', () {
       final record = AttendanceRecord.fromJson(recordJson());
       expect(record.day.isUtc, isTrue);

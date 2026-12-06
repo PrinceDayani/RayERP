@@ -35,6 +35,17 @@ const MIN_PASSWORD_LENGTH = 8;
 // Window in which the second factor must be presented after a correct password.
 const MFA_TOKEN_EXPIRES_IN = '5m';
 
+// How long the refresh token replaced by a rotation is still accepted, so two tabs
+// refreshing at the same moment don't sign the user out.
+const REFRESH_ROTATION_GRACE_MS = 60 * 1000;
+
+// Credentials, codes and tokens must arrive as plain strings. An object such as
+// {"$regex": "^a"} would otherwise reach a query as an operator.
+const hasNonString = (...values: unknown[]) =>
+  values.some(value => value !== undefined && value !== null && typeof value !== 'string');
+
+const INVALID_INPUT = { success: false, message: 'Invalid input: expected text values' };
+
 // Create a user on behalf of an authenticated Admin/Root
 export const register = async (req: Request, res: Response) => {
   try {
@@ -46,6 +57,10 @@ export const register = async (req: Request, res: Response) => {
         success: false,
         message: 'Authentication required'
       });
+    }
+
+    if (hasNonString(name, email, password, roleId, phone)) {
+      return res.status(400).json(INVALID_INPUT);
     }
 
     if (!name || !email || !password) {
@@ -153,6 +168,10 @@ export const initialSetup = async (req: Request, res: Response) => {
       });
     }
 
+    if (hasNonString(name, email, password)) {
+      return res.status(400).json(INVALID_INPUT);
+    }
+
     if (!name || !email || !password) {
       return res.status(400).json({
         success: false,
@@ -211,6 +230,10 @@ export const initialSetup = async (req: Request, res: Response) => {
 export const publicSignup = async (req: Request, res: Response) => {
   try {
     const { name, email, password } = req.body;
+
+    if (hasNonString(name, email, password)) {
+      return res.status(400).json(INVALID_INPUT);
+    }
 
     if (!name || !email || !password) {
       return res.status(400).json({
@@ -446,6 +469,7 @@ const issueSession = async (req: Request, res: Response, user: IUser, method: Lo
     name: user.name,
     email: user.email,
     role: user.role,
+    effectivePermissions: Array.from(await getEffectivePermissions(user)),
     createdAt: user.createdAt,
     updatedAt: user.updatedAt
   };
@@ -500,6 +524,11 @@ const issueSession = async (req: Request, res: Response, user: IUser, method: Lo
 export const login = async (req: Request, res: Response) => {
   try {
     const { email, password } = req.body;
+
+    if (hasNonString(email, password)) {
+      logger.warn('Login attempt with non-text email or password');
+      return res.status(400).json(INVALID_INPUT);
+    }
 
     logger.info(`Login attempt for email: ${email}`);
 
@@ -739,6 +768,10 @@ export const verifyTwoFactorLogin = async (req: Request, res: Response) => {
   try {
     const { mfaToken, code, recoveryCode } = req.body;
 
+    if (hasNonString(mfaToken, code, recoveryCode)) {
+      return res.status(400).json(INVALID_INPUT);
+    }
+
     if (!mfaToken || (!code && !recoveryCode)) {
       return res.status(400).json({
         success: false,
@@ -922,16 +955,28 @@ export const checkAuth = async (req: Request, res: Response) => {
 // Logout user
 export const logout = async (req: Request, res: Response) => {
   try {
-    // Delete the session from database
-    const token = req.headers.authorization?.split(' ')[1] || req.cookies?.token;
-    const refreshToken = req.cookies?.refreshToken;
-    
+    // Delete the session from database. Cookie values can be parsed into objects
+    // (cookie-parser "j:" values), so only plain strings are used.
+    const bearer = req.headers.authorization?.split(' ')[1];
+    const tokenInput = bearer || req.cookies?.token;
+    const token = typeof tokenInput === 'string' ? tokenInput : undefined;
+    const refreshToken = typeof req.cookies?.refreshToken === 'string' ? req.cookies.refreshToken : undefined;
+
     if (token || refreshToken) {
       const UserSession = (await import('../models/UserSession')).default;
-      
+
       if (refreshToken) {
         const refreshTokenHash = UserSession.hashToken(refreshToken);
-        await UserSession.deleteOne({ refreshTokenHash });
+        // A tab still holding the token replaced by a rotation moments ago must log out too.
+        await UserSession.deleteOne({
+          $or: [
+            { refreshTokenHash },
+            {
+              previousRefreshTokenHash: refreshTokenHash,
+              refreshRotatedAt: { $gt: new Date(Date.now() - REFRESH_ROTATION_GRACE_MS) }
+            }
+          ]
+        });
         logger.info('Session deleted from database');
       } else if (token) {
         const tokenHash = UserSession.hashToken(token);
@@ -1001,6 +1046,10 @@ export const changePassword = async (req: Request, res: Response) => {
   try {
     const { currentPassword, newPassword } = req.body;
     const userId = (req.user as any)?._id;
+
+    if (hasNonString(currentPassword, newPassword)) {
+      return res.status(400).json(INVALID_INPUT);
+    }
 
     if (!currentPassword || !newPassword) {
       return res.status(400).json({
@@ -1077,6 +1126,10 @@ export const refreshAccessToken = async (req: Request, res: Response) => {
       });
     }
 
+    if (typeof refreshToken !== 'string') {
+      return res.status(400).json(INVALID_INPUT);
+    }
+
     // Verify refresh token
     const jwtSecret = process.env.JWT_SECRET;
     if (!jwtSecret) {
@@ -1113,16 +1166,22 @@ export const refreshAccessToken = async (req: Request, res: Response) => {
       });
     }
 
-    // Check if session exists and is valid
+    // Check if session exists and is valid. The refresh token replaced by the last
+    // rotation is still accepted within the grace period.
     const UserSession = (await import('../models/UserSession')).default;
     const refreshTokenHash = UserSession.hashToken(refreshToken);
+    const now = new Date();
+    const graceStart = new Date(now.getTime() - REFRESH_ROTATION_GRACE_MS);
     const session = await UserSession.findOne({
-      refreshTokenHash,
       isActive: true,
-      expiresAt: { $gt: new Date() }
+      expiresAt: { $gt: now },
+      $or: [
+        { refreshTokenHash },
+        { previousRefreshTokenHash: refreshTokenHash, refreshRotatedAt: { $gt: graceStart } }
+      ]
     });
 
-    if (!session) {
+    if (!session || session.user.toString() !== String(decoded.id)) {
       return res.status(401).json({
         success: false,
         message: 'Session expired or invalid. Please login again.',
@@ -1149,25 +1208,66 @@ export const refreshAccessToken = async (req: Request, res: Response) => {
       });
     }
 
-    // Generate new access token
-    const newAccessToken = user.generateAuthToken();
-    const newTokenHash = UserSession.hashToken(newAccessToken);
-
-    // Update session with new access token hash
-    await UserSession.updateOne(
-      { _id: session._id },
-      { 
-        tokenHash: newTokenHash,
-        lastActive: new Date()
-      }
-    );
-
     const nodeEnv = process.env.NODE_ENV;
     if (!nodeEnv) {
       return res.status(500).json({
         success: false,
         message: 'Server configuration error'
       });
+    }
+
+    // Generate new access token
+    const newAccessToken = user.generateAuthToken();
+    const newTokenHash = UserSession.hashToken(newAccessToken);
+
+    // Browsers (requests carrying an Origin header) get a rotated refresh token
+    // through the httpOnly cookie. Native clients keep theirs: the Ray Site app reads
+    // only `token` from this response and would be signed out by a rotation.
+    // A token accepted under the grace period is not rotated again.
+    let rotatedRefreshToken: string | null = null;
+    if (req.headers.origin && session.refreshTokenHash === refreshTokenHash) {
+      const candidate = user.generateRefreshToken();
+      // Conditional on the presented hash, so two concurrent refreshes cannot both rotate.
+      const rotated = await UserSession.findOneAndUpdate(
+        { _id: session._id, refreshTokenHash },
+        {
+          $set: {
+            refreshTokenHash: UserSession.hashToken(candidate),
+            previousRefreshTokenHash: refreshTokenHash,
+            refreshRotatedAt: now,
+            tokenHash: newTokenHash,
+            lastActive: now
+          }
+        }
+      );
+      if (rotated) {
+        rotatedRefreshToken = candidate;
+      } else {
+        // A concurrent refresh rotated first; this token is now the previous one.
+        const withinGrace = await UserSession.exists({
+          _id: session._id,
+          previousRefreshTokenHash: refreshTokenHash,
+          refreshRotatedAt: { $gt: graceStart }
+        });
+        if (!withinGrace) {
+          return res.status(401).json({
+            success: false,
+            message: 'Session expired or invalid. Please login again.',
+            code: 'SESSION_INVALID'
+          });
+        }
+      }
+    }
+
+    if (!rotatedRefreshToken) {
+      // Update session with new access token hash
+      await UserSession.updateOne(
+        { _id: session._id },
+        {
+          tokenHash: newTokenHash,
+          lastActive: now
+        }
+      );
     }
 
     // Set new access token cookie
@@ -1179,7 +1279,18 @@ export const refreshAccessToken = async (req: Request, res: Response) => {
       path: '/'
     });
 
-    logger.info(`Access token refreshed for user: ${user.email}`);
+    if (rotatedRefreshToken) {
+      // Expires with the session; rotation never extends it.
+      res.cookie('refreshToken', rotatedRefreshToken, {
+        httpOnly: true,
+        secure: nodeEnv === 'production',
+        sameSite: nodeEnv === 'production' ? 'strict' : 'lax',
+        maxAge: Math.max(0, session.expiresAt.getTime() - now.getTime()),
+        path: '/'
+      });
+    }
+
+    logger.info(`Access token refreshed for user: ${user.email}${rotatedRefreshToken ? ' (refresh token rotated)' : ''}`);
 
     return res.status(200).json({
       success: true,
@@ -1210,7 +1321,7 @@ export const getMySessions = async (req: Request, res: Response) => {
     // Get current session
     const refreshToken = req.cookies?.refreshToken;
     let currentSessionId = null;
-    if (refreshToken) {
+    if (typeof refreshToken === 'string' && refreshToken) {
       const refreshTokenHash = UserSession.hashToken(refreshToken);
       const currentSession = await UserSession.findOne({ refreshTokenHash });
       currentSessionId = currentSession?.sessionId;
@@ -1274,6 +1385,9 @@ export const revokeMySession = async (req: Request, res: Response) => {
 export const getUserSessions = async (req: Request, res: Response) => {
   try {
     const { userId } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(userId)) {
+      return res.status(400).json({ success: false, message: 'Invalid user ID' });
+    }
 
     const UserSession = (await import('../models/UserSession')).default;
     const sessions = await UserSession.find({
@@ -1349,6 +1463,9 @@ export const revokeUserSession = async (req: Request, res: Response) => {
 export const revokeAllUserSessions = async (req: Request, res: Response) => {
   try {
     const { userId } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(userId)) {
+      return res.status(400).json({ success: false, message: 'Invalid user ID' });
+    }
 
     const UserSession = (await import('../models/UserSession')).default;
     const result = await UserSession.deleteMany({ user: userId });

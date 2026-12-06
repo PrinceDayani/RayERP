@@ -158,14 +158,14 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get privacyNote =>
-      'Your location is saved with your attendance. Photos stay on this phone: after marking, share the stamped photo to your site WhatsApp group.';
+      'Your location and the stamped photo are saved with your attendance for your approver. You can also share the photo to your site WhatsApp group.';
 
   @override
   String get addPhotoProof => 'Add photo proof';
 
   @override
   String get photoProofHint =>
-      'The photo is stamped with time and location for you to share. It is not uploaded.';
+      'The photo is stamped with time and location and sent with your attendance.';
 
   @override
   String get photoOfSite => 'Photo of site';
@@ -229,6 +229,37 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String syncRejected(String message) {
     return 'Not accepted by the server: $message';
+  }
+
+  @override
+  String pendingPhotos(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count photos waiting to upload',
+      one: '1 photo waiting to upload',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get sharePromptAttendance =>
+      'This photo is sent with your attendance for approval. You can also share it to your site WhatsApp group.';
+
+  @override
+  String get checkInPhoto => 'Check-in photo';
+
+  @override
+  String get checkOutPhoto => 'Check-out photo';
+
+  @override
+  String distanceFromSite(int meters) {
+    return '$meters m from the work location';
+  }
+
+  @override
+  String outsideSiteArea(int meters) {
+    return 'Outside the work location area ($meters m away)';
   }
 
   @override

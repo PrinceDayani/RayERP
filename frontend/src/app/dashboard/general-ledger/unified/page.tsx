@@ -13,6 +13,7 @@ import { Badge } from '@/components/ui/badge';
 import { Textarea } from '@/components/ui/textarea';
 import { Plus, FolderOpen, Building2, Receipt, Calculator, FileText, Trash2, Edit, CheckCircle, Download, BookOpen, Filter, Upload, TrendingUp, Coins, BarChart3 } from 'lucide-react';
 import { generalLedgerAPI, type Account, type JournalEntry } from '@/lib/api/generalLedgerAPI';
+import api from '@/lib/api/api';
 import { toast } from '@/components/ui/use-toast';
 
 export default function UnifiedGeneralLedgerPage() {
@@ -46,12 +47,7 @@ export default function UnifiedGeneralLedgerPage() {
 
   const fetchLedgerEntries = async (accountId: string) => {
     try {
-      const token = localStorage.getItem('auth-token');
-      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/general-ledger/accounts/${accountId}/ledger`, {
-        headers: { Authorization: `Bearer ${token}` },
-        credentials: 'include'
-      });
-      const data = await res.json();
+      const { data } = await api.get(`/general-ledger/accounts/${accountId}/ledger`);
       setLedgerEntries(data.entries || []);
     } catch (error) {
       setLedgerEntries([]);

@@ -1,5 +1,6 @@
 //path: backend/src/services/taskService.ts
 
+import { emitToProjectAudience } from '../middleware/projectAccess.middleware';
 import mongoose from 'mongoose';
 import Task from '../models/Task';
 import Project from '../models/Project';
@@ -102,9 +103,10 @@ export const assertProjectExists = async (projectId: string) => {
   return project;
 };
 
-const emit = async (event: string, payload: any) => {
+// Task events go to the project's owner, managers and team plus the admin room, not to everyone
+const emit = async (event: string, payload: any, projectId: string) => {
   const { io } = await import('../server');
-  io.emit(event, payload);
+  await emitToProjectAudience(io, projectId, event, payload);
 };
 
 const recordTimeline = (
@@ -165,7 +167,7 @@ export const createTask = async (
     actor.userId
   );
 
-  await emit('task:created', shaped);
+  await emit('task:created', shaped, projectId);
   await emitProjectStats();
   await recalculateProjectProgress(task.project);
 
@@ -210,7 +212,7 @@ export const updateTask = async (
     );
   }
 
-  await emit('task:updated', shaped);
+  await emit('task:updated', shaped, projectId);
   await emitProjectStats();
   await recalculateProjectProgress(task.project);
 
@@ -246,7 +248,7 @@ export const updateTaskStatus = async (
     { field: 'status', oldValue: oldStatus, newValue: status }
   );
 
-  await emit('task:status:updated', shaped);
+  await emit('task:status:updated', shaped, projectId);
   await emitProjectStats();
   await recalculateProjectProgress(task.project);
 
@@ -271,7 +273,7 @@ export const deleteTask = async (
     actor.userId
   );
 
-  await emit('task:deleted', { id: taskId });
+  await emit('task:deleted', { id: taskId }, projectId);
   await emitProjectStats();
   await recalculateProjectProgress(project);
 
@@ -312,7 +314,7 @@ export const addComment = async (
     actor.userId
   );
 
-  await emit('task:comment:added', { taskId, comment: added });
+  await emit('task:comment:added', { taskId, comment: added }, projectId);
 
   return { task: shapeTask(task), comment: added };
 };
@@ -339,7 +341,7 @@ export const startTimer = async (
   } as any);
 
   await task.save();
-  await emit('task:timer:started', { taskId, userId: actor.userId });
+  await emit('task:timer:started', { taskId, userId: actor.userId }, projectId);
 
   return task.timeEntries[task.timeEntries.length - 1];
 };
@@ -366,7 +368,7 @@ export const stopTimer = async (
   );
 
   await task.save();
-  await emit('task:timer:stopped', { taskId, userId: actor.userId });
+  await emit('task:timer:stopped', { taskId, userId: actor.userId }, projectId);
   await recalculateProjectProgress(task.project);
 
   return { entry, actualHours: task.actualHours };
@@ -383,7 +385,7 @@ export const addTag = async (
   task.tags.push({ name: tag.name.trim(), color: tag.color || '#3b82f6' } as any);
   await task.save();
 
-  await emit('task:updated', shapeTask(task));
+  await emit('task:updated', shapeTask(task), projectId);
   return task.tags[task.tags.length - 1];
 };
 
@@ -392,7 +394,7 @@ export const removeTag = async (taskId: string, tagName: string, projectId?: str
   task.tags = task.tags.filter(t => t.name !== tagName) as any;
   await task.save();
 
-  await emit('task:updated', shapeTask(task));
+  await emit('task:updated', shapeTask(task), projectId);
   return task.tags;
 };
 
@@ -454,7 +456,7 @@ export const cloneTask = async (
   await clone.populate(TASK_DETAIL_POPULATE);
 
   const shaped = shapeTask(clone);
-  await emit('task:created', shaped);
+  await emit('task:created', shaped, projectId);
   await emitProjectStats();
   await recalculateProjectProgress(clone.project);
 
@@ -500,7 +502,7 @@ export const reorderProjectTasks = async (
 
   const result = await Task.bulkWrite(operations);
 
-  await emit('project:tasks:reordered', { projectId, count: result.modifiedCount });
+  await emit('project:tasks:reordered', { projectId, count: result.modifiedCount }, projectId);
   await recalculateProjectProgress(projectId);
 
   return { matched: result.matchedCount, modified: result.modifiedCount };

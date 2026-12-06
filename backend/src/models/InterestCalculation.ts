@@ -50,7 +50,7 @@ export interface IInterestCalculation extends Document {
 }
 
 const InterestCalculationSchema = new Schema<IInterestCalculation>({
-  accountId: { type: Schema.Types.ObjectId, ref: 'Account', required: true },
+  accountId: { type: Schema.Types.ObjectId, ref: 'ChartOfAccount', required: true },
   calculationType: { type: String, enum: ['simple', 'compound', 'emi', 'overdue'], default: 'simple' },
   fromDate: { type: Date, required: true },
   toDate: { type: Date, required: true },

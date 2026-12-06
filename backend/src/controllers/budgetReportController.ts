@@ -5,12 +5,32 @@ import BudgetVariance from '../models/BudgetVariance';
 import { generateCSV, generateExcelData, generateJSON, generatePDFData, generateVarianceReportData, generateComparisonReportData } from '../utils/reportGenerator';
 import fs from 'fs';
 import path from 'path';
+import crypto from 'crypto';
+import { UPLOADS_DIR } from '../middleware/upload.middleware';
+import { isAdmin } from '../utils/effectivePermissions';
+
+// Report files live in the private uploads volume. BudgetReport.fileUrl stores only the file name
+// (older records hold "/uploads/reports/<name>"); files are served by GET /api/budget-reports/:id/download.
+const REPORTS_DIR = path.join(UPLOADS_DIR, 'reports');
+
+/** Absolute path of a stored report locator, or null when it is not a plain file name inside REPORTS_DIR. */
+const resolveReportFile = (locator: unknown): string | null => {
+  if (typeof locator !== 'string' || !locator) return null;
+  const name = path.basename(locator);
+  if (!/^[\w.-]+$/.test(name) || name.startsWith('.')) return null;
+  const filePath = path.join(REPORTS_DIR, name);
+  return filePath.startsWith(REPORTS_DIR + path.sep) ? filePath : null;
+};
+
+// Reports belong to whoever generated them; administrators may open any.
+const canAccessReport = async (user: any, report: any) =>
+  String(report.generatedBy?._id ?? report.generatedBy) === String(user._id) || isAdmin(user);
 
 // Generate report
 export const generateReport = async (req: Request, res: Response) => {
   try {
     const { reportName, reportType, budgetIds, filters, format } = req.body;
-    const userId = req.user?.userId;
+    const userId = req.user._id;
 
     // Create report record
     const report = await BudgetReport.create({
@@ -63,45 +83,40 @@ export const generateReport = async (req: Request, res: Response) => {
     switch (format) {
       case 'csv':
         fileContent = generateCSV(reportData);
-        fileName = `${reportName.replace(/\s+/g, '_')}_${Date.now()}.csv`;
+        fileName = `${crypto.randomUUID()}.csv`;
         mimeType = 'text/csv';
         break;
 
       case 'excel':
         fileContent = JSON.stringify(generateExcelData(reportData));
-        fileName = `${reportName.replace(/\s+/g, '_')}_${Date.now()}.json`;
+        fileName = `${crypto.randomUUID()}.json`;
         mimeType = 'application/json';
         break;
 
       case 'json':
         fileContent = JSON.stringify(generateJSON(reportData), null, 2);
-        fileName = `${reportName.replace(/\s+/g, '_')}_${Date.now()}.json`;
+        fileName = `${crypto.randomUUID()}.json`;
         mimeType = 'application/json';
         break;
 
       case 'pdf':
         fileContent = JSON.stringify(generatePDFData(reportData));
-        fileName = `${reportName.replace(/\s+/g, '_')}_${Date.now()}.json`;
+        fileName = `${crypto.randomUUID()}.json`;
         mimeType = 'application/json';
         break;
 
       default:
         fileContent = JSON.stringify(generateJSON(reportData), null, 2);
-        fileName = `${reportName.replace(/\s+/g, '_')}_${Date.now()}.json`;
+        fileName = `${crypto.randomUUID()}.json`;
         mimeType = 'application/json';
     }
 
-    // Save file (in production, use cloud storage)
-    const uploadsDir = path.join(__dirname, '../../uploads/reports');
-    if (!fs.existsSync(uploadsDir)) {
-      fs.mkdirSync(uploadsDir, { recursive: true });
-    }
+    // Save file under a random server-side name in the private uploads volume
+    fs.mkdirSync(REPORTS_DIR, { recursive: true });
+    fs.writeFileSync(path.join(REPORTS_DIR, fileName), fileContent);
 
-    const filePath = path.join(uploadsDir, fileName);
-    fs.writeFileSync(filePath, fileContent);
-
-    // Update report record
-    report.fileUrl = `/uploads/reports/${fileName}`;
+    // Update report record with the locator (file name), not a public URL
+    report.fileUrl = fileName;
     report.fileSize = Buffer.byteLength(fileContent);
     report.status = 'completed';
     await report.save();
@@ -124,16 +139,18 @@ export const generateReport = async (req: Request, res: Response) => {
 export const getAllReports = async (req: Request, res: Response) => {
   try {
     const { status, reportType } = req.query;
-    const userId = req.user?.userId;
+    const userId = req.user._id;
+    const limit = Math.min(Math.max(parseInt(String(req.query.limit), 10) || 50, 1), 100);
 
     const filter: any = { generatedBy: userId };
-    if (status) filter.status = status;
-    if (reportType) filter.reportType = reportType;
+    if (status) filter.status = String(status);
+    if (reportType) filter.reportType = String(reportType);
 
     const reports = await BudgetReport.find(filter)
       .populate('budgets', 'budgetName fiscalYear')
       .populate('generatedBy', 'name email')
-      .sort({ createdAt: -1 });
+      .sort({ createdAt: -1 })
+      .limit(limit);
 
     res.json({ success: true, data: reports, count: reports.length });
   } catch (error: any) {
@@ -150,7 +167,7 @@ export const getReportById = async (req: Request, res: Response) => {
       .populate('budgets', 'budgetName fiscalYear totalAmount')
       .populate('generatedBy', 'name email');
 
-    if (!report) {
+    if (!report || !(await canAccessReport(req.user, report))) {
       return res.status(404).json({ success: false, message: 'Report not found' });
     }
 
@@ -166,7 +183,7 @@ export const downloadReport = async (req: Request, res: Response) => {
     const { reportId } = req.params;
 
     const report = await BudgetReport.findById(reportId);
-    if (!report) {
+    if (!report || !(await canAccessReport(req.user, report))) {
       return res.status(404).json({ success: false, message: 'Report not found' });
     }
 
@@ -178,12 +195,14 @@ export const downloadReport = async (req: Request, res: Response) => {
       return res.status(404).json({ success: false, message: 'Report file not found' });
     }
 
-    const filePath = path.join(__dirname, '../..', report.fileUrl);
-    if (!fs.existsSync(filePath)) {
+    const filePath = resolveReportFile(report.fileUrl);
+    if (!filePath || !fs.existsSync(filePath)) {
       return res.status(404).json({ success: false, message: 'Report file not found on server' });
     }
 
-    res.download(filePath);
+    const downloadName = `${String(report.reportName || 'budget-report').replace(/[^\w.-]+/g, '_')}${path.extname(filePath)}`;
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.download(filePath, downloadName);
   } catch (error: any) {
     res.status(500).json({ success: false, message: 'Error downloading report' });
   }
@@ -193,7 +212,7 @@ export const downloadReport = async (req: Request, res: Response) => {
 export const deleteReport = async (req: Request, res: Response) => {
   try {
     const { reportId } = req.params;
-    const userId = req.user?.userId;
+    const userId = req.user._id;
 
     const report = await BudgetReport.findById(reportId);
     if (!report) {
@@ -205,11 +224,9 @@ export const deleteReport = async (req: Request, res: Response) => {
     }
 
     // Delete file
-    if (report.fileUrl) {
-      const filePath = path.join(__dirname, '../..', report.fileUrl);
-      if (fs.existsSync(filePath)) {
-        fs.unlinkSync(filePath);
-      }
+    const filePath = resolveReportFile(report.fileUrl);
+    if (filePath && fs.existsSync(filePath)) {
+      fs.unlinkSync(filePath);
     }
 
     await BudgetReport.findByIdAndDelete(reportId);
@@ -224,7 +241,6 @@ export const deleteReport = async (req: Request, res: Response) => {
 export const generateVarianceReport = async (req: Request, res: Response) => {
   try {
     const { budgetIds, fiscalYear } = req.body;
-    const userId = req.user?.userId;
 
     const budgets = await Budget.find({
       _id: { $in: budgetIds },
@@ -274,7 +290,7 @@ export const generateComparisonReport = async (req: Request, res: Response) => {
 // Get report statistics
 export const getReportStatistics = async (req: Request, res: Response) => {
   try {
-    const userId = req.user?.userId;
+    const userId = req.user._id;
 
     const stats = await BudgetReport.aggregate([
       { $match: { generatedBy: userId } },

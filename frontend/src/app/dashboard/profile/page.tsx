@@ -12,8 +12,9 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "@/hooks/use-toast";
-import { Edit2, Save, X, Download, Camera, User, Mail, Phone, Building2, Calendar, Shield, Briefcase, MapPin, Loader2, Info, FileText, Linkedin, Github, Twitter, Globe, ExternalLink, Plus, Trash2, Upload, File, Bell, Clock, Users, FolderKanban, Share2, QrCode, Printer, FileJson, History, Monitor, LogOut } from "lucide-react";
+import { Edit2, Save, X, Download, Camera, User, Mail, Phone, Building2, Calendar, Shield, Briefcase, MapPin, Loader2, Info, FileText, Linkedin, Github, Twitter, Globe, ExternalLink, Plus, Trash2, Upload, File, Bell, Clock, Users, FolderKanban, Share2, Printer, FileJson, History, Monitor, LogOut } from "lucide-react";
 import { PasswordChangeDialog } from "@/components/settings/PasswordChangeDialog";
+import api from "@/lib/api/api";
 import type { ProfileData, ProfileFormData, Project, Role, Document, NotificationSettings, LoginHistory, ActiveSession } from "@/types/hr/employee-profile";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
@@ -310,6 +311,35 @@ export default function ProfilePage() {
     }
   };
 
+  // Documents are private: fetch through the authenticated endpoint, then save the blob.
+  const handleDocumentDownload = async (doc: Document) => {
+    const employeeId = profileData?.employee?._id;
+    if (!employeeId || !doc._id) return;
+    try {
+      const { data: blob } = await api.get(`/employees/${employeeId}/documents/${doc._id}/download`, {
+        responseType: 'blob',
+        timeout: 60000
+      });
+      const url = window.URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = doc.name;
+      link.click();
+      window.URL.revokeObjectURL(url);
+    } catch (error: any) {
+      let message = "Failed to download document";
+      const body = error?.response?.data;
+      if (body instanceof Blob) {
+        try {
+          message = JSON.parse(await body.text()).message || message;
+        } catch {
+          // Body was not JSON; keep the generic message.
+        }
+      }
+      toast({ title: "Error", description: message, variant: "destructive" });
+    }
+  };
+
   const formatFileSize = (bytes: number): string => {
     if (bytes < 1024) return bytes + ' B';
     if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
@@ -445,19 +475,6 @@ ${projects?.map((p: any) => `
     a.click();
     URL.revokeObjectURL(url);
     toast({ title: "Success", description: "Profile exported as JSON" });
-  };
-
-  const copyProfileURL = () => {
-    const profileURL = `${window.location.origin}/profile/${profileData?.user._id}`;
-    navigator.clipboard.writeText(profileURL);
-    toast({ title: "Success", description: "Profile URL copied to clipboard" });
-  };
-
-  const generateQRCode = () => {
-    const profileURL = `${window.location.origin}/profile/${profileData?.user._id}`;
-    const qrURL = `https://api.qrserver.com/v1/create-qr-code/?size=300x300&data=${encodeURIComponent(profileURL)}`;
-    window.open(qrURL, '_blank');
-    toast({ title: "Success", description: "QR Code opened in new tab" });
   };
 
   const fetchLoginHistory = async () => {
@@ -1291,7 +1308,7 @@ ${projects?.map((p: any) => `
                       <Button
                         size="sm"
                         variant="ghost"
-                        onClick={() => window.open(`${API_URL}${doc.url}`, '_blank')}
+                        onClick={() => handleDocumentDownload(doc)}
                       >
                         <Download className="h-4 w-4" />
                       </Button>
@@ -1412,20 +1429,6 @@ ${projects?.map((p: any) => `
                 <Button variant="outline" onClick={exportProfileJSON} className="w-full">
                   <FileJson className="h-4 w-4 mr-2" />
                   JSON
-                </Button>
-              </div>
-            </div>
-            <Separator />
-            <div>
-              <Label className="text-base font-semibold mb-3 block">Share Profile</Label>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                <Button variant="outline" onClick={copyProfileURL} className="w-full">
-                  <Share2 className="h-4 w-4 mr-2" />
-                  Copy Profile URL
-                </Button>
-                <Button variant="outline" onClick={generateQRCode} className="w-full">
-                  <QrCode className="h-4 w-4 mr-2" />
-                  Generate QR Code
                 </Button>
               </div>
             </div>

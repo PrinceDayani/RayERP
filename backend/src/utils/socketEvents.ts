@@ -1,16 +1,18 @@
 import { io } from '../server';
 import { invalidateProjectListCache } from './projectCache';
+import { ADMIN_ROOM, DASHBOARD_OVERVIEW_ROOM } from '../socket/auth.socket';
 
 /**
  * Socket Event Emitter Utility Functions
- * 
+ *
  * These functions can be called from your controllers to emit
- * real-time updates to connected clients
+ * real-time updates to connected clients. Full records go to the admin
+ * room only; broadcasting them would reach users who cannot read them.
  */
 
 // Contact events
 export const emitContactUpdated = (contact: any) => {
-  io.emit('contact:updated', contact);
+  io.to(ADMIN_ROOM).emit('contact:updated', contact);
 };
 
 // Dashboard refresh event (force clients to reload dashboard data)
@@ -20,27 +22,27 @@ export const emitDashboardRefresh = () => {
 
 // Employee events
 export const emitEmployeeUpdated = (employee: any) => {
-  io.emit('employee:updated', employee);
+  io.to(ADMIN_ROOM).emit('employee:updated', employee);
 };
 
 // Project events
 export const emitProjectUpdated = (project: any) => {
-  io.emit('project:updated', project);
+  io.to(ADMIN_ROOM).emit('project:updated', project);
 };
 
 // Task events
 export const emitTaskUpdated = (task: any) => {
-  io.emit('task:updated', task);
+  io.to(ADMIN_ROOM).emit('task:updated', task);
 };
 
 // Attendance events
 export const emitAttendanceUpdated = (attendance: any) => {
-  io.emit('attendance:updated', attendance);
+  io.to(ADMIN_ROOM).emit('attendance:updated', attendance);
 };
 
 // Analytics events
 export const emitAnalyticsUpdated = (metrics: any) => {
-  io.emit('analytics:updated', metrics);
+  io.to(ADMIN_ROOM).emit('analytics:updated', metrics);
 };
 
 // Project/task rollup stats. Debounced because task mutations arrive in bursts
@@ -81,7 +83,8 @@ export const emitProjectStats = async (): Promise<void> => {
   projectStatsTimer = setTimeout(async () => {
     projectStatsTimer = null;
     try {
-      io.emit('project:stats', await computeProjectStats());
+      // Company-wide counts: same audience as dashboard:stats.
+      io.to([ADMIN_ROOM, DASHBOARD_OVERVIEW_ROOM]).emit('project:stats', await computeProjectStats());
     } catch (error: any) {
       const { logger } = await import('./logger');
       logger.error('Error emitting project stats', { message: error?.message });

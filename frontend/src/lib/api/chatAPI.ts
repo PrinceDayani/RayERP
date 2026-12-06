@@ -87,8 +87,13 @@ export const chatAPI = {
     return response.data;
   },
 
-  deleteMessage: async (messageId: string) => {
-    const response = await api.delete(`/chat/messages/${messageId}`);
+  deleteMessage: async (chatId: string, messageId: string) => {
+    const response = await api.delete(`/chat/chats/${chatId}/messages/${messageId}`);
+    return response.data;
+  },
+
+  forwardMessage: async (chatId: string, messageId: string, targetChatId: string) => {
+    const response = await api.post(`/chat/chats/${chatId}/messages/${messageId}/forward`, { targetChatId });
     return response.data;
   },
 

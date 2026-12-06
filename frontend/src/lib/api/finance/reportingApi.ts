@@ -1,117 +1,49 @@
-const API_BASE = process.env.NEXT_PUBLIC_API_URL  || process.env.BACKEND_URL;
+import api from '../api';
 
-const getAuthHeaders = (): HeadersInit => {
-  if (typeof window === 'undefined') return { 'Content-Type': 'application/json' };
-  const token = localStorage.getItem('auth-token');
-  return {
-    'Content-Type': 'application/json',
-    ...(token && { 'Authorization': `Bearer ${token}` })
-  };
+// Resolves to the JSON body for any HTTP status; callers check `success` on it themselves
+const body = async (request: Promise<{ data: any }>) => {
+  try {
+    return (await request).data;
+  } catch (error: any) {
+    if (error?.response) return error.response.data;
+    throw error;
+  }
 };
 
 export const reportingApi = {
-  getBalanceSheet: async (asOfDate?: string, compareDate?: string, additionalParams?: Record<string, string>) => {
-    const params = new URLSearchParams();
-    if (asOfDate) params.append('asOfDate', asOfDate);
-    if (compareDate) params.append('compareDate', compareDate);
-    if (additionalParams) {
-      Object.entries(additionalParams).forEach(([key, value]) => params.append(key, value));
-    }
-    const url = `${API_BASE}/api/financial-reports/balance-sheet${params.toString() ? '?' + params.toString() : ''}`;
-    const res = await fetch(url, { headers: getAuthHeaders() });
-    return res.json();
-  },
-  getProfitLoss: async (startDate?: string, endDate?: string) => {
-    const params = new URLSearchParams();
-    if (startDate) params.append('startDate', startDate);
-    if (endDate) params.append('endDate', endDate);
-    const url = `${API_BASE}/api/financial-reports/profit-loss${params.toString() ? '?' + params.toString() : ''}`;
-    const res = await fetch(url, { headers: getAuthHeaders() });
-    return res.json();
-  },
-  getCashFlow: async (startDate?: string, endDate?: string) => {
-    const params = new URLSearchParams();
-    if (startDate) params.append('startDate', startDate);
-    if (endDate) params.append('endDate', endDate);
-    const url = `${API_BASE}/api/financial-reports/cash-flow${params.toString() ? '?' + params.toString() : ''}`;
-    const res = await fetch(url, { headers: getAuthHeaders() });
-    return res.json();
-  },
+  getBalanceSheet: async (asOfDate?: string, compareDate?: string, additionalParams?: Record<string, string>) =>
+    body(api.get('/financial-reports/balance-sheet', { params: { asOfDate, compareDate, ...additionalParams } })),
+  getProfitLoss: async (startDate?: string, endDate?: string) =>
+    body(api.get('/financial-reports/profit-loss', { params: { startDate, endDate } })),
+  getCashFlow: async (startDate?: string, endDate?: string) =>
+    body(api.get('/financial-reports/cash-flow', { params: { startDate, endDate } })),
   exportReport: async (reportType: string, format: string, startDate?: string, endDate?: string, asOfDate?: string) => {
-    const params = new URLSearchParams({ reportType, format });
-    if (startDate) params.append('startDate', startDate);
-    if (endDate) params.append('endDate', endDate);
-    if (asOfDate) params.append('asOfDate', asOfDate);
-    const url = `${API_BASE}/api/financial-reports/export?${params.toString()}`;
-    const res = await fetch(url, { headers: getAuthHeaders() });
-    if (format === 'csv' || format === 'pdf') return res.blob();
-    return res.json();
+    const isFile = format === 'csv' || format === 'pdf';
+    const res = await api.get('/financial-reports/export', {
+      params: { reportType, format, startDate, endDate, asOfDate },
+      ...(isFile && { responseType: 'blob' as const })
+    });
+    return res.data;
   },
-  getComparative: async (reportType: string, period1Start: string, period1End: string, period2Start: string, period2End: string) => {
-    const params = new URLSearchParams({ reportType, period1Start, period1End, period2Start, period2End });
-    const url = `${API_BASE}/api/financial-reports/comparative?${params.toString()}`;
-    const res = await fetch(url, { headers: getAuthHeaders() });
-    return res.json();
-  },
-  getAccountTransactions: async (accountId: string, startDate?: string, endDate?: string) => {
-    const params = new URLSearchParams();
-    if (startDate) params.append('startDate', startDate);
-    if (endDate) params.append('endDate', endDate);
-    const url = `${API_BASE}/api/financial-reports/account-transactions/${accountId}${params.toString() ? '?' + params.toString() : ''}`;
-    const res = await fetch(url, { headers: getAuthHeaders() });
-    return res.json();
-  }
+  getComparative: async (reportType: string, period1Start: string, period1End: string, period2Start: string, period2End: string) =>
+    body(api.get('/financial-reports/comparative', { params: { reportType, period1Start, period1End, period2Start, period2End } })),
+  getAccountTransactions: async (accountId: string, startDate?: string, endDate?: string) =>
+    body(api.get(`/financial-reports/account-transactions/${accountId}`, { params: { startDate, endDate } }))
 };
 
 export const bankReconciliationApi = {
-  uploadStatement: async (data: any) => {
-    const res = await fetch(`${API_BASE}/api/bank-reconciliation/statements`, {
-      method: 'POST',
-      headers: getAuthHeaders(),
-      body: JSON.stringify(data)
-    });
-    return res.json();
-  },
-  getStatements: async (accountId?: string) => {
-    const url = accountId ? `${API_BASE}/api/bank-reconciliation/statements?accountId=${accountId}` : `${API_BASE}/api/bank-reconciliation/statements`;
-    const res = await fetch(url, { headers: getAuthHeaders() });
-    return res.json();
-  },
-  startReconciliation: async (statementId: string) => {
-    const res = await fetch(`${API_BASE}/api/bank-reconciliation/statements/${statementId}/reconcile`, {
-      method: 'POST',
-      headers: getAuthHeaders()
-    });
-    return res.json();
-  },
-  completeReconciliation: async (id: string, adjustments: any[]) => {
-    const res = await fetch(`${API_BASE}/api/bank-reconciliation/reconciliations/${id}/complete`, {
-      method: 'PUT',
-      headers: getAuthHeaders(),
-      body: JSON.stringify({ adjustments })
-    });
-    return res.json();
-  },
-  getReconciliations: async (accountId?: string, status?: string) => {
-    const params = new URLSearchParams();
-    if (accountId) params.append('accountId', accountId);
-    if (status) params.append('status', status);
-    const url = `${API_BASE}/api/bank-reconciliation/reconciliations${params.toString() ? '?' + params.toString() : ''}`;
-    const res = await fetch(url, { headers: getAuthHeaders() });
-    return res.json();
-  },
-  bulkMatch: async (reconciliationId: string, matches: any[]) => {
-    const res = await fetch(`${API_BASE}/api/bank-reconciliation/reconciliations/bulk-match`, {
-      method: 'POST',
-      headers: getAuthHeaders(),
-      body: JSON.stringify({ reconciliationId, matches })
-    });
-    return res.json();
-  },
-  getOutstandingItems: async (accountId: string) => {
-    const res = await fetch(`${API_BASE}/api/bank-reconciliation/reconciliations/outstanding/${accountId}`, {
-      headers: getAuthHeaders()
-    });
-    return res.json();
-  }
+  uploadStatement: async (data: any) =>
+    body(api.post('/bank-reconciliation/statements', data)),
+  getStatements: async (accountId?: string) =>
+    body(api.get('/bank-reconciliation/statements', { params: { accountId } })),
+  startReconciliation: async (statementId: string) =>
+    body(api.post(`/bank-reconciliation/statements/${statementId}/reconcile`)),
+  completeReconciliation: async (id: string, adjustments: any[]) =>
+    body(api.put(`/bank-reconciliation/reconciliations/${id}/complete`, { adjustments })),
+  getReconciliations: async (accountId?: string, status?: string) =>
+    body(api.get('/bank-reconciliation/reconciliations', { params: { accountId, status } })),
+  bulkMatch: async (reconciliationId: string, matches: any[]) =>
+    body(api.post('/bank-reconciliation/reconciliations/bulk-match', { reconciliationId, matches })),
+  getOutstandingItems: async (accountId: string) =>
+    body(api.get(`/bank-reconciliation/reconciliations/outstanding/${accountId}`))
 };

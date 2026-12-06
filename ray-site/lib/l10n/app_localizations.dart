@@ -349,7 +349,7 @@ abstract class AppLocalizations {
   /// No description provided for @privacyNote.
   ///
   /// In en, this message translates to:
-  /// **'Your location is saved with your attendance. Photos stay on this phone: after marking, share the stamped photo to your site WhatsApp group.'**
+  /// **'Your location and the stamped photo are saved with your attendance for your approver. You can also share the photo to your site WhatsApp group.'**
   String get privacyNote;
 
   /// No description provided for @addPhotoProof.
@@ -361,7 +361,7 @@ abstract class AppLocalizations {
   /// No description provided for @photoProofHint.
   ///
   /// In en, this message translates to:
-  /// **'The photo is stamped with time and location for you to share. It is not uploaded.'**
+  /// **'The photo is stamped with time and location and sent with your attendance.'**
   String get photoProofHint;
 
   /// No description provided for @photoOfSite.
@@ -453,6 +453,42 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Not accepted by the server: {message}'**
   String syncRejected(String message);
+
+  /// No description provided for @pendingPhotos.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 photo waiting to upload} other{{count} photos waiting to upload}}'**
+  String pendingPhotos(int count);
+
+  /// No description provided for @sharePromptAttendance.
+  ///
+  /// In en, this message translates to:
+  /// **'This photo is sent with your attendance for approval. You can also share it to your site WhatsApp group.'**
+  String get sharePromptAttendance;
+
+  /// No description provided for @checkInPhoto.
+  ///
+  /// In en, this message translates to:
+  /// **'Check-in photo'**
+  String get checkInPhoto;
+
+  /// No description provided for @checkOutPhoto.
+  ///
+  /// In en, this message translates to:
+  /// **'Check-out photo'**
+  String get checkOutPhoto;
+
+  /// No description provided for @distanceFromSite.
+  ///
+  /// In en, this message translates to:
+  /// **'{meters} m from the work location'**
+  String distanceFromSite(int meters);
+
+  /// No description provided for @outsideSiteArea.
+  ///
+  /// In en, this message translates to:
+  /// **'Outside the work location area ({meters} m away)'**
+  String outsideSiteArea(int meters);
 
   /// No description provided for @locGpsOff.
   ///

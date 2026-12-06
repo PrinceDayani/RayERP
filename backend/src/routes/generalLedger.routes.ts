@@ -75,7 +75,7 @@ import {
   batchPostEntries,
   batchDeleteEntries
 } from '../controllers/glAdvancedController';
-import { authenticateToken } from '../middleware/auth.middleware';
+import { authenticateToken, requireAdminOrRoot } from '../middleware/auth.middleware';
 import { requirePermission } from '../middleware/rbac.middleware';
 import { journalEntryValidation, validate, accountValidation } from '../middleware/validation.middleware';
 
@@ -196,7 +196,8 @@ router.post('/batch/post', requireFinanceAccess('journal.post'), batchPostEntrie
 router.post('/batch/delete', requireFinanceAccess('journal.delete'), batchDeleteEntries);
 
 // Utility - Recalculate balances
-router.post('/recalculate-balances', requireFinanceAccess('accounts.edit'), recalculateBalances);
+// Rewrites every account balance from posted entries: administrators only
+router.post('/recalculate-balances', requireAdminOrRoot, requireFinanceAccess('accounts.edit'), recalculateBalances);
 
 // Export invoice
 router.post('/export-invoice', requireFinanceAccess('ledger.export'), exportInvoice);

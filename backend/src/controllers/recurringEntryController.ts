@@ -1,6 +1,6 @@
 import { Request, Response } from 'express';
 import { RecurringEntry } from '../models/RecurringEntry';
-import JournalEntry from '../models/JournalEntry';
+import { processDueRecurringEntries } from '../utils/recurringJobsScheduler';
 import { logger } from '../utils/logger';
 
 const calculateNextRunDate = (startDate: Date, frequency: string): Date => {
@@ -57,10 +57,14 @@ export const getRecurringEntries = async (req: Request, res: Response) => {
     const query: any = {};
     if (isActive !== undefined) query.isActive = isActive === 'true';
 
+    const limit = Math.min(Math.max(parseInt(String(req.query.limit), 10) || 50, 1), 100);
+    const page = Math.max(parseInt(String(req.query.page), 10) || 1, 1);
     const entries = await RecurringEntry.find(query)
       .populate('entries.accountId', 'code name')
       .populate('createdBy', 'name email')
-      .sort({ nextRunDate: 1 });
+      .sort({ nextRunDate: 1 })
+      .skip((page - 1) * limit)
+      .limit(limit);
 
     res.json({ success: true, data: entries });
   } catch (error) {
@@ -72,7 +76,11 @@ export const getRecurringEntries = async (req: Request, res: Response) => {
 export const updateRecurringEntry = async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
-    const updates = req.body;
+    // Approval, run state, versioning and authorship are server-owned
+    const {
+      _id, createdBy, approvalStatus, lastRunDate, lastRunStatus, failureReason, retryCount,
+      version, versionHistory, ...updates
+    } = req.body;
 
     if (updates.entries) {
       const totalDebit = updates.entries.reduce((sum: number, e: any) => sum + e.debit, 0);
@@ -83,7 +91,7 @@ export const updateRecurringEntry = async (req: Request, res: Response) => {
       }
     }
 
-    const entry = await RecurringEntry.findByIdAndUpdate(id, updates, { new: true })
+    const entry = await RecurringEntry.findByIdAndUpdate(id, updates, { new: true, runValidators: true })
       .populate('entries.accountId', 'code name');
 
     if (!entry) {
@@ -115,37 +123,8 @@ export const deleteRecurringEntry = async (req: Request, res: Response) => {
 
 export const processRecurringEntries = async (req: Request, res: Response) => {
   try {
-    const today = new Date();
-    const entries = await RecurringEntry.find({
-      isActive: true,
-      nextRunDate: { $lte: today },
-      $or: [{ endDate: { $exists: false } }, { endDate: { $gte: today } }]
-    }).populate('entries.accountId');
-
-    const processed = [];
-
-    for (const entry of entries) {
-      const journalEntry = await JournalEntry.create({
-        date: today,
-        description: `${entry.name} - Auto-generated`,
-        reference: `REC-${entry._id}`,
-        entries: entry.entries.map(e => ({
-          accountId: e.accountId,
-          debit: e.debit,
-          credit: e.credit,
-          description: e.description
-        })),
-        createdBy: entry.createdBy,
-        status: 'posted'
-      });
-
-      entry.lastRunDate = today;
-      entry.nextRunDate = calculateNextRunDate(today, entry.frequency);
-      await entry.save();
-
-      processed.push({ recurringEntry: entry._id, journalEntry: journalEntry._id });
-    }
-
+    // Same routine as the hourly scheduler: due schedules become DRAFT journal entries
+    const processed = await processDueRecurringEntries();
     res.json({ success: true, processed: processed.length, data: processed });
   } catch (error) {
     logger.error('Process recurring entries error:', error);

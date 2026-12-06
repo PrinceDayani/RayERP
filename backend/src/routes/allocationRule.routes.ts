@@ -1,11 +1,12 @@
 import express from 'express';
 import AllocationRule from '../models/AllocationRule';
 import { protect } from '../middleware/auth.middleware';
+import { requireFinanceAccess } from '../middleware/financePermission.middleware';
 
 const router = express.Router();
 router.use(protect);
 
-router.get('/', async (req, res) => {
+router.get('/', requireFinanceAccess('journal.view'), async (req, res) => {
   try {
     const rules = await AllocationRule.find().sort({ createdAt: -1 });
     res.json({ success: true, data: rules });
@@ -14,7 +15,7 @@ router.get('/', async (req, res) => {
   }
 });
 
-router.post('/', async (req, res) => {
+router.post('/', requireFinanceAccess('journal.create'), async (req, res) => {
   try {
     const rule = new AllocationRule({ ...req.body, createdBy: req.user?.id });
     await rule.save();
@@ -24,7 +25,7 @@ router.post('/', async (req, res) => {
   }
 });
 
-router.put('/:id', async (req, res) => {
+router.put('/:id', requireFinanceAccess('journal.edit'), async (req, res) => {
   try {
     const rule = await AllocationRule.findByIdAndUpdate(req.params.id, req.body, { new: true });
     if (!rule) return res.status(404).json({ success: false, message: 'Rule not found' });
@@ -34,7 +35,7 @@ router.put('/:id', async (req, res) => {
   }
 });
 
-router.delete('/:id', async (req, res) => {
+router.delete('/:id', requireFinanceAccess('journal.delete'), async (req, res) => {
   try {
     await AllocationRule.findByIdAndDelete(req.params.id);
     res.json({ success: true, message: 'Rule deleted' });

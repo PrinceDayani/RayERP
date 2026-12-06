@@ -4,6 +4,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import io from 'socket.io-client';
+import { socketAuth } from '@/lib/socketConfig';
 
 type Socket = ReturnType<typeof io>;
 
@@ -40,7 +41,7 @@ export const useSocket = (url: string = (process.env.NEXT_PUBLIC_API_URL  || pro
         reconnectionAttempts: 5,
         reconnectionDelay: 2000,
         timeout: 10000,
-        auth: token ? { token } : undefined
+        auth: socketAuth
       });
 
       socketRef.current.on('connect', () => {

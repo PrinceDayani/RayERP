@@ -8,7 +8,7 @@ import { Badge } from '@/components/ui/badge';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Upload, FileText } from 'lucide-react';
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL  || process.env.BACKEND_URL;
+import api from '@/lib/api/api';
 
 export default function DocumentManager() {
   const [documents, setDocuments] = useState([]);
@@ -17,21 +17,23 @@ export default function DocumentManager() {
   useEffect(() => { fetchDocuments(); }, []);
 
   const fetchDocuments = async () => {
-    const token = localStorage.getItem('auth-token');
-    const res = await fetch(`${API_URL}/api/finance-advanced/documents`, { headers: { Authorization: `Bearer ${token}` } });
-    setDocuments((await res.json()).documents || []);
+    try {
+      const res = await api.get('/finance-advanced/documents');
+      setDocuments(res.data.documents || []);
+    } catch (error: any) {
+      alert(error?.response?.data?.message || 'Failed to load documents');
+    }
   };
 
   const handleSubmit = async (e: any) => {
     e.preventDefault();
-    const token = localStorage.getItem('auth-token');
-    await fetch(`${API_URL}/api/finance-advanced/documents`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ ...form, linkedTo: { entityType: form.entityType, entityId: form.entityId } })
-    });
-    setForm({ name: '', type: 'INVOICE', fileUrl: '', entityType: 'JOURNAL', entityId: '' });
-    fetchDocuments();
+    try {
+      await api.post('/finance-advanced/documents', { ...form, linkedTo: { entityType: form.entityType, entityId: form.entityId } });
+      setForm({ name: '', type: 'INVOICE', fileUrl: '', entityType: 'JOURNAL', entityId: '' });
+      fetchDocuments();
+    } catch (error: any) {
+      alert(error?.response?.data?.message || 'Failed to save document');
+    }
   };
 
   return (

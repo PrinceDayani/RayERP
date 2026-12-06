@@ -8,6 +8,7 @@ import { Label } from '@/components/ui/label';
 import { Spinner } from '@/components/ui/spinner';
 import { useToast } from '@/hooks/use-toast';
 import { Search, X } from 'lucide-react';
+import api from '@/lib/api/api';
 
 interface Account {
   _id: string;
@@ -78,14 +79,7 @@ export default function CreateReference({
   const fetchAccounts = async () => {
     try {
       setLoadingAccounts(true);
-      const token = localStorage.getItem('auth-token');
-      const response = await fetch(
-        `${process.env.NEXT_PUBLIC_API_URL}/api/general-ledger/accounts`,
-        { headers: { Authorization: `Bearer ${token}` } }
-      );
-
-      if (!response.ok) throw new Error('Failed to fetch accounts');
-      const data = await response.json();
+      const { data } = await api.get('/general-ledger/accounts');
       setAccounts(data.accounts || []);
     } catch (error) {
       console.error('Error fetching accounts:', error);
@@ -102,14 +96,7 @@ export default function CreateReference({
   const fetchJournalEntries = async () => {
     try {
       setLoadingJEs(true);
-      const token = localStorage.getItem('auth-token');
-      const response = await fetch(
-        `${process.env.NEXT_PUBLIC_API_URL}/api/journal-entries?status=POSTED`,
-        { headers: { Authorization: `Bearer ${token}` } }
-      );
-
-      if (!response.ok) throw new Error('Failed to fetch journal entries');
-      const data = await response.json();
+      const { data } = await api.get('/journal-entries', { params: { status: 'POSTED' } });
       // Filter only JEs with reference field
       const jesWithRef = (data.data || []).filter((je: any) => je.reference);
       setJournalEntries(jesWithRef);
@@ -165,30 +152,13 @@ export default function CreateReference({
 
     try {
       setProcessing(true);
-      const token = localStorage.getItem('auth-token');
-      const response = await fetch(
-        `${process.env.NEXT_PUBLIC_API_URL}/api/reference-payments/create-reference`,
-        {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${token}`
-          },
-          body: JSON.stringify({
-            journalEntryId: selectedJE?._id,
-            accountId: selectedAccount._id,
-            amount: amountNum,
-            reference: manualReference || undefined,
-            description: manualDescription || undefined
-          })
-        }
-      );
-
-      const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error(data.message || 'Failed to create reference');
-      }
+      const { data } = await api.post('/reference-payments/create-reference', {
+        journalEntryId: selectedJE?._id,
+        accountId: selectedAccount._id,
+        amount: amountNum,
+        reference: manualReference || undefined,
+        description: manualDescription || undefined
+      });
 
       toast({
         title: 'Success',
@@ -209,7 +179,7 @@ export default function CreateReference({
     } catch (error: any) {
       toast({
         title: 'Error',
-        description: error.message || 'Failed to create reference',
+        description: error?.response?.data?.message || error.message || 'Failed to create reference',
         variant: 'destructive'
       });
     } finally {
