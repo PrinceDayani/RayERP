@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from "react";
 import { useTheme } from "next-themes";
+import { usePreferences } from "@/contexts/PreferencesContext";
 import { SunIcon, MoonIcon, Monitor, Palette } from "lucide-react";
 import {
   DropdownMenu,
@@ -15,7 +16,8 @@ import { Button } from "@/components/ui/button";
 
 export default function ThemeSwitcher() {
   const [mounted, setMounted] = useState(false);
-  const { theme, setTheme, resolvedTheme } = useTheme();
+  const { theme, resolvedTheme } = useTheme();
+  const { update } = usePreferences();
 
   useEffect(() => {
     setMounted(true);
@@ -68,8 +70,9 @@ export default function ThemeSwitcher() {
     return resolvedTheme === 'dark' ? 'Dark' : 'Light';
   };
 
-  const handleThemeChange = (newTheme: string) => {
-    setTheme(newTheme);
+  const handleThemeChange = (newTheme: 'light' | 'dark' | 'system') => {
+    // Through preferences so the choice is saved, not reverted on the next load
+    update({ theme: newTheme });
 
     const root = document.documentElement;
     root.classList.remove('light', 'dark');

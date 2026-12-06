@@ -1,6 +1,7 @@
 "use client";
 
 import { useTheme } from 'next-themes';
+import { usePreferences } from '@/contexts/PreferencesContext';
 import { Button } from '@/components/ui/button';
 import { Sun, Moon, Monitor } from 'lucide-react';
 import { useEffect, useState } from 'react';
@@ -11,7 +12,8 @@ interface ThemeToggleProps {
 }
 
 export function ThemeToggle({ size = 'md', showLabel = false }: ThemeToggleProps) {
-  const { theme, setTheme, resolvedTheme } = useTheme();
+  const { theme, resolvedTheme } = useTheme();
+  const { update } = usePreferences();
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
@@ -38,8 +40,9 @@ export function ThemeToggle({ size = 'md', showLabel = false }: ThemeToggleProps
     lg: 'h-12 px-4'
   }[size];
 
+  // Through preferences so the choice is saved, not reverted on the next load
   const toggleTheme = () => {
-    setTheme(resolvedTheme === 'dark' ? 'light' : 'dark');
+    update({ theme: resolvedTheme === 'dark' ? 'light' : 'dark' });
   };
 
   const getIcon = () => {

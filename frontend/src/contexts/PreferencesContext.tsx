@@ -2,6 +2,7 @@
 
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { useTheme } from 'next-themes';
+import { useAuth } from '@/contexts/AuthContext';
 import preferencesAPI, { DEFAULT_PREFERENCES, type UserPreferences } from '@/lib/api/preferencesAPI';
 
 export type SaveState = 'idle' | 'saving' | 'saved' | 'error';
@@ -49,6 +50,12 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({ c
   const [saveState, setSaveState] = useState<SaveState>('idle');
   const [saveError, setSaveError] = useState<string | null>(null);
   const { setTheme } = useTheme();
+  const { isAuthenticated } = useAuth();
+
+  // next-themes recreates setTheme whenever the theme changes. Depending on it re-ran the
+  // preference load on every switch, which put the saved theme straight back.
+  const setThemeRef = useRef(setTheme);
+  setThemeRef.current = setTheme;
 
   // Changes accumulate here between debounced flushes so a burst of toggles
   // becomes one request rather than one request per control.
@@ -65,7 +72,7 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({ c
       const loaded = await preferencesAPI.get();
       setPreferences(loaded);
       applyToDocument(loaded);
-      setTheme(loaded.theme);
+      setThemeRef.current(loaded.theme);
     } catch {
       // An unreachable or unauthorised server leaves the defaults in place;
       // the settings screen reports the failure when the user tries to save.
@@ -73,17 +80,20 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({ c
     } finally {
       setLoading(false);
     }
-  }, [setTheme]);
+  }, []);
 
+  // Load on start and again once the user signs in.
   useEffect(() => {
     load();
-  }, [load]);
+  }, [isAuthenticated, load]);
 
   const persist = useCallback(async () => {
     const changes = pending.current;
     pending.current = {};
 
     if (Object.keys(changes).length === 0) return;
+    // Signed out (e.g. the login page): the change stays local to this browser.
+    if (typeof window !== 'undefined' && !localStorage.getItem('auth-token')) return;
 
     setSaveState('saving');
     setSaveError(null);
@@ -111,14 +121,14 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({ c
         return next;
       });
 
-      if (changes.theme) setTheme(changes.theme);
+      if (changes.theme) setThemeRef.current(changes.theme);
 
       pending.current = { ...pending.current, ...changes };
 
       if (timer.current) clearTimeout(timer.current);
       timer.current = setTimeout(persist, SAVE_DEBOUNCE_MS);
     },
-    [persist, setTheme]
+    [persist]
   );
 
   const flush = useCallback(async () => {
