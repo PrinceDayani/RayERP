@@ -1,5 +1,8 @@
 import mongoose, { Document, Schema } from 'mongoose';
 
+export const EMPLOYEE_TIERS = ['management', 'team_leader', 'team_member', 'office'] as const;
+export type EmployeeTier = typeof EMPLOYEE_TIERS[number];
+
 export type SkillLevel = 'Beginner' | 'Intermediate' | 'Advanced' | 'Expert';
 
 export interface ISkill {
@@ -80,6 +83,7 @@ export interface IEmployee extends Document {
   avatarUrl?: string;
   manager?: mongoose.Types.ObjectId;
   supervisor?: mongoose.Types.ObjectId;
+  tier?: EmployeeTier;
   user: mongoose.Types.ObjectId;
   createdAt: Date;
   updatedAt: Date;
@@ -156,8 +160,14 @@ const employeeSchema = new Schema<IEmployee>({
   avatarUrl: { type: String },
   manager: { type: Schema.Types.ObjectId, ref: 'Employee' },
   supervisor: { type: Schema.Types.ObjectId, ref: 'Employee' },
+  // Org tier for approvals and team views; `manager` is who they report to
+  // (team member -> team leader -> management; office -> management).
+  tier: { type: String, enum: EMPLOYEE_TIERS },
   user: { type: Schema.Types.ObjectId, ref: 'User', required: true }
 }, { timestamps: true });
+
+employeeSchema.index({ manager: 1 });
+employeeSchema.index({ tier: 1 });
 
 employeeSchema.pre('save', async function (next) {
   if (this.isModified('user') || this.isNew) {

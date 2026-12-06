@@ -1,0 +1,42 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:firebase_auth/firebase_auth.dart' show FirebaseAuthException;
+import 'package:http/http.dart' as http;
+
+import '../l10n/l10n.dart';
+import '../services/api_client.dart';
+import '../services/location_service.dart';
+
+/// No connection or the server could not be reached in time; worth retrying later.
+bool isNetworkError(Object error) =>
+    error is SocketException || error is http.ClientException || error is TimeoutException;
+
+String describeError(AppLocalizations l10n, Object error) {
+  if (error is ApiException) return error.message;
+  if (error is FirebaseAuthException) return phoneAuthMessage(l10n, error);
+  if (error is LocationFailure) return locationMessage(l10n, error);
+  if (error is TimeoutException) return l10n.serverTimeout;
+  if (error is SocketException || error is http.ClientException) return l10n.serverUnreachable;
+  return l10n.somethingWentWrong('$error');
+}
+
+String phoneAuthMessage(AppLocalizations l10n, FirebaseAuthException error) => switch (error.code) {
+      'invalid-phone-number' => l10n.enterMobile,
+      'invalid-verification-code' => l10n.smsWrongCode,
+      'session-expired' || 'code-expired' => l10n.smsExpired,
+      'too-many-requests' || 'quota-exceeded' => l10n.smsTooMany,
+      'network-request-failed' => l10n.serverUnreachable,
+      _ => l10n.smsFailed,
+    };
+
+String locationMessage(AppLocalizations l10n, LocationFailure failure) => switch (failure.problem) {
+      LocationProblem.gpsOff => l10n.locGpsOff,
+      LocationProblem.blocked => l10n.locBlocked,
+      LocationProblem.permissionNeeded => l10n.locPermissionNeeded,
+      LocationProblem.preciseNeeded => l10n.locPreciseNeeded,
+      LocationProblem.noFix => l10n.locNoFix,
+      LocationProblem.unverified => l10n.locUnverified,
+      LocationProblem.tooCoarse =>
+        l10n.locTooCoarse(failure.accuracyMeters ?? 0, LocationService.maxAccuracyMeters.round()),
+    };

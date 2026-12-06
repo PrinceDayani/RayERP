@@ -1,0 +1,169 @@
+import 'package:flutter/material.dart';
+
+import '../app_scope.dart';
+import '../config/theme.dart';
+import '../l10n/l10n.dart';
+import '../models/role.dart';
+import '../widgets/ui.dart';
+import 'approvals_screen.dart';
+import 'history_screen.dart';
+import 'leave_screen.dart';
+import 'more_screen.dart';
+import 'notifications_screen.dart';
+import 'team_screen.dart';
+import 'today_screen.dart';
+
+/// Bottom tabs follow the hierarchy: everyone with an Employee record gets Today and History;
+/// team leaders and management add Team and Approvals (Leave then lives under More); Root without
+/// an Employee record gets the review tabs only.
+class HomeShell extends StatefulWidget {
+  const HomeShell({super.key});
+
+  @override
+  State<HomeShell> createState() => _HomeShellState();
+}
+
+class _HomeShellState extends State<HomeShell> {
+  late final AppScope _scope = AppScope.of(context);
+  late final AppLifecycleListener _lifecycle;
+  MyRole _role = MyRole.unknown;
+  String _tab = 'today';
+
+  @override
+  void initState() {
+    super.initState();
+    _lifecycle = AppLifecycleListener(onResume: _onResume);
+    _start();
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    _scope.notifications.stop();
+    super.dispose();
+  }
+
+  Future<void> _start() async {
+    _scope.notifications.start();
+    await _scope.offlineQueue.loadFor(_scope.session.user!.id);
+    await _syncOffline();
+    await _loadRole();
+  }
+
+  Future<void> _loadRole() async {
+    try {
+      final role = await _scope.team.myRole();
+      if (!mounted) return;
+      setState(() {
+        _role = role;
+        if (!role.hasEmployee && (_tab == 'today' || _tab == 'history' || _tab == 'leave')) _tab = 'team';
+      });
+    } on Exception {
+      // Offline at launch: keep the personal tabs; the role is fetched again on resume.
+    }
+  }
+
+  void _onResume() {
+    _syncOffline();
+    _scope.notifications.refresh();
+    _loadRole();
+  }
+
+  /// Sends check-ins recorded without network. Runs at launch and whenever the app comes back.
+  Future<void> _syncOffline() async {
+    if (_scope.offlineQueue.items.isEmpty) return;
+    final l10n = context.l10n;
+    final outcome = await _scope.offlineQueue.sync(_scope.attendance);
+    if (outcome.synced > 0) AppScope.showMessage(l10n.syncedCount(outcome.synced));
+    for (final message in outcome.rejected) {
+      AppScope.showMessage(l10n.syncRejected(message));
+    }
+  }
+
+  Future<void> _signOut() async {
+    final l10n = context.l10n;
+    final unsynced = _scope.offlineQueue.items.length;
+    if (unsynced > 0) {
+      final proceed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text(l10n.unsyncedTitle),
+          content: Text(l10n.unsyncedBody(unsynced)),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context, false), child: Text(l10n.cancel)),
+            FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(l10n.signOut)),
+          ],
+        ),
+      );
+      if (proceed != true) return;
+    }
+    try {
+      await _scope.api.logout();
+    } on Exception {
+      AppScope.showMessage(l10n.signedOutLocally);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final role = _role;
+    final personal = role.hasEmployee;
+    final reviewer = role.isApprover;
+
+    final tabs = <({String id, String title, IconData icon, IconData selected, Widget page})>[
+      if (personal)
+        (id: 'today', title: l10n.tabToday, icon: Icons.today_outlined, selected: Icons.today, page: TodayScreen(onSyncRequested: _syncOffline)),
+      if (reviewer)
+        (
+          id: 'team',
+          title: l10n.tabTeam,
+          icon: Icons.groups_outlined,
+          selected: Icons.groups,
+          page: TeamScreen(isManagement: role.isManagement, onOpenApprovals: () => setState(() => _tab = 'approvals')),
+        ),
+      if (reviewer)
+        (id: 'approvals', title: l10n.tabApprovals, icon: Icons.fact_check_outlined, selected: Icons.fact_check, page: const ApprovalsScreen()),
+      if (personal)
+        (id: 'history', title: l10n.tabHistory, icon: Icons.calendar_month_outlined, selected: Icons.calendar_month, page: const HistoryScreen()),
+      if (personal && !reviewer)
+        (id: 'leave', title: l10n.tabLeave, icon: Icons.beach_access_outlined, selected: Icons.beach_access, page: const LeaveScreen()),
+      (id: 'more', title: l10n.tabMore, icon: Icons.menu, selected: Icons.menu_open, page: MoreScreen(role: role, onSignOut: _signOut)),
+    ];
+    final index = tabs.indexWhere((t) => t.id == _tab).clamp(0, tabs.length - 1);
+
+    return Scaffold(
+      appBar: AppBar(
+        title: BrandTitle(index == 0 && tabs[0].id == 'today' ? l10n.appTitle : tabs[index].title),
+        actions: [
+          ValueListenableBuilder<int>(
+            valueListenable: _scope.notifications.unread,
+            builder: (context, unread, _) => IconButton(
+              tooltip: l10n.notifications,
+              onPressed: () async {
+                await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const NotificationsScreen()));
+                _scope.notifications.refresh();
+              },
+              icon: Badge(
+                isLabelVisible: unread > 0,
+                backgroundColor: AppTheme.brand,
+                label: Text(unread > 99 ? '99+' : '$unread'),
+                child: const Icon(Icons.notifications_none),
+              ),
+            ),
+          ),
+          const SizedBox(width: 4),
+        ],
+      ),
+      body: IndexedStack(index: index, children: [for (final tab in tabs) tab.page]),
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: index,
+        onDestinationSelected: (value) => setState(() => _tab = tabs[value].id),
+        destinations: [
+          for (final tab in tabs)
+            NavigationDestination(icon: Icon(tab.icon), selectedIcon: Icon(tab.selected), label: tab.title),
+        ],
+      ),
+    );
+  }
+}

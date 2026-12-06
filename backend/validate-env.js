@@ -17,7 +17,8 @@ const requiredEnvVars = [
   'NODE_ENV',
   'CORS_ORIGIN',
   'FRONTEND_URL',
-  'LOG_LEVEL'
+  'LOG_LEVEL',
+  'FIREBASE_PROJECT_ID'
 ];
 
 function validateEnvironment() {
@@ -64,7 +65,25 @@ function validateEnvironment() {
         break;
     }
   }
-  
+
+  // Optional: IANA zone for attendance day boundaries and the late cutoff
+  const attendanceTz = process.env.ATTENDANCE_TZ;
+  if (attendanceTz) {
+    try {
+      new Intl.DateTimeFormat('en-US', { timeZone: attendanceTz });
+    } catch {
+      invalid.push('ATTENDANCE_TZ: must be a valid IANA timezone, e.g. Asia/Kolkata');
+    }
+  } else {
+    console.warn('⚠️  ATTENDANCE_TZ not set: attendance days and the late cutoff follow the server timezone.\n');
+  }
+
+  // Optional: SMTP sends the email login code (SMS OTP fallback) and invoices
+  if (!process.env.SMTP_USER || !process.env.SMTP_PASS) {
+    console.warn('⚠️  SMTP_USER / SMTP_PASS not set: email login codes cannot be sent.
+');
+  }
+
   if (missing.length > 0) {
     console.error('❌ Missing required environment variables:');
     missing.forEach(envVar => console.error(`   - ${envVar}`));

@@ -1,24 +1,143 @@
 import { Request, Response } from 'express';
-import Attendance from '../models/Attendance';
+import Attendance, { IAttendance, IAttendanceLocation } from '../models/Attendance';
 import Employee from '../models/Employee';
+import {
+  Scope,
+  hasFlexibleHours,
+  inScope,
+  loadViewer,
+  notifyUsers,
+  reviewFilter,
+  scopeFilter,
+  scopeFor,
+  userIdForEmployee
+} from '../services/hierarchyService';
 import { logger } from '../utils/logger';
+import {
+  DAY_MS,
+  attendanceDayOf,
+  nextDay,
+  parseAttendanceDay,
+  statusForArrival
+} from '../utils/attendanceTime';
 // Socket will be imported dynamically to avoid circular dependency
+
+const MAX_SELF_RANGE_DAYS = 92;
+const PENDING_PAGE_SIZE = 50;
+const MAX_LIST_RANGE_DAYS = 92;
+const TEAM_EMPLOYEE_CAP = 500;
+const MAX_OFFLINE_AGE_MS = DAY_MS;
+const CLOCK_SKEW_MS = 5 * 60 * 1000;
+const OBJECT_ID = /^[a-f\d]{24}$/i;
+
+type Parsed<T> = { ok: true; value?: T } | { ok: false; message: string };
+
+// Offline entries carry the time the phone recorded them. The phone clock is untrusted, so the
+// time must fall within the last 24 hours; such records are flagged and always go to approval.
+const parseCapturedAt = (raw: unknown): Parsed<Date> => {
+  if (raw === undefined || raw === null) return { ok: true };
+  const at = typeof raw === 'string' ? new Date(raw) : null;
+  if (!at || isNaN(at.getTime())) return { ok: false, message: 'capturedAt must be an ISO date string' };
+  const now = Date.now();
+  if (at.getTime() > now + CLOCK_SKEW_MS) return { ok: false, message: 'capturedAt cannot be in the future' };
+  if (at.getTime() < now - MAX_OFFLINE_AGE_MS) {
+    return { ok: false, message: 'Entries older than 24 hours must be sent as a manual attendance request' };
+  }
+  return { ok: true, value: new Date(Math.min(at.getTime(), now)) };
+};
+
+const parseLocation = (raw: unknown, capturedAt: Date): Parsed<IAttendanceLocation> => {
+  if (raw === undefined || raw === null) return { ok: true };
+  if (typeof raw !== 'object') return { ok: false, message: 'location must be an object' };
+  const { lat, lng, accuracy, address, isMocked } = raw as Record<string, unknown>;
+  if (typeof lat !== 'number' || !Number.isFinite(lat) || lat < -90 || lat > 90) {
+    return { ok: false, message: 'location.lat must be a number between -90 and 90' };
+  }
+  if (typeof lng !== 'number' || !Number.isFinite(lng) || lng < -180 || lng > 180) {
+    return { ok: false, message: 'location.lng must be a number between -180 and 180' };
+  }
+  if (accuracy !== undefined && (typeof accuracy !== 'number' || !Number.isFinite(accuracy) || accuracy < 0)) {
+    return { ok: false, message: 'location.accuracy must be a non-negative number' };
+  }
+  if (address !== undefined && typeof address !== 'string') {
+    return { ok: false, message: 'location.address must be a string' };
+  }
+  if (isMocked !== undefined && typeof isMocked !== 'boolean') {
+    return { ok: false, message: 'location.isMocked must be a boolean' };
+  }
+  return {
+    ok: true,
+    value: {
+      lat,
+      lng,
+      accuracy: typeof accuracy === 'number' ? accuracy : undefined,
+      address: typeof address === 'string' ? address.trim().slice(0, 300) || undefined : undefined,
+      isMocked: isMocked === true,
+      capturedAt
+    }
+  };
+};
+
+// Socket events are broadcast to every connected client, so location never rides along.
+const broadcastPayload = (attendance: IAttendance) => {
+  const payload = attendance.toObject();
+  delete payload.checkInLocation;
+  delete payload.checkOutLocation;
+  return payload;
+};
+
+// body.employee lets level>=80 users act for someone else (the permission middleware limits everyone
+// else to their own id); without it the caller's own Employee record is used. Sends the error response itself.
+const resolveEmployeeId = async (req: Request, res: Response): Promise<string | null> => {
+  const requested = req.body?.employee;
+  if (requested !== undefined && requested !== null && requested !== '') {
+    if (typeof requested !== 'string' || !OBJECT_ID.test(requested)) {
+      res.status(400).json({ message: 'Invalid employee id' });
+      return null;
+    }
+    return requested;
+  }
+  const own = await Employee.findOne({ user: req.user._id }).select('_id').lean();
+  if (!own) {
+    res.status(403).json({ message: 'Employee record not found' });
+    return null;
+  }
+  return String(own._id);
+};
+
+const scopeOf = async (req: Request): Promise<Scope> => scopeFor(await loadViewer(String(req.user._id)));
+
+type EmployeeFilter = { ok: true; filter: Record<string, unknown> } | { ok: false; status: number; message: string };
+
+// Turns an optional employee id from the query string into a filter limited to the caller's scope.
+// Only a plain id is accepted: an object (e.g. employee[$ne]=x) would become a query operator.
+const employeeFilterFor = (scope: Scope, raw: unknown): EmployeeFilter => {
+  if (raw === undefined || raw === '') return { ok: true, filter: scopeFilter(scope) };
+  if (typeof raw !== 'string' || !OBJECT_ID.test(raw)) return { ok: false, status: 400, message: 'Invalid employee id' };
+  if (!inScope(scope, raw)) {
+    return { ok: false, status: 403, message: 'You can only view your own or your team\'s attendance' };
+  }
+  return { ok: true, filter: { employee: raw } };
+};
 
 // Add a new endpoint for today's dashboard stats
 export const getTodayStats = async (req: Request, res: Response) => {
   try {
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    const tomorrow = new Date(today);
-    tomorrow.setDate(tomorrow.getDate() + 1);
-    
+    const today = attendanceDayOf(new Date());
+    const tomorrow = nextDay(today);
+    const scope = await scopeOf(req);
+
     // Get today's attendance
     const todayAttendance = await Attendance.find({
-      date: { $gte: today, $lt: tomorrow }
+      date: { $gte: today, $lt: tomorrow },
+      ...scopeFilter(scope)
     }).populate('employee', 'firstName lastName employeeId');
     
     // Get total active employees
-    const totalEmployees = await Employee.countDocuments({ status: 'active' });
+    const totalEmployees = await Employee.countDocuments({
+      status: 'active',
+      ...(scope.all ? {} : { _id: { $in: scope.employeeIds } })
+    });
     
     const stats = {
       totalEmployees,
@@ -45,29 +164,27 @@ export const getAllAttendance = async (req: Request, res: Response) => {
     const filter: any = {};
     
     if (startDate && endDate) {
-      const start = new Date(startDate as string);
-      const end = new Date(endDate as string);
-      
-      // Set start to beginning of day
-      start.setHours(0, 0, 0, 0);
-      // Set end to end of day
-      end.setHours(23, 59, 59, 999);
-      
-      filter.date = { $gte: start, $lte: end };
+      const start = parseAttendanceDay(startDate);
+      const end = parseAttendanceDay(endDate);
+      if (!start || !end || end < start) {
+        return res.status(400).json({ success: false, message: 'Invalid startDate or endDate' });
+      }
+      if ((end.getTime() - start.getTime()) / DAY_MS > MAX_LIST_RANGE_DAYS) {
+        return res.status(400).json({ success: false, message: `Date range cannot exceed ${MAX_LIST_RANGE_DAYS} days` });
+      }
+      filter.date = { $gte: start, $lt: nextDay(end) };
     } else {
       // Default to today if no date range specified
-      const today = new Date();
-      today.setHours(0, 0, 0, 0);
-      const tomorrow = new Date(today);
-      tomorrow.setDate(tomorrow.getDate() + 1);
-      
-      filter.date = { $gte: today, $lt: tomorrow };
+      const today = attendanceDayOf(new Date());
+      filter.date = { $gte: today, $lt: nextDay(today) };
     }
-    
-    if (employee) {
-      filter.employee = employee;
+
+    const employeeFilter = employeeFilterFor(await scopeOf(req), employee);
+    if (employeeFilter.ok === false) {
+      return res.status(employeeFilter.status).json({ success: false, message: employeeFilter.message });
     }
-    
+    Object.assign(filter, employeeFilter.filter);
+
     const attendance = await Attendance.find(filter)
       .populate('employee', 'firstName lastName employeeId')
       .sort({ date: -1, checkIn: -1 });
@@ -79,13 +196,96 @@ export const getAllAttendance = async (req: Request, res: Response) => {
   }
 };
 
+export const getMyAttendance = async (req: Request, res: Response) => {
+  try {
+    const own = await Employee.findOne({ user: req.user._id }).select('_id').lean();
+    if (!own) {
+      return res.status(403).json({ success: false, message: 'Employee record not found' });
+    }
+
+    const start = parseAttendanceDay(req.query.startDate);
+    const end = parseAttendanceDay(req.query.endDate);
+    if (!start || !end || end < start) {
+      return res.status(400).json({ success: false, message: 'startDate and endDate (YYYY-MM-DD) are required' });
+    }
+    if ((end.getTime() - start.getTime()) / DAY_MS > MAX_SELF_RANGE_DAYS) {
+      return res.status(400).json({ success: false, message: `Date range cannot exceed ${MAX_SELF_RANGE_DAYS} days` });
+    }
+
+    const records = await Attendance.find({ employee: own._id, date: { $gte: start, $lt: nextDay(end) } })
+      .select('+checkInLocation +checkOutLocation')
+      .sort({ date: -1 })
+      .lean();
+
+    res.json({ success: true, data: { records, today: attendanceDayOf(new Date()) } });
+  } catch (error) {
+    logger.error('Error fetching own attendance', { message: (error as any)?.message });
+    res.status(500).json({ success: false, message: 'Error fetching attendance' });
+  }
+};
+
+export const getTeamToday = async (req: Request, res: Response) => {
+  try {
+    const today = attendanceDayOf(new Date());
+    const scope = await scopeOf(req);
+    const [records, employees] = await Promise.all([
+      Attendance.find({ date: { $gte: today, $lt: nextDay(today) }, ...scopeFilter(scope) })
+        .select('+checkInLocation +checkOutLocation')
+        .populate('employee', 'firstName lastName employeeId position')
+        .sort({ checkIn: 1 })
+        .lean(),
+      Employee.find({ status: 'active', ...(scope.all ? {} : { _id: { $in: scope.employeeIds } }) })
+        .select('firstName lastName employeeId position')
+        .sort({ firstName: 1, lastName: 1 })
+        .limit(TEAM_EMPLOYEE_CAP)
+        .lean()
+    ]);
+
+    const marked = new Set(records.map(r => String((r.employee as any)?._id ?? r.employee)));
+    const missing = employees.filter(e => !marked.has(String(e._id)));
+
+    res.json({ success: true, data: { today, records, missing, totalActive: employees.length } });
+  } catch (error) {
+    logger.error('Error fetching team attendance for today', { message: (error as any)?.message });
+    res.status(500).json({ success: false, message: 'Error fetching team attendance' });
+  }
+};
+
+export const getPendingAttendance = async (req: Request, res: Response) => {
+  try {
+    const page = Math.max(1, Number.parseInt(String(req.query.page ?? '1'), 10) || 1);
+    // A manager reviews their team, never their own entries.
+    const filter = { approvalStatus: 'pending', ...reviewFilter(await scopeOf(req)) };
+
+    const [records, total] = await Promise.all([
+      Attendance.find(filter)
+        .select('+checkInLocation +checkOutLocation')
+        .populate('employee', 'firstName lastName employeeId')
+        .sort({ date: -1, checkIn: -1 })
+        .skip((page - 1) * PENDING_PAGE_SIZE)
+        .limit(PENDING_PAGE_SIZE)
+        .lean(),
+      Attendance.countDocuments(filter)
+    ]);
+
+    res.json({ success: true, data: records, pagination: { page, limit: PENDING_PAGE_SIZE, total } });
+  } catch (error) {
+    logger.error('Error fetching pending attendance', { message: (error as any)?.message });
+    res.status(500).json({ success: false, message: 'Error fetching pending attendance' });
+  }
+};
+
 export const getAttendanceById = async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
+    if (!OBJECT_ID.test(id)) {
+      return res.status(404).json({ success: false, message: 'Attendance record not found' });
+    }
     const attendance = await Attendance.findById(id)
       .populate('employee', 'firstName lastName employeeId');
-    
-    if (!attendance) {
+
+    // Out-of-scope records answer 404 too, so ids of other people's records are not confirmed.
+    if (!attendance || !inScope(await scopeOf(req), attendance.employee)) {
       return res.status(404).json({ success: false, message: 'Attendance record not found' });
     }
 
@@ -97,34 +297,36 @@ export const getAttendanceById = async (req: Request, res: Response) => {
 
 export const checkIn = async (req: Request, res: Response) => {
   try {
-    const { employee } = req.body;
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    
+    const captured = parseCapturedAt(req.body?.capturedAt);
+    if (captured.ok === false) {
+      return res.status(400).json({ message: captured.message });
+    }
+    const checkInTime = captured.value ?? new Date();
+    const location = parseLocation(req.body?.location, checkInTime);
+    if (location.ok === false) {
+      return res.status(400).json({ message: location.message });
+    }
+    const employee = await resolveEmployeeId(req, res);
+    if (!employee) return;
+
+    const today = attendanceDayOf(checkInTime);
+
     const existingAttendance = await Attendance.findOne({
       employee,
       date: today
     });
-    
+
     if (existingAttendance) {
       return res.status(400).json({ message: 'Already checked in today' });
     }
-    
-    const checkInTime = new Date();
-    const workStartTime = new Date(today);
-    workStartTime.setHours(9, 0, 0, 0);
-    
-    let status = 'present';
-    if (checkInTime > workStartTime) {
-      const lateMinutes = (checkInTime.getTime() - workStartTime.getTime()) / (1000 * 60);
-      if (lateMinutes > 15) status = 'late';
-    }
-    
+
     const attendance = new Attendance({
       employee,
       date: today,
       checkIn: checkInTime,
-      status,
+      checkInLocation: location.value,
+      capturedOffline: captured.value !== undefined,
+      status: statusForArrival(checkInTime, await hasFlexibleHours(employee)),
       totalHours: 0,
       breakTime: 0,
       isManualEntry: true,
@@ -137,7 +339,7 @@ export const checkIn = async (req: Request, res: Response) => {
     await attendance.populate('employee', 'firstName lastName employeeId');
     
     const { io } = await import('../server');
-    io.emit('attendance:checkin-requested', attendance);
+    io.emit('attendance:checkin-requested', broadcastPayload(attendance));
     
     res.status(201).json({
       message: 'Check-in request submitted for approval',
@@ -151,14 +353,24 @@ export const checkIn = async (req: Request, res: Response) => {
 
 export const checkOut = async (req: Request, res: Response) => {
   try {
-    const { employee } = req.body;
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    
+    const captured = parseCapturedAt(req.body?.capturedAt);
+    if (captured.ok === false) {
+      return res.status(400).json({ message: captured.message });
+    }
+    const checkOutTime = captured.value ?? new Date();
+    const location = parseLocation(req.body?.location, checkOutTime);
+    if (location.ok === false) {
+      return res.status(400).json({ message: location.message });
+    }
+    const employee = await resolveEmployeeId(req, res);
+    if (!employee) return;
+
+    const today = attendanceDayOf(checkOutTime);
+
     const attendance = await Attendance.findOne({
       employee,
       date: today
-    });
+    }).select('+checkInLocation +checkOutLocation');
     
     if (!attendance) {
       return res.status(404).json({ message: 'No check-in record found for today' });
@@ -167,13 +379,17 @@ export const checkOut = async (req: Request, res: Response) => {
     if (attendance.checkOut) {
       return res.status(400).json({ message: 'Already checked out today' });
     }
-    
-    const checkOutTime = new Date();
+    if (checkOutTime <= attendance.checkIn) {
+      return res.status(400).json({ message: 'Check-out must be after check-in' });
+    }
+
     const totalMilliseconds = checkOutTime.getTime() - attendance.checkIn.getTime();
     const totalHours = totalMilliseconds / (1000 * 60 * 60);
     const breakTimeHours = (attendance.breakTime || 0) / 60;
-    
+
     attendance.checkOut = checkOutTime;
+    attendance.checkOutLocation = location.value;
+    if (captured.value) attendance.capturedOffline = true;
     attendance.totalHours = Math.max(0, totalHours - breakTimeHours);
     
     if (attendance.totalHours < 4) {
@@ -191,7 +407,7 @@ export const checkOut = async (req: Request, res: Response) => {
     await attendance.populate('employee', 'firstName lastName employeeId');
     
     const { io } = await import('../server');
-    io.emit('attendance:checkout-requested', attendance);
+    io.emit('attendance:checkout-requested', broadcastPayload(attendance));
     
     res.json({
       message: attendance.isManualEntry ? 'Check-out request submitted for approval' : 'Checked out successfully',
@@ -205,24 +421,30 @@ export const checkOut = async (req: Request, res: Response) => {
 
 export const getAttendanceStats = async (req: Request, res: Response) => {
   try {
-    const { employeeId, month, year } = req.query;
-    const startDate = new Date(parseInt(year as string), parseInt(month as string) - 1, 1);
-    const endDate = new Date(parseInt(year as string), parseInt(month as string), 0);
-    
-    const filter: any = { date: { $gte: startDate, $lte: endDate } };
-    if (employeeId) filter.employee = employeeId;
-    
+    const { employeeId } = req.query;
+    const month = Number(req.query.month);
+    const year = Number(req.query.year);
+    if (!Number.isInteger(month) || month < 1 || month > 12 || !Number.isInteger(year) || year < 2000 || year > 2100) {
+      return res.status(400).json({ success: false, message: 'month (1-12) and year are required' });
+    }
+    const startDate = new Date(Date.UTC(year, month - 1, 1));
+    const endDate = new Date(Date.UTC(year, month, 1));
+
+    const employeeFilter = employeeFilterFor(await scopeOf(req), employeeId);
+    if (employeeFilter.ok === false) {
+      return res.status(employeeFilter.status).json({ success: false, message: employeeFilter.message });
+    }
+
+    const filter: any = { date: { $gte: startDate, $lt: endDate }, ...employeeFilter.filter };
+
     const attendance = await Attendance.find(filter);
-    
+
     // Get today's stats for real-time dashboard
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    const tomorrow = new Date(today);
-    tomorrow.setDate(tomorrow.getDate() + 1);
-    
-    const todayFilter: any = { date: { $gte: today, $lt: tomorrow } };
-    if (employeeId) todayFilter.employee = employeeId;
-    
+    const today = attendanceDayOf(new Date());
+    const tomorrow = nextDay(today);
+
+    const todayFilter: any = { date: { $gte: today, $lt: tomorrow }, ...employeeFilter.filter };
+
     const todayAttendance = await Attendance.find(todayFilter);
     
     const stats = {
@@ -249,11 +471,15 @@ export const getAttendanceStats = async (req: Request, res: Response) => {
 
 export const requestAttendance = async (req: Request, res: Response) => {
   try {
-    const { employee, date, status, checkIn, checkOut, notes } = req.body;
-    
-    const attendanceDate = new Date(date);
-    attendanceDate.setHours(0, 0, 0, 0);
-    
+    const { date, status, checkIn, checkOut, notes } = req.body;
+    const employee = await resolveEmployeeId(req, res);
+    if (!employee) return;
+
+    const attendanceDate = parseAttendanceDay(date);
+    if (!attendanceDate) {
+      return res.status(400).json({ message: 'A valid date is required' });
+    }
+
     // Check if attendance already exists
     const existingAttendance = await Attendance.findOne({
       employee,
@@ -307,24 +533,34 @@ export const requestAttendance = async (req: Request, res: Response) => {
 export const approveAttendance = async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
-    const { approvedBy, rejectionReason } = req.body;
-    const { action } = req.body; // 'approve' or 'reject'
-    
-    const attendance = await Attendance.findById(id);
-    if (!attendance) {
+    const { action, rejectionReason } = req.body;
+    if (action !== 'approve' && action !== 'reject') {
+      return res.status(400).json({ message: "action must be 'approve' or 'reject'" });
+    }
+
+    const scope = await scopeOf(req);
+    const attendance = OBJECT_ID.test(id) ? await Attendance.findById(id) : null;
+    if (!attendance || !inScope(scope, attendance.employee)) {
       return res.status(404).json({ message: 'Attendance request not found' });
     }
-    
+    if (scope.selfEmployeeId && String(attendance.employee) === scope.selfEmployeeId) {
+      return res.status(403).json({ message: 'You cannot approve or reject your own attendance' });
+    }
+
     if (attendance.approvalStatus !== 'pending') {
       return res.status(400).json({ message: 'Attendance request already processed' });
     }
-    
+
+    // The approver is always the authenticated caller. Level>=80 users without an Employee record
+    // pass requireManagerPermission, so approvedBy stays empty for them rather than blocking approval.
+    const approver = await Employee.findOne({ user: req.user._id }).select('_id').lean();
+
     attendance.approvalStatus = action === 'approve' ? 'approved' : 'rejected';
-    attendance.approvedBy = approvedBy;
+    attendance.approvedBy = approver?._id;
     attendance.approvedDate = new Date();
-    
+
     if (action === 'reject') {
-      attendance.rejectionReason = rejectionReason;
+      attendance.rejectionReason = typeof rejectionReason === 'string' ? rejectionReason.trim().slice(0, 500) : undefined;
     }
     
     await attendance.save();
@@ -333,9 +569,22 @@ export const approveAttendance = async (req: Request, res: Response) => {
     
     const { io } = await import('../server');
     io.emit('attendance:approved', attendance);
-    
+
+    const employeeUserId = await userIdForEmployee((attendance.employee as any)?._id ?? attendance.employee);
+    if (employeeUserId) {
+      const day = attendance.date.toISOString().slice(0, 10);
+      await notifyUsers([employeeUserId], {
+        type: action === 'approve' ? 'success' : 'warning',
+        title: action === 'approve' ? 'Attendance approved' : 'Attendance rejected',
+        message: action === 'approve'
+          ? `Your attendance for ${day} was approved.`
+          : `Your attendance for ${day} was rejected${attendance.rejectionReason ? `: ${attendance.rejectionReason}` : '.'}`,
+        metadata: { kind: 'attendance', id: String(attendance._id) }
+      });
+    }
+
     res.json({
-      message: `Attendance request ${action}d successfully`,
+      message: `Attendance request ${action === 'approve' ? 'approved' : 'rejected'} successfully`,
       attendance
     });
   } catch (error) {
@@ -347,25 +596,32 @@ export const approveAttendance = async (req: Request, res: Response) => {
 export const syncCardData = async (req: Request, res: Response) => {
   try {
     const { cardId, entryTime, exitTime, employeeId } = req.body;
-    
+    if (typeof employeeId !== 'string' || !OBJECT_ID.test(employeeId)) {
+      return res.status(400).json({ message: 'A valid employeeId is required' });
+    }
+    if (cardId !== undefined && typeof cardId !== 'string') {
+      return res.status(400).json({ message: 'cardId must be a string' });
+    }
+
     const entryDate = new Date(entryTime);
-    const attendanceDate = new Date(entryDate);
-    attendanceDate.setHours(0, 0, 0, 0);
-    
+    if (isNaN(entryDate.getTime())) {
+      return res.status(400).json({ message: 'A valid entryTime is required' });
+    }
+    if (exitTime !== undefined && exitTime !== null) {
+      const exitDate = new Date(exitTime);
+      if (isNaN(exitDate.getTime()) || exitDate <= entryDate) {
+        return res.status(400).json({ message: 'exitTime must be a valid time after entryTime' });
+      }
+    }
+    const attendanceDate = attendanceDayOf(entryDate);
+
     let attendance = await Attendance.findOne({
       employee: employeeId,
       date: attendanceDate
     });
-    
-    const workStartTime = new Date(attendanceDate);
-    workStartTime.setHours(9, 0, 0, 0);
-    
-    let status = 'present';
-    if (entryDate > workStartTime) {
-      const lateMinutes = (entryDate.getTime() - workStartTime.getTime()) / (1000 * 60);
-      if (lateMinutes > 15) status = 'late';
-    }
-    
+
+    const status = statusForArrival(entryDate, await hasFlexibleHours(employeeId));
+
     if (attendance) {
       // Update existing with card data
       attendance.cardEntryTime = entryDate;
@@ -417,9 +673,9 @@ export const updateAttendance = async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
     const { status, checkIn, checkOut, notes } = req.body;
-    
-    const attendance = await Attendance.findById(id);
-    if (!attendance) {
+
+    const attendance = OBJECT_ID.test(id) ? await Attendance.findById(id) : null;
+    if (!attendance || !inScope(await scopeOf(req), attendance.employee)) {
       return res.status(404).json({ success: false, message: 'Attendance record not found' });
     }
 
@@ -453,10 +709,11 @@ export const deleteAttendance = async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
     
-    const attendance = await Attendance.findByIdAndDelete(id);
-    if (!attendance) {
+    const attendance = OBJECT_ID.test(id) ? await Attendance.findById(id).select('employee') : null;
+    if (!attendance || !inScope(await scopeOf(req), attendance.employee)) {
       return res.status(404).json({ message: 'Attendance record not found' });
     }
+    await attendance.deleteOne();
     
     const { io } = await import('../server');
     io.emit('attendance:deleted', { id });

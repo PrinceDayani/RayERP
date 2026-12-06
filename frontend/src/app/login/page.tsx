@@ -9,7 +9,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Eye, EyeOff, LogIn, ArrowLeft, CheckCircle, AlertCircle, Mail, Lock, Zap, Shield, BarChart3 } from "lucide-react";
+import PhoneLoginForm from "./PhoneLoginForm";
 
 const Login = () => {
   const router = useRouter();
@@ -165,7 +167,16 @@ const Login = () => {
               </Alert>
             )}
 
-            {/* Login Form */}
+            {/* Login: mobile OTP (default) or email + password */}
+            <Tabs defaultValue="phone">
+            <TabsList className="grid w-full grid-cols-2 mb-5">
+              <TabsTrigger value="phone">Mobile OTP</TabsTrigger>
+              <TabsTrigger value="password">Email &amp; password</TabsTrigger>
+            </TabsList>
+            <TabsContent value="phone">
+              <PhoneLoginForm onSuccess={() => router.push('/dashboard')} />
+            </TabsContent>
+            <TabsContent value="password">
             <form onSubmit={handleSubmit} className="space-y-5">
               <div className="space-y-2" style={{ animation: 'auth-fade-in-up 0.5s ease-out 0.2s both' }}>
                 <Label htmlFor="email" className="flex items-center gap-2 text-sm font-medium">
@@ -241,6 +252,8 @@ const Login = () => {
                 </Button>
               </div>
             </form>
+            </TabsContent>
+            </Tabs>
 
             {/* Divider */}
             <div className="relative my-7" style={{ animation: 'auth-fade-in-up 0.5s ease-out 0.35s both' }}>

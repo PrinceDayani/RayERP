@@ -20,6 +20,7 @@ export const getAllUsers = async (req: Request, res: Response) => {
         lastName: employee?.lastName || user.name?.split(' ')[1] || '',
         email: user.email,
         phone: employee?.phone,
+        loginPhone: user.phone,
         role: user.role,
         department: employee?.department,
         avatarUrl: (employee as any)?.avatarUrl,

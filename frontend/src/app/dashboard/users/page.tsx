@@ -112,6 +112,7 @@ const UserManagement = () => {
   const [newUser, setNewUser] = useState({
     name: '',
     email: '',
+    phone: '',
     password: '',
     roleId: ''
   });
@@ -190,6 +191,7 @@ const UserManagement = () => {
         setNewUser({
           name: '',
           email: '',
+          phone: '',
           password: '',
           roleId: ''
         });
@@ -545,6 +547,19 @@ const UserManagement = () => {
                               onChange={(e) => setNewUser({...newUser, email: e.target.value})}
                               placeholder="john.doe@example.com"
                               required
+                              className="bg-background/50 border-border/50 focus:bg-background focus:border-primary/50 transition-all duration-300"
+                            />
+                          </div>
+                          <div className="space-y-2">
+                            <Label htmlFor="phone" className="text-sm font-medium text-foreground">
+                              Mobile Number (for OTP login)
+                            </Label>
+                            <Input
+                              id="phone"
+                              type="tel"
+                              value={newUser.phone}
+                              onChange={(e) => setNewUser({...newUser, phone: e.target.value})}
+                              placeholder="10-digit mobile number"
                               className="bg-background/50 border-border/50 focus:bg-background focus:border-primary/50 transition-all duration-300"
                             />
                           </div>

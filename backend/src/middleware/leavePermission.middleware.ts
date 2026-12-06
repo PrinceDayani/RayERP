@@ -88,8 +88,14 @@ export const requireLeaveManagerPermission = (permission: string) => {
         return res.status(403).json({ message: 'Employee record not found' });
       }
 
+      // The org tier decides once HR has set it: management and team leaders review leave.
+      if (employee.tier) {
+        if (employee.tier === 'management' || employee.tier === 'team_leader') return next();
+        return res.status(403).json({ message: 'Manager-level permission required', required: permission });
+      }
+
       // Check if user is a manager
-      const isManager = employee.position && 
+      const isManager = employee.position &&
         (employee.position.toLowerCase().includes('manager') || 
          employee.position.toLowerCase().includes('supervisor') ||
          employee.position.toLowerCase().includes('lead') ||

@@ -186,6 +186,13 @@ export function UserManagement({ isLoading }: UserManagementProps) {
 
       // Update user role using the role endpoint
       await adminAPI.updateUserRole(currentUser.id, roleId);
+
+      // Login phone (empty clears it); only sent when changed
+      const previousPhone = users.find((user) => user.id === currentUser.id)?.loginPhone ?? '';
+      if ((currentUser.loginPhone ?? '') !== previousPhone) {
+        const updated: any = await adminAPI.updateUser(currentUser.id, { phone: currentUser.loginPhone ?? '' });
+        currentUser.loginPhone = updated?.user?.phone;
+      }
       
       // Update user in the list
       setUsers(
@@ -209,12 +216,8 @@ export function UserManagement({ isLoading }: UserManagementProps) {
       toast.success(`User ${currentUser.name} updated successfully`);
     } catch (error: any) {
       console.error("Failed to update user:", error);
-      toast.error(error.message || "Failed to update user");
-      // Simulate successful update in case of API failure
-      setUsers(
-        users.map((user) => (user.id === currentUser.id ? currentUser : user))
-      );
-      setIsEditUserOpen(false);
+      // Keep the dialog open so the admin can correct the input (e.g. a phone already in use)
+      toast.error(error.response?.data?.message || error.message || "Failed to update user");
     } finally {
       setIsSubmitting(false);
     }
@@ -922,6 +925,19 @@ export function UserManagement({ isLoading }: UserManagementProps) {
                   className="col-span-3"
                   value={currentUser.email}
                   onChange={(e) => setCurrentUser({ ...currentUser, email: e.target.value })}
+                />
+              </div>
+              <div className="grid grid-cols-4 items-center gap-4">
+                <Label htmlFor="edit-login-phone" className="text-right">
+                  Login phone
+                </Label>
+                <Input
+                  id="edit-login-phone"
+                  type="tel"
+                  className="col-span-3"
+                  placeholder="10-digit mobile number"
+                  value={currentUser.loginPhone ?? ''}
+                  onChange={(e) => setCurrentUser({ ...currentUser, loginPhone: e.target.value })}
                 />
               </div>
               <div className="grid grid-cols-4 items-center gap-4">

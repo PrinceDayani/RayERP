@@ -1,10 +1,22 @@
 import mongoose, { Document, Schema } from 'mongoose';
 
+export interface IAttendanceLocation {
+  lat: number;
+  lng: number;
+  accuracy?: number;
+  address?: string;
+  isMocked: boolean;
+  capturedAt: Date;
+}
+
 export interface IAttendance extends Document {
   employee: mongoose.Types.ObjectId;
   date: Date;
   checkIn: Date;
   checkOut?: Date;
+  checkInLocation?: IAttendanceLocation;
+  checkOutLocation?: IAttendanceLocation;
+  capturedOffline: boolean;
   breakTime: number;
   totalHours: number;
   status: 'present' | 'absent' | 'late' | 'half-day';
@@ -25,11 +37,25 @@ export interface IAttendance extends Document {
   updatedAt: Date;
 }
 
+const locationSchema = new Schema<IAttendanceLocation>({
+  lat: { type: Number, required: true, min: -90, max: 90 },
+  lng: { type: Number, required: true, min: -180, max: 180 },
+  accuracy: { type: Number, min: 0 },
+  address: { type: String, maxlength: 300 },
+  isMocked: { type: Boolean, default: false },
+  capturedAt: { type: Date, required: true }
+}, { _id: false });
+
 const attendanceSchema = new Schema<IAttendance>({
   employee: { type: Schema.Types.ObjectId, ref: 'Employee', required: true },
   date: { type: Date, required: true },
   checkIn: { type: Date, required: true },
   checkOut: Date,
+  // Location is personal data: excluded by default, opted in only by self-service and approval queries.
+  checkInLocation: { type: locationSchema, select: false },
+  checkOutLocation: { type: locationSchema, select: false },
+  // Check-in/out time came from the phone (recorded without network), not the server clock.
+  capturedOffline: { type: Boolean, default: false },
   breakTime: { type: Number, default: 0 },
   totalHours: { type: Number, default: 0 },
   status: { 
@@ -61,5 +87,6 @@ const attendanceSchema = new Schema<IAttendance>({
 }, { timestamps: true });
 
 attendanceSchema.index({ employee: 1, date: 1 }, { unique: true });
+attendanceSchema.index({ approvalStatus: 1, date: -1 });
 
 export default mongoose.model<IAttendance>('Attendance', attendanceSchema);

@@ -432,6 +432,8 @@ export const initializePermissions = async () => {
     { name: 'attendance.view', description: 'View attendance records', category: 'Employee Management' },
     { name: 'attendance.mark', description: 'Mark attendance', category: 'Employee Management' },
     { name: 'attendance.edit', description: 'Edit attendance records', category: 'Employee Management' },
+    { name: 'attendance.flexible_hours', description: 'No fixed start time: check-ins are never marked late (e.g. site staff)', category: 'Employee Management' },
+    { name: 'attendance.card_sync', description: 'Push card-reader entries (creates auto-approved attendance)', category: 'Employee Management' },
     { name: 'leaves.view', description: 'View leave requests', category: 'Employee Management' },
     { name: 'leaves.apply', description: 'Apply for leaves', category: 'Employee Management' },
     { name: 'leaves.approve', description: 'Approve/reject leaves', category: 'Employee Management' },

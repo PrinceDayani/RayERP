@@ -1,0 +1,110 @@
+import 'package:flutter/material.dart';
+import 'package:intl/intl.dart' show Intl;
+
+import 'app_scope.dart';
+import 'config/theme.dart';
+import 'l10n/l10n.dart';
+import 'screens/home_shell.dart';
+import 'screens/login_screen.dart';
+import 'services/account_service.dart';
+import 'services/api_client.dart';
+import 'services/attendance_service.dart';
+import 'services/leave_service.dart';
+import 'services/location_service.dart';
+import 'services/notification_service.dart';
+import 'services/offline_queue.dart';
+import 'services/reminder_service.dart';
+import 'services/report_service.dart';
+import 'services/session.dart';
+import 'services/settings.dart';
+import 'services/site_requests_service.dart';
+import 'services/team_service.dart';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  final session = Session();
+  final settings = Settings();
+  final reminders = ReminderService();
+  await Future.wait([session.restore(), settings.load(), reminders.init()]);
+  final api = ApiClient(session);
+  runApp(
+    AppScope(
+      session: session,
+      settings: settings,
+      api: api,
+      attendance: AttendanceService(api),
+      leaves: LeaveService(api),
+      reports: ReportService(api),
+      account: AccountService(api),
+      team: TeamService(api),
+      siteRequests: SiteRequestsService(api),
+      notifications: NotificationService(api, reminders),
+      location: LocationService(),
+      offlineQueue: OfflineQueue(),
+      reminders: reminders,
+      child: const RaySiteApp(),
+    ),
+  );
+}
+
+class RaySiteApp extends StatelessWidget {
+  const RaySiteApp({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final settings = AppScope.of(context).settings;
+    return ListenableBuilder(
+      listenable: settings,
+      builder: (context, _) => MaterialApp(
+        onGenerateTitle: (context) => context.l10n.appTitle,
+        debugShowCheckedModeBanner: false,
+        theme: AppTheme.light(),
+        locale: settings.locale,
+        supportedLocales: AppLocalizations.supportedLocales,
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        scaffoldMessengerKey: AppScope.messengerKey,
+        // Dates and month names follow the app language, not just the phone's.
+        builder: (context, child) {
+          Intl.defaultLocale = Localizations.localeOf(context).toLanguageTag();
+          return child!;
+        },
+        home: const _AuthGate(),
+      ),
+    );
+  }
+}
+
+/// Swaps between login and the app as the session changes. On sign-out or an expired session
+/// it also pops any pushed screens and dialogs so the user lands on the login screen.
+class _AuthGate extends StatefulWidget {
+  const _AuthGate();
+
+  @override
+  State<_AuthGate> createState() => _AuthGateState();
+}
+
+class _AuthGateState extends State<_AuthGate> {
+  late final Session _session = AppScope.of(context).session;
+
+  @override
+  void initState() {
+    super.initState();
+    _session.addListener(_onSessionChanged);
+  }
+
+  @override
+  void dispose() {
+    _session.removeListener(_onSessionChanged);
+    super.dispose();
+  }
+
+  void _onSessionChanged() {
+    if (!_session.isSignedIn) Navigator.of(context).popUntil((route) => route.isFirst);
+    setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return _session.isSignedIn ? HomeShell(key: ValueKey(_session.user!.id)) : const LoginScreen();
+  }
+}

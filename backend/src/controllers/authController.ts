@@ -2,16 +2,23 @@
 
 import { Request, Response } from 'express';
 import jwt from 'jsonwebtoken';
-import User from '../models/User';
+import bcrypt from 'bcryptjs';
+import { randomInt } from 'crypto';
+import { initializeApp, getApps } from 'firebase-admin/app';
+import { getAuth } from 'firebase-admin/auth';
+import User, { IUser } from '../models/User';
+import LoginOtp from '../models/LoginOtp';
 import { Role } from '../models/Role';
+import emailService from '../services/emailService';
 import { logger } from '../utils/logger';
+import { normalizePhone, maskPhone, isDuplicatePhoneError, INVALID_PHONE_MESSAGE, DUPLICATE_PHONE_MESSAGE } from '../utils/phone';
 import { seedDefaultRoles, ensureRootRole } from '../utils/seedDefaultRoles';
 import { generateDeviceFingerprint, compareFingerprints, isSuspiciousChange } from '../utils/deviceFingerprint';
 
 // Register a new user
 export const register = async (req: Request, res: Response) => {
   try {
-    const { name, email, password, roleId } = req.body;
+    const { name, email, password, roleId, phone } = req.body;
 
     // Check if all fields are provided
     if (!name || !email || !password) {
@@ -19,6 +26,11 @@ export const register = async (req: Request, res: Response) => {
         success: false,
         message: 'Please provide all required fields'
       });
+    }
+
+    const normalizedPhone = phone ? normalizePhone(phone) : undefined;
+    if (phone && !normalizedPhone) {
+      return res.status(400).json({ success: false, message: INVALID_PHONE_MESSAGE });
     }
 
     // Check if user already exists
@@ -96,6 +108,7 @@ export const register = async (req: Request, res: Response) => {
       name,
       email,
       password,
+      phone: normalizedPhone,
       role: assignedRoleId
     });
 
@@ -110,6 +123,9 @@ export const register = async (req: Request, res: Response) => {
       user: populatedUser,
     });
   } catch (error: any) {
+    if (isDuplicatePhoneError(error)) {
+      return res.status(409).json({ success: false, message: DUPLICATE_PHONE_MESSAGE });
+    }
     logger.error(`Registration error: ${error.message}`);
     res.status(500).json({
       success: false,
@@ -138,6 +154,166 @@ export const checkInitialSetup = async (req: Request, res: Response) => {
       message: error.message || 'Error checking initial setup status',
     });
   }
+};
+
+type LoginMethod = 'password' | 'phone' | 'email_otp';
+
+// Account-status gate shared by every login method: the 403 body, or null when the user may sign in.
+const accountBlock = (user: IUser): { message: string; code: string } | null => {
+  switch (user.status || 'active') {
+    case 'disabled':
+      return { message: 'Your account has been disabled. Please contact administrator.', code: 'ACCOUNT_DISABLED' };
+    case 'inactive':
+      return { message: 'Your account is inactive. Please contact administrator.', code: 'ACCOUNT_INACTIVE' };
+    case 'pending_approval':
+      return { message: 'Your account is pending approval. Please wait for administrator approval.', code: 'ACCOUNT_PENDING_APPROVAL' };
+    default:
+      return null;
+  }
+};
+
+// Issues tokens, records the session (2-session limit), sets cookies and sends the login response.
+// Every login method ends here so web and the Ray Site app get identical sessions.
+const issueSession = async (req: Request, res: Response, user: IUser, method: LoginMethod) => {
+  // Update last login
+  user.lastLogin = new Date();
+  await user.save();
+
+  // Generate JWT token
+  const token = user.generateAuthToken();
+  const refreshToken = user.generateRefreshToken();
+
+  // Generate device fingerprint
+  const deviceFingerprint = generateDeviceFingerprint(req as any);
+
+  // Create session with 2-session limit
+  const UserSession = (await import('../models/UserSession')).default;
+  const tokenHash = UserSession.hashToken(token);
+  const refreshTokenHash = UserSession.hashToken(refreshToken);
+  const userAgent = req.headers['user-agent'] || 'Unknown';
+  const deviceInfo = UserSession.parseUserAgent(userAgent);
+  const ipAddress = req.ip || req.socket.remoteAddress || 'Unknown';
+
+  // Get JWT expiration
+  const jwtRefreshExpiresIn = process.env.JWT_REFRESH_EXPIRES_IN || '7d';
+  const expiresAt = new Date();
+  if (jwtRefreshExpiresIn.endsWith('d')) {
+    expiresAt.setDate(expiresAt.getDate() + parseInt(jwtRefreshExpiresIn));
+  } else if (jwtRefreshExpiresIn.endsWith('h')) {
+    expiresAt.setHours(expiresAt.getHours() + parseInt(jwtRefreshExpiresIn));
+  }
+
+  // Create new session
+  await UserSession.create({
+    user: user._id,
+    tokenHash,
+    refreshTokenHash,
+    deviceInfo: {
+      userAgent,
+      deviceType: deviceInfo.deviceType,
+      browser: deviceInfo.browser,
+      os: deviceInfo.os
+    },
+    deviceFingerprint,
+    ipAddress,
+    expiresAt
+  });
+
+  // Enforce 2-session limit: delete oldest sessions if more than 2
+  const userSessions = await UserSession.find({
+    user: user._id,
+    isActive: true,
+    expiresAt: { $gt: new Date() }
+  }).sort({ createdAt: 1 }); // Sort by oldest first
+
+  if (userSessions.length > 2) {
+    const sessionsToDelete = userSessions.slice(0, userSessions.length - 2);
+    await UserSession.deleteMany({
+      _id: { $in: sessionsToDelete.map(s => s._id) }
+    });
+    logger.info(`Revoked ${sessionsToDelete.length} old session(s) for user ${user.email}`);
+  }
+
+  const nodeEnv = process.env.NODE_ENV;
+  if (!nodeEnv) {
+    logger.error('NODE_ENV environment variable is required');
+    return res.status(500).json({
+      success: false,
+      message: 'Server configuration error'
+    });
+  }
+
+  // Set HTTP-only cookies with the tokens
+  res.cookie('token', token, {
+    httpOnly: true,
+    secure: nodeEnv === 'production',
+    sameSite: nodeEnv === 'production' ? 'strict' : 'lax',
+    maxAge: 15 * 60 * 1000, // 15 minutes
+    path: '/'
+  });
+
+  res.cookie('refreshToken', refreshToken, {
+    httpOnly: true,
+    secure: nodeEnv === 'production',
+    sameSite: nodeEnv === 'production' ? 'strict' : 'lax',
+    maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
+    path: '/'
+  });
+
+  // Create clean user object for response (remove password)
+  const userResponse = {
+    _id: user._id,
+    name: user.name,
+    email: user.email,
+    role: user.role,
+    createdAt: user.createdAt,
+    updatedAt: user.updatedAt
+  };
+
+  logger.info(`User logged in successfully (${method}): ${user.email}`);
+
+  // Log login activity with device fingerprint
+  const { logActivity } = await import('../utils/activityLogger');
+  await logActivity({
+    userId: user._id.toString(),
+    userName: user.name,
+    action: 'login',
+    resource: 'User Session',
+    resourceType: 'auth',
+    details: `User ${user.name} logged in successfully`,
+    metadata: {
+      email: user.email,
+      role: (user.role as any)?.name,
+      method,
+      loginTime: new Date().toISOString(),
+      deviceFingerprint: deviceFingerprint.hash,
+      deviceType: deviceInfo.deviceType,
+      browser: deviceInfo.browser,
+      os: deviceInfo.os,
+      fingerprintConfidence: deviceFingerprint.confidence
+    },
+    category: 'security',
+    severity: 'low',
+    ipAddress: req.ip || req.socket.remoteAddress || 'unknown'
+  });
+
+  // Emit real-time activity
+  const { RealTimeEmitter } = await import('../utils/realTimeEmitter');
+  await RealTimeEmitter.emitActivityLog({
+    type: 'auth',
+    message: `${user.name} logged in`,
+    user: user.name,
+    userId: user._id.toString(),
+    metadata: { email: user.email, role: (user.role as any)?.name }
+  });
+
+  return res.status(200).json({
+    success: true,
+    message: 'Login successful',
+    user: userResponse,
+    token,
+    refreshToken,
+  });
 };
 
 // Login user
@@ -178,178 +354,174 @@ export const login = async (req: Request, res: Response) => {
       });
     }
 
-    // Check user status
-    const userStatus = user.status || 'active';
-    if (userStatus === 'disabled') {
-      logger.warn(`Login attempt for disabled user: ${email}`);
-      return res.status(403).json({
-        success: false,
-        message: 'Your account has been disabled. Please contact administrator.',
-        code: 'ACCOUNT_DISABLED'
-      });
-    }
-    if (userStatus === 'inactive') {
-      logger.warn(`Login attempt for inactive user: ${email}`);
-      return res.status(403).json({
-        success: false,
-        message: 'Your account is inactive. Please contact administrator.',
-        code: 'ACCOUNT_INACTIVE'
-      });
-    }
-    if (userStatus === 'pending_approval') {
-      logger.warn(`Login attempt for pending approval user: ${email}`);
-      return res.status(403).json({
-        success: false,
-        message: 'Your account is pending approval. Please wait for administrator approval.',
-        code: 'ACCOUNT_PENDING_APPROVAL'
-      });
+    const block = accountBlock(user);
+    if (block) {
+      logger.warn(`Login blocked (${block.code}) for user: ${email}`);
+      return res.status(403).json({ success: false, ...block });
     }
 
-    // Update last login
-    user.lastLogin = new Date();
-    await user.save();
-
-    // Generate JWT token
-    const token = user.generateAuthToken();
-    const refreshToken = user.generateRefreshToken();
-
-    // Generate device fingerprint
-    const deviceFingerprint = generateDeviceFingerprint(req as any);
-
-    // Create session with 2-session limit
-    const UserSession = (await import('../models/UserSession')).default;
-    const tokenHash = UserSession.hashToken(token);
-    const refreshTokenHash = UserSession.hashToken(refreshToken);
-    const userAgent = req.headers['user-agent'] || 'Unknown';
-    const deviceInfo = UserSession.parseUserAgent(userAgent);
-    const ipAddress = req.ip || req.socket.remoteAddress || 'Unknown';
-
-    // Get JWT expiration
-    const jwtExpiresIn = process.env.JWT_EXPIRES_IN || '15m';
-    const jwtRefreshExpiresIn = process.env.JWT_REFRESH_EXPIRES_IN || '7d';
-    const expiresAt = new Date();
-    if (jwtRefreshExpiresIn.endsWith('d')) {
-      expiresAt.setDate(expiresAt.getDate() + parseInt(jwtRefreshExpiresIn));
-    } else if (jwtRefreshExpiresIn.endsWith('h')) {
-      expiresAt.setHours(expiresAt.getHours() + parseInt(jwtRefreshExpiresIn));
-    }
-
-    // Create new session
-    await UserSession.create({
-      user: user._id,
-      tokenHash,
-      refreshTokenHash,
-      deviceInfo: {
-        userAgent,
-        deviceType: deviceInfo.deviceType,
-        browser: deviceInfo.browser,
-        os: deviceInfo.os
-      },
-      deviceFingerprint,
-      ipAddress,
-      expiresAt
-    });
-
-    // Enforce 2-session limit: delete oldest sessions if more than 2
-    const userSessions = await UserSession.find({
-      user: user._id,
-      isActive: true,
-      expiresAt: { $gt: new Date() }
-    }).sort({ createdAt: 1 }); // Sort by oldest first
-
-    if (userSessions.length > 2) {
-      const sessionsToDelete = userSessions.slice(0, userSessions.length - 2);
-      await UserSession.deleteMany({
-        _id: { $in: sessionsToDelete.map(s => s._id) }
-      });
-      logger.info(`Revoked ${sessionsToDelete.length} old session(s) for user ${user.email}`);
-    }
-
-    const nodeEnv = process.env.NODE_ENV;
-    if (!nodeEnv) {
-      logger.error('NODE_ENV environment variable is required');
-      return res.status(500).json({
-        success: false,
-        message: 'Server configuration error'
-      });
-    }
-
-    // Set HTTP-only cookies with the tokens
-    res.cookie('token', token, {
-      httpOnly: true,
-      secure: nodeEnv === 'production',
-      sameSite: nodeEnv === 'production' ? 'strict' : 'lax',
-      maxAge: 15 * 60 * 1000, // 15 minutes
-      path: '/'
-    });
-
-    res.cookie('refreshToken', refreshToken, {
-      httpOnly: true,
-      secure: nodeEnv === 'production',
-      sameSite: nodeEnv === 'production' ? 'strict' : 'lax',
-      maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
-      path: '/'
-    });
-
-    // Create clean user object for response (remove password)
-    const userResponse = {
-      _id: user._id,
-      name: user.name,
-      email: user.email,
-      role: user.role,
-      createdAt: user.createdAt,
-      updatedAt: user.updatedAt
-    };
-
-    logger.info(`User logged in successfully: ${email}`);
-
-    // Log login activity with device fingerprint
-    const { logActivity } = await import('../utils/activityLogger');
-    await logActivity({
-      userId: user._id.toString(),
-      userName: user.name,
-      action: 'login',
-      resource: 'User Session',
-      resourceType: 'auth',
-      details: `User ${user.name} logged in successfully`,
-      metadata: {
-        email: user.email,
-        role: (user.role as any)?.name,
-        loginTime: new Date().toISOString(),
-        deviceFingerprint: deviceFingerprint.hash,
-        deviceType: deviceInfo.deviceType,
-        browser: deviceInfo.browser,
-        os: deviceInfo.os,
-        fingerprintConfidence: deviceFingerprint.confidence
-      },
-      category: 'security',
-      severity: 'low',
-      ipAddress: req.ip || req.socket.remoteAddress || 'unknown'
-    });
-
-    // Emit real-time activity
-    const { RealTimeEmitter } = await import('../utils/realTimeEmitter');
-    await RealTimeEmitter.emitActivityLog({
-      type: 'auth',
-      message: `${user.name} logged in`,
-      user: user.name,
-      userId: user._id.toString(),
-      metadata: { email: user.email, role: (user.role as any)?.name }
-    });
-
-    return res.status(200).json({
-      success: true,
-      message: 'Login successful',
-      user: userResponse,
-      token,
-      refreshToken,
-    });
+    return await issueSession(req, res, user, 'password');
   } catch (error: any) {
     logger.error(`Login error for ${req.body?.email}: ${error.message}`, error);
     return res.status(500).json({
       success: false,
       message: 'An error occurred during login. Please try again.',
     });
+  }
+};
+
+const firebaseAuth = () => getAuth(getApps()[0] ?? initializeApp({ projectId: process.env.FIREBASE_PROJECT_ID }));
+
+// The SMS code must have been entered just now; an older (still unexpired) ID token is not accepted.
+const PHONE_AUTH_MAX_AGE_SECONDS = 10 * 60;
+
+// Login with a phone number verified by Firebase Phone Auth (SMS OTP)
+export const loginWithPhone = async (req: Request, res: Response) => {
+  const { idToken } = req.body;
+  if (typeof idToken !== 'string' || !idToken) {
+    return res.status(400).json({ success: false, message: 'Missing phone verification token' });
+  }
+
+  let phone: string;
+  try {
+    const decoded = await firebaseAuth().verifyIdToken(idToken);
+    const fresh = Date.now() / 1000 - decoded.auth_time < PHONE_AUTH_MAX_AGE_SECONDS;
+    if (decoded.firebase?.sign_in_provider !== 'phone' || !decoded.phone_number || !fresh) {
+      return res.status(401).json({ success: false, message: 'Phone verification expired. Please request a new code.' });
+    }
+    phone = decoded.phone_number;
+  } catch (error: any) {
+    logger.warn(`Phone login rejected: invalid Firebase token (${error.code || error.message})`);
+    return res.status(401).json({ success: false, message: 'Phone verification failed. Please request a new code.' });
+  }
+
+  try {
+    const user = await User.findOne({ phone }).populate('role');
+    if (!user) {
+      logger.warn(`Phone login for unregistered number ${maskPhone(phone)}`);
+      return res.status(401).json({
+        success: false,
+        message: 'No account uses this phone number. Ask HR to add it to your account.',
+        code: 'PHONE_NOT_REGISTERED'
+      });
+    }
+
+    const block = accountBlock(user);
+    if (block) {
+      logger.warn(`Phone login blocked (${block.code}) for ${maskPhone(phone)}`);
+      return res.status(403).json({ success: false, ...block });
+    }
+
+    return await issueSession(req, res, user, 'phone');
+  } catch (error: any) {
+    logger.error(`Phone login error for ${maskPhone(phone)}: ${error.message}`);
+    return res.status(500).json({ success: false, message: 'An error occurred during login. Please try again.' });
+  }
+};
+
+const EMAIL_OTP_MINUTES = 10;
+const EMAIL_OTP_MAX_ATTEMPTS = 5;
+const EMAIL_OTP_RESEND_SECONDS = 60;
+const EMAIL_OTP_MAX_SENDS_PER_HOUR = 5;
+const HOUR_MS = 60 * 60 * 1000;
+// Same reply whether or not the number is registered, so the endpoint cannot be used to look up staff.
+const EMAIL_OTP_SENT = 'If this number is registered, a login code has been sent to its email.';
+
+// Email a login code to the account that owns this phone (fallback when the SMS does not arrive)
+export const requestEmailOtp = async (req: Request, res: Response) => {
+  const phone = normalizePhone(req.body?.phone);
+  if (!phone) {
+    return res.status(400).json({ success: false, message: 'Enter a valid mobile number' });
+  }
+
+  try {
+    const user = await User.findOne({ phone }).select('_id email status');
+    if (!user || accountBlock(user)) {
+      return res.status(200).json({ success: true, message: EMAIL_OTP_SENT });
+    }
+
+    const now = new Date();
+    const existing = await LoginOtp.findOne({ user: user._id });
+    const windowActive = !!existing && now.getTime() - existing.windowStartedAt.getTime() < HOUR_MS;
+    const sendCount = windowActive ? existing.sendCount : 0;
+    const windowStartedAt = windowActive ? existing.windowStartedAt : now;
+    const coolingDown = !!existing && now.getTime() - existing.lastSentAt.getTime() < EMAIL_OTP_RESEND_SECONDS * 1000;
+
+    if (coolingDown || sendCount >= EMAIL_OTP_MAX_SENDS_PER_HOUR) {
+      logger.warn(`Email login code throttled for ${maskPhone(phone)}`);
+      return res.status(200).json({ success: true, message: EMAIL_OTP_SENT });
+    }
+
+    const code = randomInt(0, 1_000_000).toString().padStart(6, '0');
+    const codeExpiresAt = new Date(now.getTime() + EMAIL_OTP_MINUTES * 60 * 1000);
+    await LoginOtp.updateOne(
+      { user: user._id },
+      {
+        codeHash: await bcrypt.hash(code, 10),
+        codeExpiresAt,
+        attempts: 0,
+        sendCount: sendCount + 1,
+        windowStartedAt,
+        lastSentAt: now,
+        purgeAt: new Date(Math.max(windowStartedAt.getTime() + HOUR_MS, codeExpiresAt.getTime())),
+      },
+      { upsert: true }
+    );
+
+    await emailService.sendLoginOtp(user.email, code, EMAIL_OTP_MINUTES);
+    logger.info(`Email login code sent for ${maskPhone(phone)}`);
+    return res.status(200).json({ success: true, message: EMAIL_OTP_SENT });
+  } catch (error: any) {
+    logger.error(`Email login code failed for ${maskPhone(phone)}: ${error.message}`);
+    return res.status(503).json({
+      success: false,
+      message: 'Could not send the email code right now. Try the SMS code or your password.'
+    });
+  }
+};
+
+// Sign in with the emailed login code
+export const verifyEmailOtp = async (req: Request, res: Response) => {
+  const phone = normalizePhone(req.body?.phone);
+  const code = req.body?.code;
+  if (!phone || typeof code !== 'string' || !/^\d{6}$/.test(code)) {
+    return res.status(400).json({ success: false, message: 'Enter the 6-digit code from the email' });
+  }
+  const invalid = () => res.status(401).json({ success: false, message: 'Invalid or expired code. Request a new one.' });
+
+  try {
+    const user = await User.findOne({ phone }).populate('role');
+    if (!user) return invalid();
+
+    // Count the attempt before comparing, so parallel guesses cannot exceed the limit.
+    const otp = await LoginOtp.findOneAndUpdate(
+      {
+        user: user._id,
+        codeHash: { $exists: true },
+        codeExpiresAt: { $gt: new Date() },
+        attempts: { $lt: EMAIL_OTP_MAX_ATTEMPTS }
+      },
+      { $inc: { attempts: 1 } },
+      { new: true }
+    );
+    if (!otp || !(await bcrypt.compare(code, otp.codeHash))) {
+      logger.warn(`Email login code rejected for ${maskPhone(phone)}`);
+      return invalid();
+    }
+
+    // One-time use
+    await LoginOtp.updateOne({ _id: otp._id }, { $unset: { codeHash: 1, codeExpiresAt: 1 } });
+
+    const block = accountBlock(user);
+    if (block) {
+      logger.warn(`Email-code login blocked (${block.code}) for ${maskPhone(phone)}`);
+      return res.status(403).json({ success: false, ...block });
+    }
+
+    return await issueSession(req, res, user, 'email_otp');
+  } catch (error: any) {
+    logger.error(`Email-code login error for ${maskPhone(phone)}: ${error.message}`);
+    return res.status(500).json({ success: false, message: 'An error occurred during login. Please try again.' });
   }
 };
 

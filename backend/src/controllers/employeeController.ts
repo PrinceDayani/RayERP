@@ -1,5 +1,7 @@
 import { Request, Response } from 'express';
-import Employee from '../models/Employee';
+import mongoose from 'mongoose';
+import Employee, { EMPLOYEE_TIERS } from '../models/Employee';
+import { loadViewer } from '../services/hierarchyService';
 import Task from '../models/Task';
 import User from '../models/User';
 import { Role } from '../models/Role';
@@ -78,6 +80,10 @@ export const getAllEmployees = async (req: Request, res: Response) => {
       ];
     }
     if (status) query.status = status;
+    const tiers = String(req.query.tier ?? '')
+      .split(',')
+      .filter(t => (EMPLOYEE_TIERS as readonly string[]).includes(t));
+    if (tiers.length) query.tier = { $in: tiers };
     if (department) {
       query.$or = [
         { department: department },
@@ -234,6 +240,44 @@ export const createEmployee = async (req: Request, res: Response) => {
   }
 };
 
+// Tier and reports-to decide who approves whom, so they are validated here and nobody below
+// level 80 may change their own.
+const checkReportingLine = async (
+  req: Request,
+  updateData: Record<string, unknown>
+): Promise<{ status: number; message: string } | null> => {
+  const touchesTier = 'tier' in updateData;
+  const touchesManager = 'manager' in updateData;
+  if (!touchesTier && !touchesManager) return null;
+
+  if (touchesTier) {
+    if (updateData.tier === '') updateData.tier = null;
+    if (updateData.tier !== null && !(EMPLOYEE_TIERS as readonly unknown[]).includes(updateData.tier)) {
+      return { status: 400, message: `Tier must be one of: ${EMPLOYEE_TIERS.join(', ')}` };
+    }
+  }
+  if (touchesManager) {
+    if (updateData.manager === '') updateData.manager = null;
+    if (updateData.manager !== null) {
+      const managerId = String(updateData.manager);
+      if (!mongoose.Types.ObjectId.isValid(managerId)) return { status: 400, message: 'Invalid manager' };
+      if (managerId === req.params.id) return { status: 400, message: 'An employee cannot report to themselves' };
+      if (!(await Employee.exists({ _id: managerId }))) return { status: 400, message: 'Manager not found' };
+    }
+  }
+
+  const current = await Employee.findById(req.params.id).select('user tier manager').lean();
+  if (!current) return null;
+  const changesOwnLine =
+    String(current.user) === String(req.user!._id) &&
+    ((touchesTier && (current.tier ?? null) !== updateData.tier) ||
+      (touchesManager && String(current.manager ?? null) !== String(updateData.manager)));
+  if (changesOwnLine && !(await loadViewer(String(req.user!._id))).fullAccess) {
+    return { status: 403, message: 'You cannot change your own tier or reporting line' };
+  }
+  return null;
+};
+
 export const updateEmployee = async (req: Request, res: Response) => {
   try {
     const user = req.user;
@@ -260,7 +304,12 @@ export const updateEmployee = async (req: Request, res: Response) => {
         return res.status(400).json({ success: false, message: 'User does not exist' });
       }
     }
-    
+
+    const reportingLineError = await checkReportingLine(req, updateData);
+    if (reportingLineError) {
+      return res.status(reportingLineError.status).json({ success: false, message: reportingLineError.message });
+    }
+
     if (updateData.department) {
       const currentEmployee = await Employee.findById(req.params.id);
       if (currentEmployee) {

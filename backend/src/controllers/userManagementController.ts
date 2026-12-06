@@ -3,13 +3,19 @@ import User from '../models/User';
 import { Role } from '../models/Role';
 import { logger } from '../utils/logger';
 import { logActivity } from '../utils/activityLogger';
+import { normalizePhone, isDuplicatePhoneError, INVALID_PHONE_MESSAGE, DUPLICATE_PHONE_MESSAGE } from '../utils/phone';
 
 export const createUser = async (req: Request, res: Response) => {
   try {
-    const { name, email, password, roleId } = req.body;
+    const { name, email, password, roleId, phone } = req.body;
     
     if (!name || !email || !password) {
       return res.status(400).json({ success: false, message: 'Name, email, and password are required' });
+    }
+
+    const normalizedPhone = phone ? normalizePhone(phone) : undefined;
+    if (phone && !normalizedPhone) {
+      return res.status(400).json({ success: false, message: INVALID_PHONE_MESSAGE });
     }
     
     const existingUser = await User.findOne({ email });
@@ -42,6 +48,7 @@ export const createUser = async (req: Request, res: Response) => {
       name,
       email,
       password,
+      phone: normalizedPhone,
       role: role?._id,
       status: 'active'
     });
@@ -67,6 +74,9 @@ export const createUser = async (req: Request, res: Response) => {
     
     res.status(201).json({ success: true, message: 'User created successfully', user: createdUser });
   } catch (error: any) {
+    if (isDuplicatePhoneError(error)) {
+      return res.status(409).json({ success: false, message: DUPLICATE_PHONE_MESSAGE });
+    }
     logger.error(`Create user error: ${error.message}`);
     res.status(500).json({ success: false, message: error.message || 'Error creating user' });
   }
@@ -75,7 +85,7 @@ export const createUser = async (req: Request, res: Response) => {
 export const updateUser = async (req: Request, res: Response) => {
   try {
     const userId = req.params.id;
-    const { name, email, roleId, status } = req.body;
+    const { name, email, roleId, status, phone } = req.body;
     
     const user = await User.findById(userId).populate('role');
     if (!user) {
@@ -117,6 +127,14 @@ export const updateUser = async (req: Request, res: Response) => {
     if (name) user.name = name;
     if (email) user.email = email;
     if (status) user.status = status;
+    if (phone !== undefined) {
+      // Empty value clears the login phone
+      const normalizedPhone = phone ? normalizePhone(phone) : undefined;
+      if (phone && !normalizedPhone) {
+        return res.status(400).json({ success: false, message: INVALID_PHONE_MESSAGE });
+      }
+      user.phone = normalizedPhone;
+    }
     
     await user.save();
     
@@ -141,6 +159,9 @@ export const updateUser = async (req: Request, res: Response) => {
     
     res.status(200).json({ success: true, message: 'User updated successfully', user: updatedUser });
   } catch (error: any) {
+    if (isDuplicatePhoneError(error)) {
+      return res.status(409).json({ success: false, message: DUPLICATE_PHONE_MESSAGE });
+    }
     logger.error(`Update user error: ${error.message}`);
     res.status(500).json({ success: false, message: error.message || 'Error updating user' });
   }

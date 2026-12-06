@@ -14,6 +14,18 @@ import { employeesAPI } from '@/lib/api';
 import { toast } from '@/components/ui/use-toast';
 import { departmentApi } from '@/lib/api/departments';
 
+const TIER_LABELS: Record<string, string> = {
+  management: 'Management',
+  team_leader: 'Team leader',
+  team_member: 'Team member (site)',
+  office: 'Office',
+};
+
+type ManagerOption = { _id: string; firstName: string; lastName: string; tier?: string };
+
+const idOf = (ref: unknown): string =>
+  ref && typeof ref === 'object' ? String((ref as { _id?: unknown })._id ?? '') : ref ? String(ref) : '';
+
 export default function EditEmployeePage() {
   const router = useRouter();
   const params = useParams();
@@ -21,6 +33,10 @@ export default function EditEmployeePage() {
   const [loading, setLoading] = useState(false);
   const [fetchLoading, setFetchLoading] = useState(true);
   const [departments, setDepartments] = useState<Array<{ _id: string; name: string }>>([]);
+  const [userId, setUserId] = useState('');
+  const [leaders, setLeaders] = useState<ManagerOption[]>([]);
+  const [currentManager, setCurrentManager] = useState<ManagerOption | null>(null);
+  const [initialSalary, setInitialSalary] = useState('');
   const [formData, setFormData] = useState({
     firstName: '',
     lastName: '',
@@ -32,6 +48,8 @@ export default function EditEmployeePage() {
     salary: '',
     hireDate: '',
     status: 'active',
+    tier: '',
+    manager: '',
     address: {
       street: '',
       city: '',
@@ -49,6 +67,7 @@ export default function EditEmployeePage() {
 
   useEffect(() => {
     fetchDepartments();
+    fetchLeaders();
     if (employeeId) {
       fetchEmployee();
     }
@@ -64,11 +83,28 @@ export default function EditEmployeePage() {
     }
   };
 
+  const fetchLeaders = async () => {
+    try {
+      const response = await employeesAPI.getAll({ tier: 'management,team_leader', status: 'active', limit: 200 });
+      setLeaders(Array.isArray(response?.data) ? response.data : []);
+    } catch (error: any) {
+      toast({
+        title: "Error",
+        description: error?.response?.data?.message || "Failed to load team leaders and management",
+        variant: "destructive",
+      });
+    }
+  };
+
   const fetchEmployee = async () => {
     try {
       setFetchLoading(true);
       const employee = await employeesAPI.getEmployee(employeeId);
-      
+      setUserId(idOf(employee.user));
+      setCurrentManager(employee.manager && typeof employee.manager === 'object' ? employee.manager : null);
+      const loadedSalary = employee.salary?.toString() || '';
+      setInitialSalary(loadedSalary);
+
       setFormData({
         firstName: employee.firstName || '',
         lastName: employee.lastName || '',
@@ -77,9 +113,11 @@ export default function EditEmployeePage() {
         department: employee.department || '',
         departments: employee.departments || [],
         position: employee.position || '',
-        salary: employee.salary?.toString() || '',
+        salary: loadedSalary,
         hireDate: employee.hireDate ? new Date(employee.hireDate).toISOString().split('T')[0] : '',
         status: employee.status || 'active',
+        tier: employee.tier || '',
+        manager: idOf(employee.manager),
         address: {
           street: employee.address?.street || '',
           city: employee.address?.city || '',
@@ -126,9 +164,14 @@ export default function EditEmployeePage() {
     setLoading(true);
 
     try {
+      const { salary, ...rest } = formData;
+      // Salary is only sent when changed: the API demands salary-edit permission whenever it is present.
       const submitData = {
-        ...formData,
-        salary: parseFloat(formData.salary),
+        ...rest,
+        user: userId,
+        tier: formData.tier || null,
+        manager: formData.manager || null,
+        ...(salary !== initialSalary ? { salary: parseFloat(salary) } : {}),
         skills: formData.skills.split(',').map(skill => skill.trim()).filter(Boolean)
       };
 
@@ -185,6 +228,11 @@ export default function EditEmployeePage() {
         </div>
     );
   }
+
+  const managerOptions = [
+    ...(currentManager && !leaders.some(l => l._id === currentManager._id) ? [currentManager] : []),
+    ...leaders,
+  ].filter(m => m._id !== employeeId);
 
   return (
       <div className="p-6 space-y-6">
@@ -311,7 +359,8 @@ export default function EditEmployeePage() {
                     type="number"
                     value={formData.salary}
                     onChange={(e) => handleInputChange('salary', e.target.value)}
-                    required
+                    required={initialSalary !== ''}
+                    placeholder={initialSalary === '' ? 'Hidden for your role' : undefined}
                   />
                 </div>
                 <div>
@@ -345,6 +394,56 @@ export default function EditEmployeePage() {
                     onChange={(e) => handleInputChange('skills', e.target.value)}
                     placeholder="JavaScript, React, Node.js"
                   />
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle>Reporting Line</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <p className="text-sm text-muted-foreground">
+                Team members report to a team leader; team leaders and office staff report to management.
+                Attendance, leave and site approvals follow this line. Only office staff are marked late.
+              </p>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <Label htmlFor="tier">Tier</Label>
+                  <Select
+                    value={formData.tier || 'none'}
+                    onValueChange={(value) => handleInputChange('tier', value === 'none' ? '' : value)}
+                  >
+                    <SelectTrigger id="tier">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="none">Not set</SelectItem>
+                      {Object.entries(TIER_LABELS).map(([value, label]) => (
+                        <SelectItem key={value} value={value}>{label}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div>
+                  <Label htmlFor="manager">Reports to</Label>
+                  <Select
+                    value={formData.manager || 'none'}
+                    onValueChange={(value) => handleInputChange('manager', value === 'none' ? '' : value)}
+                  >
+                    <SelectTrigger id="manager">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="none">No one</SelectItem>
+                      {managerOptions.map((m) => (
+                        <SelectItem key={m._id} value={m._id}>
+                          {`${m.firstName} ${m.lastName}`}{m.tier ? ` · ${TIER_LABELS[m.tier] ?? m.tier}` : ''}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 </div>
               </div>
             </CardContent>

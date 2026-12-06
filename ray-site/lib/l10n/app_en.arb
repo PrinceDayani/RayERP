@@ -1,0 +1,596 @@
+{
+  "@@locale": "en",
+  "appTitle": "Ray Site",
+  "retry": "Retry",
+  "cancel": "Cancel",
+  "close": "Close",
+  "done": "Done",
+  "remove": "Remove",
+  "required": "Required",
+  "openSettings": "Open settings",
+  "somethingWentWrong": "Something went wrong: {error}",
+  "@somethingWentWrong": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "serverTimeout": "The server took too long to respond. Check your connection and try again.",
+  "serverUnreachable": "Cannot reach the RayERP server. Check your internet connection.",
+  "loginSubtitle": "Sign in with your RayERP account to mark attendance.",
+  "email": "Email",
+  "password": "Password",
+  "showPassword": "Show password",
+  "hidePassword": "Hide password",
+  "signIn": "Sign in",
+  "enterEmail": "Enter your email",
+  "enterValidEmail": "Enter a valid email",
+  "enterPassword": "Enter your password",
+  "tabToday": "Today",
+  "tabHistory": "History",
+  "tabLeave": "Leave",
+  "tabTeam": "Team",
+  "tabApprovals": "Approvals",
+  "account": "Account",
+  "profileAndSettings": "Profile & settings",
+  "signOut": "Sign out",
+  "signedOutLocally": "Signed out on this phone. The server session will expire on its own.",
+  "unsyncedTitle": "Entries not synced yet",
+  "unsyncedBody": "{count, plural, =1{1 attendance entry hasn't synced yet.} other{{count} attendance entries haven't synced yet.}} It stays saved on this phone and syncs when you sign in again.",
+  "@unsyncedBody": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "goodMorning": "Good morning, {name}",
+  "@goodMorning": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "goodAfternoon": "Good afternoon, {name}",
+  "@goodAfternoon": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "goodEvening": "Good evening, {name}",
+  "@goodEvening": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "notCheckedIn": "You haven't checked in today.",
+  "checkIn": "Check in",
+  "checkOut": "Check out",
+  "checkedInAt": "Checked in at {time}",
+  "@checkedInAt": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "checkedInOfflineAt": "Checked in at {time} (offline, waiting to sync)",
+  "@checkedInOfflineAt": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "doneForToday": "Done for today",
+  "doneForTodayOffline": "Done for today (offline, waiting to sync)",
+  "privacyNote": "Your location is saved with your attendance. Photos stay on this phone: after marking, share the stamped photo to your site WhatsApp group.",
+  "addPhotoProof": "Add photo proof",
+  "photoProofHint": "The photo is stamped with time and location for you to share. It is not uploaded.",
+  "photoOfSite": "Photo of site",
+  "selfie": "Selfie",
+  "photoRequired": "A photo is required to mark attendance.",
+  "stepGps": "Getting a precise GPS fix...",
+  "stepCamera": "Opening camera...",
+  "stepCheckingIn": "Checking in...",
+  "stepCheckingOut": "Checking out...",
+  "stepStamping": "Stamping photo...",
+  "stepSubmitting": "Submitting...",
+  "locationNeeded": "Location needed",
+  "savedOffline": "No connection. Saved on this phone; it will sync automatically.",
+  "pendingSync": "{count, plural, =1{1 entry waiting to sync} other{{count} entries waiting to sync}}",
+  "@pendingSync": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "syncNow": "Sync now",
+  "syncedCount": "{count, plural, =1{Synced 1 offline entry.} other{Synced {count} offline entries.}}",
+  "@syncedCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "syncRejected": "Not accepted by the server: {message}",
+  "@syncRejected": {
+    "placeholders": {
+      "message": {
+        "type": "String"
+      }
+    }
+  },
+  "locGpsOff": "Turn on location (GPS) to mark attendance.",
+  "locBlocked": "Location access is blocked for Ray Site. Allow it in app settings to mark attendance.",
+  "locPermissionNeeded": "Location permission is needed to mark attendance.",
+  "locPreciseNeeded": "Ray Site needs your precise location. Turn on \"Use precise location\" for Ray Site in settings.",
+  "locNoFix": "Could not get a GPS fix. Move to an open area and try again.",
+  "locUnverified": "Could not confirm how precise your location is. Move to an open area and try again.",
+  "locTooCoarse": "Your location is only accurate to about {meters} m (needs {max} m or better). Move outdoors or near a window and try again.",
+  "@locTooCoarse": {
+    "placeholders": {
+      "meters": {
+        "type": "int"
+      },
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "checkedInTitle": "Checked in",
+  "checkedOutTitle": "Checked out",
+  "reportSubmittedTitle": "Report submitted",
+  "sharePrompt": "Send this photo to your site WhatsApp group. It is not uploaded anywhere else.",
+  "shareToWhatsApp": "Share to WhatsApp",
+  "couldNotShare": "Could not open sharing: {error}",
+  "@couldNotShare": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "statusPresent": "Present",
+  "statusLate": "Late",
+  "statusHalfDay": "Half day",
+  "statusAbsent": "Absent",
+  "approvalPending": "Pending approval",
+  "approvalApproved": "Approved",
+  "approvalRejected": "Rejected",
+  "locationIn": "In",
+  "locationOut": "Out",
+  "mockLocation": "Device reported a mock location",
+  "openInMaps": "Open in maps",
+  "noMapsApp": "No maps app or browser available to open this location.",
+  "couldNotOpenMaps": "Could not open maps: {error}",
+  "@couldNotOpenMaps": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "noteLabel": "Note: {note}",
+  "@noteLabel": {
+    "placeholders": {
+      "note": {
+        "type": "String"
+      }
+    }
+  },
+  "rejectedReason": "Rejected: {reason}",
+  "@rejectedReason": {
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "recordedOffline": "Recorded offline",
+  "overtimeShort": "+{duration} overtime",
+  "@overtimeShort": {
+    "placeholders": {
+      "duration": {
+        "type": "String"
+      }
+    }
+  },
+  "previousMonth": "Previous month",
+  "nextMonth": "Next month",
+  "listView": "List",
+  "calendarView": "Calendar",
+  "noAttendanceIn": "No attendance recorded in {month}.",
+  "@noAttendanceIn": {
+    "placeholders": {
+      "month": {
+        "type": "String"
+      }
+    }
+  },
+  "noAttendanceOn": "No attendance on {day}.",
+  "@noAttendanceOn": {
+    "placeholders": {
+      "day": {
+        "type": "String"
+      }
+    }
+  },
+  "request": "Request",
+  "requestSent": "Request sent for approval.",
+  "summaryPresent": "Present days",
+  "summaryLate": "Late",
+  "summaryHalfDays": "Half days",
+  "summaryTotalHours": "Total hours",
+  "summaryOvertime": "Overtime",
+  "summaryPending": "Pending",
+  "exportMonth": "Share month report",
+  "exportPdf": "PDF report",
+  "exportCsv": "CSV (Excel / Sheets)",
+  "exportNothing": "Nothing to export for this month.",
+  "legendLeave": "Leave",
+  "requestTitle": "Request attendance",
+  "requestIntro": "For a day you could not check in from the app. Your manager reviews every request.",
+  "date": "Date",
+  "checkInTime": "Check-in time",
+  "checkOutTime": "Check-out time",
+  "notIncluded": "Not included",
+  "changeCheckOutTime": "Change check-out time",
+  "status": "Status",
+  "reason": "Reason",
+  "requestReasonHint": "Why attendance was not marked in the app",
+  "requestReasonTooShort": "Give a short reason for your manager",
+  "checkOutAfterCheckIn": "Check-out must be after check-in.",
+  "sendForApproval": "Send for approval",
+  "pendingCount": "{count} pending",
+  "@pendingCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "nothingToReview": "Nothing to review. New check-ins and requests appear here.",
+  "loadMore": "Load more",
+  "reject": "Reject",
+  "approve": "Approve",
+  "rejectTitle": "Reject attendance",
+  "shownToEmployee": "Shown to the employee",
+  "attendanceApproved": "Attendance approved.",
+  "attendanceRejected": "Attendance rejected.",
+  "noLocationManual": "No location: submitted as a manual request",
+  "employeeFallback": "Employee",
+  "leaveTypeSick": "Sick",
+  "leaveTypeVacation": "Vacation",
+  "leaveTypePersonal": "Personal",
+  "leaveTypeMaternity": "Maternity",
+  "leaveTypePaternity": "Paternity",
+  "leaveTypeEmergency": "Emergency",
+  "myLeaves": "My leave requests",
+  "noLeaves": "No leave requests yet.",
+  "applyLeave": "Apply for leave",
+  "leaveStatusPending": "Pending",
+  "leaveStatusApproved": "Approved",
+  "leaveStatusRejected": "Rejected",
+  "leaveStatusCancelled": "Cancelled",
+  "leaveDays": "{count, plural, =1{1 day} other{{count} days}}",
+  "@leaveDays": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "leaveType": "Leave type",
+  "leaveDates": "Dates",
+  "leaveReasonHint": "Reason for leave",
+  "leaveSubmitted": "Leave request sent.",
+  "teamCheckedIn": "Checked in",
+  "teamLate": "Late",
+  "teamNotYet": "Not yet",
+  "teamOfTotal": "{present} of {total}",
+  "@teamOfTotal": {
+    "placeholders": {
+      "present": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "notCheckedInYet": "Not checked in yet",
+  "everyoneCheckedIn": "Everyone has checked in.",
+  "nobodyCheckedIn": "Nobody has checked in yet.",
+  "reportTitle": "Daily site report",
+  "project": "Project",
+  "noProjects": "You are not on any project yet. Ask your manager to add you.",
+  "reportDate": "Report date",
+  "activities": "Work done",
+  "addActivity": "Add work item",
+  "activityDescription": "What was done",
+  "category": "Category",
+  "hours": "Hours",
+  "invalidHours": "Enter hours, e.g. 2.5",
+  "catConstruction": "Construction",
+  "catProcurement": "Procurement",
+  "catDesign": "Design",
+  "catInspection": "Inspection",
+  "catAdministrative": "Administrative",
+  "catOther": "Other",
+  "blockers": "Blockers",
+  "addBlocker": "Add blocker",
+  "blockerDescription": "What is blocking work",
+  "severity": "Severity",
+  "sevLow": "Low",
+  "sevMedium": "Medium",
+  "sevHigh": "High",
+  "sevCritical": "Critical",
+  "nextSteps": "Next steps (one per line)",
+  "notes": "Notes",
+  "addSitePhoto": "Add site photo",
+  "sitePhotoAdded": "Site photo added",
+  "submitReport": "Submit report",
+  "reportNeedsActivity": "Add at least one work item.",
+  "reportSubmitted": "Report submitted.",
+  "employeeCode": "Employee ID",
+  "role": "Role",
+  "changePassword": "Change password",
+  "currentPassword": "Current password",
+  "newPassword": "New password",
+  "confirmPassword": "Confirm new password",
+  "passwordTooShort": "At least 6 characters",
+  "passwordsDontMatch": "Passwords don't match",
+  "passwordChanged": "Password changed.",
+  "updatePassword": "Update password",
+  "reminders": "Reminders",
+  "checkoutReminder": "Check-out reminder",
+  "checkoutReminderHint": "If you're still checked in 9 hours after checking in",
+  "checkinReminder": "Daily check-in reminder",
+  "checkinReminderHint": "At {time}, unless you've already checked in",
+  "@checkinReminderHint": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "notificationsDenied": "Notifications are turned off for Ray Site. Turn them on in your phone settings.",
+  "language": "Language",
+  "languageSystem": "Phone language",
+  "reminderCheckoutTitle": "Still checked in?",
+  "reminderCheckoutBody": "You checked in 9 hours ago. Check out in Ray Site when you leave the site.",
+  "reminderCheckinTitle": "Check in to Ray Site",
+  "reminderCheckinBody": "Mark today's attendance when you reach the site.",
+  "wordPending": "Pending",
+  "wordApproved": "Approved",
+  "wordRejected": "Rejected",
+  "wordFulfilled": "Fulfilled",
+  "wordOpen": "Open",
+  "wordAcknowledged": "Acknowledged",
+  "wordResolved": "Resolved",
+  "tierManagement": "Management",
+  "tierTeamLeader": "Team leader",
+  "tierTeamMember": "Team member",
+  "tierOffice": "Office",
+  "tierNotSet": "Tier not set",
+  "tierLabel": "Tier",
+  "reportsToLabel": "Reports to",
+  "reportsTo": "Reports to {name}",
+  "@reportsTo": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "sectionSite": "Site work",
+  "materialRequests": "Material requests",
+  "materialRequestsHint": "Ask for materials or equipment for your site",
+  "safetyReports": "Safety reports",
+  "safetyReportsHint": "Report hazards, near misses and injuries",
+  "announcements": "Announcements",
+  "announcementsHint": "Notices from management",
+  "announcementsHintManagement": "Send notices to everyone or one team",
+  "myLeave": "My leave",
+  "myLeaveHint": "Apply for leave and see your requests",
+  "poweredBy": "Ray Site by Ray Infrastructures Pvt. Ltd.",
+  "notifications": "Notifications",
+  "markAllRead": "Mark all read",
+  "noNotifications": "You're all caught up.",
+  "audienceTeamOf": "Team {name}",
+  "@audienceTeamOf": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "audienceEveryone": "Everyone",
+  "audienceOneTeam": "One team",
+  "newAnnouncement": "New announcement",
+  "noAnnouncements": "No announcements yet.",
+  "announcementSent": "Announcement sent.",
+  "noTeamLeaders": "No team leaders yet. HR sets the tier in each employee profile.",
+  "teamLeader": "Team leader",
+  "peopleCount": "{count, plural, =1{1 person} other{{count} people}}",
+  "@peopleCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "announcementTitle": "Title",
+  "announcementBody": "Message",
+  "sendAnnouncement": "Send announcement",
+  "urgent": "Urgent",
+  "urgentHint": "Work is stopped or will stop without it",
+  "neededByOn": "Needed by {day}",
+  "@neededByOn": {
+    "placeholders": {
+      "day": {
+        "type": "String"
+      }
+    }
+  },
+  "decidedBy": "Decided by {name}",
+  "@decidedBy": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "newRequest": "New request",
+  "noMaterialRequests": "No material requests yet.",
+  "rejectRequest": "Reject request",
+  "markFulfilled": "Mark fulfilled",
+  "requestSentToManagement": "Request sent to management.",
+  "materialsNeeded": "What do you need?",
+  "itemName": "Item",
+  "itemNameHint": "e.g. Cement (OPC 53)",
+  "quantity": "Quantity",
+  "unit": "Unit",
+  "unitHint": "bags, pcs, m",
+  "addItem": "Add item",
+  "projectOptional": "Project (optional)",
+  "neededBy": "Needed by",
+  "notSet": "Not set",
+  "sendRequest": "Send request",
+  "incHazard": "Hazard",
+  "incNearMiss": "Near miss",
+  "incInjury": "Injury",
+  "incPropertyDamage": "Property damage",
+  "whereLabel": "Where",
+  "whenLabel": "When",
+  "acknowledgedBy": "Acknowledged by {name}",
+  "@acknowledgedBy": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "resolvedBy": "Resolved by {name}",
+  "@resolvedBy": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "reportIssue": "Report a safety issue",
+  "noSafetyReports": "No safety reports. Stay safe!",
+  "resolveIssue": "Resolve safety issue",
+  "whatWasDone": "What was done",
+  "resolve": "Resolve",
+  "acknowledge": "Acknowledge",
+  "whatHappened": "What happened?",
+  "describeIssue": "Describe the issue",
+  "describeIssueHint": "What, where exactly, and who is at risk",
+  "addPhotoOptional": "Add a photo (optional)",
+  "photoSharedNotUploaded": "Stamped and shared by you on WhatsApp; never uploaded",
+  "sendSafetyReport": "Send safety report",
+  "safetyReportSent": "Safety report sent",
+  "tabAttendance": "Attendance",
+  "tabMaterials": "Materials",
+  "tabSafety": "Safety",
+  "rejectLeave": "Reject leave",
+  "leaveApproved": "Leave approved.",
+  "leaveRejected": "Leave rejected.",
+  "tabDashboard": "Dashboard",
+  "tabTimesheet": "Timesheet",
+  "tabSiteReports": "Site reports",
+  "tabMore": "More",
+  "todayHeading": "Today",
+  "presentOfTotal": "Present of {total}",
+  "@presentOfTotal": {
+    "placeholders": {
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "thisMonth": "This month",
+  "lateDays": "Late days",
+  "waitingOnYou": "Waiting on you",
+  "openApprovals": "Open approvals",
+  "openSafetyIssues": "Open safety issues",
+  "presenceTrend": "People present each day",
+  "peakDay": "Peak: {count} on {day}",
+  "@peakDay": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "day": {
+        "type": "String"
+      }
+    }
+  },
+  "noSiteReports": "No site reports from your team yet.",
+  "nextStepsLabel": "Next",
+  "exportTeamMonth": "Share team report",
+  "noTeamMembers": "No one reports to you yet.",
+  "person": "Person",
+  "daysShort": "{count}d",
+  "@daysShort": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "quickActions": "Quick actions",
+  "actionSiteReport": "Site report",
+  "actionMaterials": "Materials",
+  "actionSafety": "Safety issue",
+  "actionLeave": "Leave",
+  "latestAnnouncement": "Latest announcement",
+  "seeAll": "See all",
+  "legendToday": "Today",
+  "backToToday": "Back to this month",
+  "onLeaveThatDay": "On approved leave this day.",
+  "monthSummary": "Month summary",
+  "mobileNumber": "Mobile number",
+  "enterMobile": "Enter your 10-digit mobile number",
+  "sendCode": "Send code",
+  "smsCode": "SMS code",
+  "emailCode": "Email code",
+  "enterOtp": "Enter the 6-digit code",
+  "verifyAndSignIn": "Verify and sign in",
+  "resendCode": "Resend code",
+  "resendIn": "Resend in {seconds}s",
+  "@resendIn": {
+    "placeholders": {
+      "seconds": {
+        "type": "int"
+      }
+    }
+  },
+  "emailCodeInstead": "Email me a code instead",
+  "smsCodeSentTo": "Code sent by SMS to {phone}",
+  "@smsCodeSentTo": {
+    "placeholders": {
+      "phone": {
+        "type": "String"
+      }
+    }
+  },
+  "emailCodeSent": "If this number is registered, a login code has been sent to its email.",
+  "usePasswordLogin": "Sign in with email and password",
+  "usePhoneLogin": "Sign in with mobile number",
+  "smsWrongCode": "Wrong code. Check the SMS and try again.",
+  "smsExpired": "The code has expired. Send a new one.",
+  "smsTooMany": "Too many attempts. Try again later or use the email code.",
+  "smsFailed": "Could not verify the phone number. Try again or use the email code."
+}

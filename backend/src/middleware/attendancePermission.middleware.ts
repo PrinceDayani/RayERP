@@ -77,6 +77,24 @@ export const requireAttendancePermission = (permission: string, allowSelfOnly = 
   };
 };
 
+// A manager by org tier (management, team leader). Employees without a tier fall back to job title
+// (manager / supervisor / lead) or a department granting [permission]. Shared with the hierarchy
+// service so route access and record visibility use the same rule.
+export const isManagerEmployee = async (
+  employee: { tier?: string; position?: string; departments?: string[]; department?: string },
+  permission: string
+): Promise<boolean> => {
+  if (employee.tier) return employee.tier === 'management' || employee.tier === 'team_leader';
+  const position = employee.position?.toLowerCase() ?? '';
+  if (position.includes('manager') || position.includes('supervisor') || position.includes('lead')) return true;
+
+  const departmentNames = employee.departments || (employee.department ? [employee.department] : []);
+  if (departmentNames.length === 0) return false;
+  const Department = (await import('../models/Department')).default;
+  const departments = await Department.find({ name: { $in: departmentNames }, status: 'active' });
+  return departments.some(dept => dept.permissions && dept.permissions.includes(permission));
+};
+
 export const requireManagerPermission = (permission: string) => {
   return async (req: Request, res: Response, next: NextFunction) => {
     try {
@@ -90,39 +108,16 @@ export const requireManagerPermission = (permission: string) => {
       // Root, Director bypass all checks
       if (userRole?.level >= 80) return next();
 
-      // Check if user is a manager (has manager-level permissions)
-      const Employee = (await import('../models/Employee')).default;
-      const Department = (await import('../models/Department')).default;
-      
       const employee = await Employee.findOne({ user: userId });
       if (!employee) {
         return res.status(403).json({ message: 'Employee record not found' });
       }
 
-      // Check if user has manager role or manager-level permissions
-      const isManager = employee.position && 
-        (employee.position.toLowerCase().includes('manager') || 
-         employee.position.toLowerCase().includes('supervisor') ||
-         employee.position.toLowerCase().includes('lead'));
-
-      if (!isManager) {
-        // Check department permissions for manager-level permissions
-        const departmentNames = employee.departments || (employee.department ? [employee.department] : []);
-        let hasManagerPermission = false;
-        
-        if (departmentNames.length > 0) {
-          const departments = await Department.find({ name: { $in: departmentNames }, status: 'active' });
-          hasManagerPermission = departments.some(dept => 
-            dept.permissions && dept.permissions.includes(permission)
-          );
-        }
-
-        if (!hasManagerPermission) {
-          return res.status(403).json({ 
-            message: 'Manager-level permission required',
-            required: permission
-          });
-        }
+      if (!(await isManagerEmployee(employee, permission))) {
+        return res.status(403).json({
+          message: 'Manager-level permission required',
+          required: permission
+        });
       }
 
       next();

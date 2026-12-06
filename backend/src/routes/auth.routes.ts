@@ -1,6 +1,6 @@
 import express from 'express';
 import rateLimit from 'express-rate-limit';
-import { register, login, getCurrentUser, logout, checkInitialSetup, checkAuth, changePassword, refreshAccessToken, getMySessions, revokeMySession, getUserSessions, revokeUserSession, revokeAllUserSessions, getAllActiveSessions } from '../controllers/authController';
+import { register, login, loginWithPhone, requestEmailOtp, verifyEmailOtp, getCurrentUser, logout, checkInitialSetup, checkAuth, changePassword, refreshAccessToken, getMySessions, revokeMySession, getUserSessions, revokeUserSession, revokeAllUserSessions, getAllActiveSessions } from '../controllers/authController';
 import { protect, requireAdminOrRoot } from '../middleware/auth.middleware';
 import { authorizeMinLevel } from '../middleware/role.middleware';
 import { updateUserRole, getAllUsers } from '../controllers/userController';
@@ -31,6 +31,19 @@ const authLimiter = rateLimit({
   },
 });
 
+// Each call can send an email, so cap it per IP on top of the per-phone limits in the controller.
+const emailOtpLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  message: {
+    success: false,
+    message: 'Too many code requests. Please try again in 15 minutes.'
+  },
+  standardHeaders: true,
+  legacyHeaders: false,
+  skip: () => process.env.NODE_ENV === 'development',
+});
+
 const generalLimiter = rateLimit({
   windowMs: 10 * 1000, // 10 seconds
   max: 50, // 50 requests per 10 seconds
@@ -43,6 +56,12 @@ const generalLimiter = rateLimit({
 });
 
 router.post('/login', authLimiter, login);
+// Sign in with a phone number verified by Firebase Phone Auth (SMS OTP)
+router.post('/login/phone', authLimiter, loginWithPhone);
+// Email a login code to the account that owns a phone number (SMS fallback)
+router.post('/otp/email/request', emailOtpLimiter, requestEmailOtp);
+// Sign in with the emailed login code
+router.post('/otp/email/verify', authLimiter, verifyEmailOtp);
 router.post('/logout', generalLimiter, logout);
 router.post('/refresh', generalLimiter, refreshAccessToken);
 

@@ -4,7 +4,9 @@ import {
   createLeave,
   updateLeaveStatus,
   cancelLeave,
-  getLeaveBalance
+  getLeaveBalance,
+  getMyLeaves,
+  getPendingLeaves
 } from '../controllers/leaveController';
 import { protect } from '../middleware/auth.middleware';
 import { requirePermission } from '../middleware/rbac.middleware';
@@ -16,6 +18,10 @@ router.use(protect);
 
 // View permissions - all employees can view leaves
 router.get('/', requirePermission('leaves.view'), getAllLeaves);
+// Caller's own leaves (latest 50) and their employee id for applying
+router.get('/me', getMyLeaves);
+// Pending requests from the reviewer's team (hierarchy-scoped, excludes their own)
+router.get('/pending', requireLeaveManagerPermission('leaves.approve'), getPendingLeaves);
 router.get('/balance/:employeeId', requirePermission('leaves.view'), getLeaveBalance);
 
 // Apply for leave - employees can apply for their own leave only

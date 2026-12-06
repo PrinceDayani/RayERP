@@ -1,12 +1,14 @@
 import mongoose, { Document, Schema } from 'mongoose';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
+import { randomUUID } from 'crypto';
 
 export interface IUser extends Document {
   _id: mongoose.Types.ObjectId;
   userId?: mongoose.Types.ObjectId;
   name: string;
   email: string;
+  phone?: string;
   password: string;
   role: mongoose.Types.ObjectId; // Reference to Role model
   permissions?: string[];
@@ -37,6 +39,12 @@ const userSchema = new Schema<IUser>(
       ],
       lowercase: true,
     },
+    // Login phone (OTP sign-in), E.164. Set by admins; see utils/phone.ts.
+    phone: {
+      type: String,
+      trim: true,
+      match: [/^\+[1-9]\d{7,14}$/, 'Phone must be in international format, e.g. +919876543210'],
+    },
     password: {
       type: String,
       required: [true, 'Please provide a password'],
@@ -59,6 +67,9 @@ const userSchema = new Schema<IUser>(
   },
   { timestamps: true }
 );
+
+// One account per phone; users without a phone are not indexed.
+userSchema.index({ phone: 1 }, { unique: true, partialFilterExpression: { phone: { $type: 'string' } } });
 
 // Hash password before saving
 userSchema.pre('save', async function (next) {
@@ -127,7 +138,10 @@ userSchema.methods.generateAuthToken = function (): string {
     },
     secretKey,
     {
-      expiresIn
+      expiresIn,
+      // Unique per token: sessions store token hashes under unique indexes, and two logins in the
+      // same second would otherwise produce identical tokens.
+      jwtid: randomUUID()
     } as jwt.SignOptions
   );
 };
@@ -148,7 +162,8 @@ userSchema.methods.generateRefreshToken = function (): string {
     },
     secretKey,
     {
-      expiresIn
+      expiresIn,
+      jwtid: randomUUID()
     } as jwt.SignOptions
   );
 };

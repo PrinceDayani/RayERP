@@ -36,6 +36,8 @@ interface AuthContextType {
   user: User | null;
   token: string | null;
   login: (email: string, password: string) => Promise<boolean>;
+  loginWithPhone: (firebaseIdToken: string) => Promise<boolean>;
+  loginWithEmailCode: (phone: string, code: string) => Promise<boolean>;
   logout: () => void;
   register: (name: string, email: string, password: string, roleId?: string) => Promise<boolean>;
   error: string | null;
@@ -183,18 +185,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const login = async (email: string, password: string): Promise<boolean> => {
+  // Every login method posts to an /api/auth endpoint and receives the same session response.
+  const signIn = async (path: string, body: Record<string, string>): Promise<boolean> => {
     setError(null);
     setIsLoading(true);
-    
+
     try {
-      const response = await fetch(`${API_URL}/api/auth/login`, {
+      const response = await fetch(`${API_URL}/api/auth/${path}`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json'
         },
         credentials: 'include',
-        body: JSON.stringify({ email, password })
+        body: JSON.stringify(body)
       });
 
       const data = await response.json();
@@ -233,6 +236,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setIsLoading(false);
     }
   };
+
+  const login = (email: string, password: string) => signIn('login', { email, password });
+  const loginWithPhone = (firebaseIdToken: string) => signIn('login/phone', { idToken: firebaseIdToken });
+  const loginWithEmailCode = (phone: string, code: string) => signIn('otp/email/verify', { phone, code });
 
   const fetchRoles = async (authToken?: string) => {
     try {
@@ -411,9 +418,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   return (
     <AuthContext.Provider value={{ 
       user, 
-      token, 
-      login, 
-      logout, 
+      token,
+      login,
+      loginWithPhone,
+      loginWithEmailCode,
+      logout,
       register, 
       error, 
       isLoading,

@@ -56,6 +56,23 @@ class EmailService {
     }
   }
 
+  async sendLoginOtp(to: string, code: string, minutesValid: number) {
+    const company = process.env.COMPANY_NAME || 'RayERP';
+    await this.transporter.sendMail({
+      from: process.env.SMTP_FROM || process.env.SMTP_USER,
+      to,
+      subject: `${code} is your ${company} login code`,
+      text: `Your ${company} login code is ${code}. It expires in ${minutesValid} minutes. If you did not try to sign in, ignore this email.`,
+      html: `
+        <div style="font-family: Arial, sans-serif; max-width: 480px; margin: 0 auto;">
+          <p>Your ${company} login code is</p>
+          <p style="font-size: 28px; font-weight: bold; letter-spacing: 6px;">${code}</p>
+          <p>It expires in ${minutesValid} minutes. If you did not try to sign in, ignore this email.</p>
+        </div>
+      `,
+    });
+  }
+
   private getInvoiceEmailTemplate(invoice: any): string {
     return `
       <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">

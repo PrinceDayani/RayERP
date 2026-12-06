@@ -52,9 +52,10 @@ to be migrated (see §6 "Phase 2 — pending").
 ```
 ┌──────────────────────────────────────────────────────────────────────────────┐
 │                                  USER  (auth + ops)                          │
-│   _id  name  email  password  role→Role  permissions  status  lastLogin      │
+│   _id  name  email  phone  password  role→Role  permissions  status lastLogin│
 │                                                                              │
 │   Auth: comparePassword · generateAuthToken · generateRefreshToken           │
+│   Login: email + password, or phone + OTP (SMS via Firebase, or email code)  │
 └──┬───────────────────────────────────────────────────────────────────────────┘
    │ 1 : 1  (Employee.user, required)            ▲
    │                                             │  Auth middleware populates
@@ -64,6 +65,7 @@ to be migrated (see §6 "Phase 2 — pending").
 │                          EMPLOYEE  (HR only)                                 │
 │   _id  employeeId  firstName/lastName  email  department  position           │
 │        manager→Employee  supervisor→Employee  user→User                      │
+│        tier: management | team_leader | team_member | office                │
 └──────────────────────────────────────────────────────────────────────────────┘
 
 
@@ -75,6 +77,8 @@ to be migrated (see §6 "Phase 2 — pending").
     UserStatusRequest, UserProject        │  ─ Achievement, EmployeeCareer
   ─ AuditLog, ActivityLog                 │  ─ Employee.manager/supervisor
   ─ BackupLog, BackupSchedule             │  ─ Expense.employeeId (optional)
+                                          │  ─ Employee.tier + manager
+                                          │    (reporting line, approval scope)
                                           │
   Finance / Accounting                    │
    (createdBy/approvedBy on USER)         │
@@ -143,6 +147,14 @@ to be migrated (see §6 "Phase 2 — pending").
   ─ FileShare.sharedWith[]      → USER    │
   ─ FileShare.viewedBy[].user   → USER    │
   ─ FileShare.downloadedBy[].user → USER  │
+                                          │
+  Site operations (Ray Site app)          │
+  ─ MaterialRequest.requestedBy → USER    │
+  ─ MaterialRequest.decidedBy   → USER    │
+  ─ SafetyIncident.reportedBy   → USER    │
+  ─ SafetyIncident.acknowledgedBy/resolvedBy → USER
+  ─ Announcement.createdBy      → USER    │
+  ─ Announcement.teamLeader     → USER    │
 ```
 
 ---
@@ -158,7 +170,18 @@ to be migrated (see §6 "Phase 2 — pending").
 | Project reporting (daily reports, financial entries, blockers) | **User** ✅ |
 | Project team, managers, tasks (assignment, comments, watchers) | **User** ✅ |
 | Resource allocations, project timeline events, file shares | **User** ✅ |
+| Material requests, safety incidents, announcements | **User** |
 | HR (attendance, leave, achievements, career, salary) | **Employee** |
+| Org tier and reporting line (who reviews whom) | **Employee** |
+
+Reporting lines (team member → team leader → management; office → management;
+Root / level ≥ 80 above all) decide visibility and approvals for attendance,
+leave, material requests, incidents and team reports. The rules live in one
+place, `backend/src/services/hierarchyService.ts`; operational records resolve
+their User back to the Employee reporting line there. Employees without a
+`tier` keep the earlier manager-by-title / department-permission rule.
+HR sets both on the web Edit Employee page (Reporting Line card); the update
+endpoint validates them and blocks anyone below level 80 from changing their own.
 
 ---
 
@@ -399,3 +422,14 @@ needed.
 
 If the database has no pre-migration project-reporting data (active
 development before this feature shipped), no migration is needed.
+
+### Login phone (`User.phone`)
+
+- `User.phone` (E.164, unique when set) is the login phone for phone + OTP
+  sign-in. It is operational identity, so it lives on User; `Employee.phone`
+  stays the HR contact number.
+- Admins set it on the user (`PUT /api/users/:id`); users cannot change
+  their own. Root keeps email + password.
+- Seed it from `Employee.phone` with
+  `backend/src/scripts/backfillUserPhones.ts --dry-run`, fix the reported
+  invalid and shared numbers, then run without `--dry-run`.

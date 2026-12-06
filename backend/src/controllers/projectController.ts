@@ -63,11 +63,13 @@ export const getAllProjects = async (req: Request, res: Response) => {
     const employee = await Employee.findOne({ user: user._id });
     
     let hasProjectViewPermission = false;
+    let activeDepartmentIds: unknown[] = [];
     if (employee) {
       const departmentNames = employee.departments || (employee.department ? [employee.department] : []);
       if (departmentNames.length > 0) {
         const departments = await Department.find({ name: { $in: departmentNames }, status: 'active' });
-        hasProjectViewPermission = departments.some(dept => 
+        activeDepartmentIds = departments.map(dept => dept._id);
+        hasProjectViewPermission = departments.some(dept =>
           dept.permissions && dept.permissions.includes('projects.view')
         );
       }
@@ -88,10 +90,10 @@ export const getAllProjects = async (req: Request, res: Response) => {
       .populate({ path: 'departments', select: 'name description', strictPopulate: false });
 
     // If user has department permission, also show basic info of department projects
+    // Project.departments holds Department ids while Employee.departments holds names.
     if (hasProjectViewPermission && employee) {
-      const departmentNames = employee.departments || (employee.department ? [employee.department] : []);
-      const departmentProjects = await Project.find({ 
-        departments: { $in: departmentNames },
+      const departmentProjects = await Project.find({
+        departments: { $in: activeDepartmentIds },
         _id: { $nin: assignedProjects.map(p => p._id) } // Exclude already assigned projects
       }).select('name status priority startDate endDate departments');
       

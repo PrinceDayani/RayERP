@@ -42,6 +42,7 @@ export interface AdminUser {
   id: string;
   name: string;
   email: string;
+  loginPhone?: string;
   role: string;
   status: string;
   lastLogin: string;
