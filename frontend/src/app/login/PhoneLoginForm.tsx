@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import type { ConfirmationResult } from "firebase/auth";
 import { useAuth } from "@/contexts/AuthContext";
-import { sendSmsCode, confirmSmsCode, smsErrorMessage } from "@/lib/firebase";
+import { sendSmsCode, confirmSmsCode, smsErrorMessage, smsLoginAvailable } from "@/lib/firebase";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -90,7 +90,8 @@ export default function PhoneLoginForm({ onSuccess }: { onSuccess: () => void })
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (step === "phone") return sendSms();
+    // Without the Firebase config the code goes by email instead of SMS
+    if (step === "phone") return smsLoginAvailable ? sendSms() : sendEmailCode();
     if (!/^\d{6}$/.test(code)) {
       setProblem("Enter the 6-digit code.");
       return;
@@ -193,7 +194,7 @@ export default function PhoneLoginForm({ onSuccess }: { onSuccess: () => void })
             {cooldown > 0 ? `Resend in ${cooldown}s` : "Resend code"}
           </Button>
         )}
-        {step !== "email" && (
+        {smsLoginAvailable && step !== "email" && (
           <Button type="button" variant="link" className="h-auto px-0" disabled={busy} onClick={sendEmailCode}>
             Email me a code instead
           </Button>

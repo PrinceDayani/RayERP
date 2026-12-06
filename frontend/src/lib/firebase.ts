@@ -10,6 +10,9 @@ const firebaseConfig = {
   appId: process.env.NEXT_PUBLIC_FIREBASE_APP_ID,
 };
 
+/** SMS sign-in is on only when the Firebase web config was provided at build time. */
+export const smsLoginAvailable = Boolean(firebaseConfig.apiKey && firebaseConfig.projectId);
+
 const firebaseAuth = () => getAuth(getApps()[0] ?? initializeApp(firebaseConfig));
 
 let recaptcha: RecaptchaVerifier | null = null;

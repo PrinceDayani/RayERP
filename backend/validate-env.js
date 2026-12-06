@@ -17,8 +17,7 @@ const requiredEnvVars = [
   'NODE_ENV',
   'CORS_ORIGIN',
   'FRONTEND_URL',
-  'LOG_LEVEL',
-  'FIREBASE_PROJECT_ID'
+  'LOG_LEVEL'
 ];
 
 function validateEnvironment() {
@@ -64,6 +63,11 @@ function validateEnvironment() {
         }
         break;
     }
+  }
+
+  // Optional: Firebase project for SMS sign-in; without it phone login uses the email code only
+  if (!process.env.FIREBASE_PROJECT_ID) {
+    console.warn('⚠️  FIREBASE_PROJECT_ID not set: SMS sign-in is off (email codes and passwords still work).\n');
   }
 
   // Optional: SMTP sends the email login code (SMS OTP fallback) and invoices

@@ -133,7 +133,7 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Future<void> _submitPhone() async {
-    if (_step == _Step.phone) return _sendSms();
+    if (_step == _Step.phone) return PhoneAuth.available ? _sendSms() : _sendEmailCode();
     if (!_codeKey.currentState!.validate()) return;
     final api = AppScope.of(context).api;
     final sent = _sent;
@@ -212,7 +212,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                     : (_step == _Step.sms ? _sendSms : _sendEmailCode),
                                 child: Text(_cooldown > 0 ? l10n.resendIn(_cooldown) : l10n.resendCode),
                               ),
-                            if (_step != _Step.email)
+                            if (PhoneAuth.available && _step != _Step.email)
                               TextButton(
                                 onPressed: _busy ? null : _sendEmailCode,
                                 child: Text(l10n.emailCodeInstead),

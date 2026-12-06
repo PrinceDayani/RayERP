@@ -616,6 +616,13 @@ const PHONE_AUTH_MAX_AGE_SECONDS = 10 * 60;
 
 // Login with a phone number verified by Firebase Phone Auth (SMS OTP)
 export const loginWithPhone = async (req: Request, res: Response) => {
+  if (!process.env.FIREBASE_PROJECT_ID) {
+    return res.status(503).json({
+      success: false,
+      message: 'SMS sign-in is not set up yet. Use the email code or your password.',
+      code: 'SMS_LOGIN_UNAVAILABLE'
+    });
+  }
   const { idToken } = req.body;
   if (typeof idToken !== 'string' || !idToken) {
     return res.status(400).json({ success: false, message: 'Missing phone verification token' });

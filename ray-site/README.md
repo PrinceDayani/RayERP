@@ -65,7 +65,7 @@ keyAlias=ray-site
 storeFile=<absolute path to ray-site-release.jks>
 ```
 
-Phone sign-in needs the Firebase Android app values (Firebase console > Project settings > Your apps) in `firebase_options.json` next to `pubspec.yaml` (gitignored):
+SMS sign-in needs the Firebase Android app values (a build without them sends the login code by email instead) (Firebase console > Project settings > Your apps) in `firebase_options.json` next to `pubspec.yaml` (gitignored):
 
 ```json
 {

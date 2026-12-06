@@ -22,6 +22,9 @@ class SmsCodeSent {
 /// Firebase Phone Auth proves the user owns the number. The RayERP session comes from
 /// POST /auth/login/phone with the Firebase ID token; the Firebase session is dropped right away.
 class PhoneAuth {
+  /// SMS sign-in is on only when the build was given the Firebase values; otherwise the code goes by email.
+  static bool get available => _firebaseOptions.apiKey.isNotEmpty && _firebaseOptions.projectId.isNotEmpty;
+
   Future<FirebaseAuth> _auth() async {
     if (Firebase.apps.isEmpty) await Firebase.initializeApp(options: _firebaseOptions);
     return FirebaseAuth.instance;

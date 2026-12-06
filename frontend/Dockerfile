@@ -12,7 +12,8 @@ COPY . .
 # NEXT_PUBLIC_* values are inlined into the browser bundle at build time
 ARG NEXT_PUBLIC_API_URL
 ARG NEXT_PUBLIC_ENABLE_SOCKET
-# Firebase web config for phone + OTP login (public by design; access is limited in the Firebase console)
+# Firebase web config for SMS sign-in (public by design; access is limited in the Firebase console).
+# Optional: without it the mobile tab sends the login code by email.
 ARG NEXT_PUBLIC_FIREBASE_API_KEY
 ARG NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN
 ARG NEXT_PUBLIC_FIREBASE_PROJECT_ID
@@ -24,9 +25,7 @@ ENV NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN=$NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN
 ENV NEXT_PUBLIC_FIREBASE_PROJECT_ID=$NEXT_PUBLIC_FIREBASE_PROJECT_ID
 ENV NEXT_PUBLIC_FIREBASE_APP_ID=$NEXT_PUBLIC_FIREBASE_APP_ID
 ENV NEXT_TELEMETRY_DISABLED=1
-RUN for v in NEXT_PUBLIC_API_URL NEXT_PUBLIC_FIREBASE_API_KEY NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN NEXT_PUBLIC_FIREBASE_PROJECT_ID NEXT_PUBLIC_FIREBASE_APP_ID; do \
-      eval "test -n \"\$$v\"" || { echo "$v build arg is required"; exit 1; }; \
-    done
+RUN test -n "$NEXT_PUBLIC_API_URL" || (echo "NEXT_PUBLIC_API_URL build arg is required" && exit 1)
 RUN npm run build
 
 # Production image
