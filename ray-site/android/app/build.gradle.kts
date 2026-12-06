@@ -52,7 +52,8 @@ android {
 
     buildTypes {
         release {
-            // TODO(you): decide what a release build does when key.properties is missing.
+            // No fallback to the debug key: without android/key.properties the release build fails,
+            // so a debug-signed APK (which phones refuse to update with the real one) is never handed out.
             signingConfig = signingConfigs.getByName("release")
         }
     }
