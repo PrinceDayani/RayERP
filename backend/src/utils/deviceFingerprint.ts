@@ -169,13 +169,17 @@ export function isSuspiciousChange(
   // Check for critical component changes
   const criticalChanges: string[] = [];
 
+  // Platform and timezone come from the optional X-Fingerprint header, which not every client
+  // request sends. A side without them is unknown, not changed; only two reported values can differ.
+  const reportedDiffer = (a?: string, b?: string) => a !== undefined && b !== undefined && a !== b;
+
   // User agent change is highly suspicious
   if (oldFingerprint.components.userAgent !== newFingerprint.components.userAgent) {
     criticalChanges.push('userAgent');
   }
 
   // Platform change is highly suspicious
-  if (oldFingerprint.components.platform !== newFingerprint.components.platform) {
+  if (reportedDiffer(oldFingerprint.components.platform, newFingerprint.components.platform)) {
     criticalChanges.push('platform');
   }
 
@@ -185,7 +189,7 @@ export function isSuspiciousChange(
   }
 
   // Timezone change is moderately suspicious
-  if (oldFingerprint.components.timezone !== newFingerprint.components.timezone) {
+  if (reportedDiffer(oldFingerprint.components.timezone, newFingerprint.components.timezone)) {
     criticalChanges.push('timezone');
   }
 
