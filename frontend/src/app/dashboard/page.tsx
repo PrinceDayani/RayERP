@@ -7,7 +7,7 @@ import { useEffect } from 'react';
 import { Skeleton } from '@/components/ui/skeleton';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 
-const UserDashboard = lazy(() => import('@/components/admin/UserDashboard').then(m => ({ default: m.default })));
+const OverviewDashboard = lazy(() => import('@/components/Dashboard/OverviewDashboard'));
 const PersonalizedDashboard = lazy(() => import('@/components/Dashboard/PersonalizedDashboard'));
 
 const DashboardLoader = memo(() => (
@@ -58,7 +58,7 @@ export default function Dashboard() {
   return (
     <ErrorBoundary fallback={<DashboardError />}>
       <Suspense fallback={<DashboardLoader />}>
-        {isAdminView ? <UserDashboard /> : <PersonalizedDashboard />}
+        {isAdminView ? <OverviewDashboard /> : <PersonalizedDashboard />}
       </Suspense>
     </ErrorBoundary>
   );
