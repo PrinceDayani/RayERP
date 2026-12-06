@@ -6,7 +6,7 @@ class ApiConfig {
   static const String baseUrl = String.fromEnvironment(
     'API_BASE_URL',
     defaultValue: kReleaseMode
-        ? 'https://d8id622mic.us-east-1.awsapprunner.com/api'
+        ? 'https://api.rayinfra.in/api'
         : 'http://10.0.2.2:5000/api',
   );
 
