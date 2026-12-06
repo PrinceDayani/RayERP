@@ -67,6 +67,7 @@
     "jspdf": "^4.2.0",
     "mongoose": "^7.2.0",
     "multer": "^2.0.2",
+    "node-cache": "^5.1.2",
     "node-cron": "^4.2.1",
     "nodemailer": "^7.0.11",
     "otplib": "^13.5.0",
@@ -95,7 +96,6 @@
     "@typescript-eslint/eslint-plugin": "^5.59.7",
     "@typescript-eslint/parser": "^5.59.7",
     "eslint": "^8.41.0",
-    "node-cache": "^5.1.2",
     "nodemon": "^3.1.11",
     "ts-node": "^10.9.2",
     "typescript": "^5.0.2"
