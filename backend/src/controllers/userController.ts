@@ -3,12 +3,18 @@ import User from '../models/User';
 import { Role } from '../models/Role';
 import { logger } from '../utils/logger';
 import { emitToUser } from '../utils/socket.utils';
+import {
+  getPolicy,
+  validatePasswordAgainstPolicy,
+  isPasswordReused,
+  recordPasswordInHistory
+} from '../services/accountSecurity.service';
 
 // Get all users (admin access)
 export const getAllUsers = async (req: Request, res: Response) => {
   try {
     const users = await User.find().populate('role').select('-password');
-    const Employee = (await import('../models/Employee')).default;
+    const Employee = (await import('../modules/hr/employees/Employee')).default;
     
     const usersWithDetails = await Promise.all(users.map(async (user) => {
       const employee = await Employee.findOne({ user: user._id });
@@ -72,13 +78,17 @@ export const resetUserPassword = async (req: Request, res: Response) => {
     
     logger.info(`Reset password request for user ${userId}`);
     
-    if (!newPassword || newPassword.length < 6) {
+    // Administrator-set passwords honour the same organisation policy as
+    // self-service changes, so the policy cannot be sidestepped by a reset.
+    const resetPolicy = await getPolicy();
+    const resetStrength = validatePasswordAgainstPolicy(newPassword, resetPolicy);
+    if (!resetStrength.valid) {
       return res.status(400).json({
         success: false,
-        message: 'Password must be at least 6 characters'
+        message: resetStrength.message
       });
     }
-    
+
     const user = await User.findById(userId);
     if (!user) {
       logger.error(`User not found: ${userId}`);
@@ -134,13 +144,15 @@ export const changeUserPassword = async (req: Request, res: Response) => {
     const { newPassword } = req.body;
     const userId = req.params.id;
     
-    if (!newPassword || newPassword.length < 6) {
+    const adminPolicy = await getPolicy();
+    const adminStrength = validatePasswordAgainstPolicy(newPassword, adminPolicy);
+    if (!adminStrength.valid) {
       return res.status(400).json({
         success: false,
-        message: 'Password must be at least 6 characters'
+        message: adminStrength.message
       });
     }
-    
+
     const targetUser = await User.findById(userId).populate('role');
     if (!targetUser) {
       return res.status(404).json({
@@ -442,7 +454,7 @@ export const getProfile = async (req: Request, res: Response) => {
       return res.status(404).json({ success: false, message: 'User not found' });
     }
     
-    const Employee = (await import('../models/Employee')).default;
+    const Employee = (await import('../modules/hr/employees/Employee')).default;
     const employee = await Employee.findOne({ user: userId });
     
     const userProfile = {
@@ -475,7 +487,7 @@ export const getCompleteProfile = async (req: Request, res: Response) => {
       return res.status(404).json({ success: false, message: 'User not found' });
     }
     
-    const Employee = (await import('../models/Employee')).default;
+    const Employee = (await import('../modules/hr/employees/Employee')).default;
     const Project = (await import('../models/Project')).default;
     
     const employee = await Employee.findOne({ user: userId });
@@ -542,7 +554,7 @@ export const updateProfile = async (req: Request, res: Response) => {
     if (name) user.name = name;
     await user.save();
     
-    const Employee = (await import('../models/Employee')).default;
+    const Employee = (await import('../modules/hr/employees/Employee')).default;
     const employee = await Employee.findOne({ user: userId });
     if (employee) {
       if (phone) employee.phone = phone;
@@ -594,23 +606,37 @@ export const changePassword = async (req: Request, res: Response) => {
       return res.status(400).json({ success: false, message: 'Current and new password required' });
     }
     
-    if (newPassword.length < 6) {
-      return res.status(400).json({ success: false, message: 'Password must be at least 6 characters' });
+    // This is the second self-service change-password route (the other is
+    // PUT /api/auth/change-password). Both must enforce the same policy,
+    // otherwise the weaker one becomes a way around it.
+    const policy = await getPolicy();
+    const strength = validatePasswordAgainstPolicy(newPassword, policy);
+    if (!strength.valid) {
+      return res.status(400).json({ success: false, message: strength.message });
     }
-    
-    const user = await User.findById(userId).select('+password');
+
+    const user = await User.findById(userId).select('+password +passwordHistory');
     if (!user) {
       return res.status(404).json({ success: false, message: 'User not found' });
     }
-    
+
     const isMatch = await user.comparePassword(currentPassword);
     if (!isMatch) {
       return res.status(401).json({ success: false, message: 'Current password is incorrect' });
     }
-    
+
+    if (await isPasswordReused(user, newPassword, policy)) {
+      return res.status(400).json({
+        success: false,
+        message: `Choose a password you have not used in your last ${policy.passwordHistoryCount} passwords`
+      });
+    }
+
+    recordPasswordInHistory(user, policy);
     user.password = newPassword;
+    user.passwordChangedAt = new Date();
     await user.save();
-    
+
     // Log password change activity
     const { logActivity } = await import('../utils/activityLogger');
     await logActivity({
@@ -647,7 +673,7 @@ export const uploadAvatar = async (req: Request, res: Response) => {
 
     const avatarUrl = `/uploads/avatars/${req.file.filename}`;
     
-    const Employee = (await import('../models/Employee')).default;
+    const Employee = (await import('../modules/hr/employees/Employee')).default;
     const employee = await Employee.findOne({ user: userId });
     
     if (employee) {
@@ -966,14 +992,15 @@ export const deleteUser = async (req: Request, res: Response) => {
       return res.status(404).json({ success: false, message: 'User not found' });
     }
     
-    const userRole = (user.role as any);
-    if (userRole.name?.toLowerCase() === 'root') {
+    // A dangling or absent role ref must not crash the handler.
+    const userRole = (user.role as any) || null;
+    if (userRole?.name?.toLowerCase() === 'root') {
       return res.status(403).json({ success: false, message: 'Cannot delete Root user' });
     }
-    
-    if (req.user) {
+
+    if (req.user && userRole) {
       const currentUserRole = (req.user.role as any);
-      if (userRole.level >= currentUserRole.level) {
+      if ((userRole.level ?? 0) >= (currentUserRole?.level ?? 0)) {
         return res.status(403).json({ success: false, message: 'Cannot delete user with equal or higher role level' });
       }
     }
@@ -995,7 +1022,7 @@ export const deleteUser = async (req: Request, res: Response) => {
       metadata: {
         deletedUserId: user._id,
         deletedUserEmail: user.email,
-        deletedUserRole: userRole.name,
+        deletedUserRole: userRole?.name,
         deletedBy: req.user?.name || 'System Admin'
       },
       category: 'user',

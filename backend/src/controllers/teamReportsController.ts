@@ -1,8 +1,8 @@
 import { Request, Response } from 'express';
-import Attendance from '../models/Attendance';
+import Attendance from '../modules/hr/attendance/Attendance';
 import DailyReport from '../models/DailyReport';
-import Employee from '../models/Employee';
-import Leave from '../models/Leave';
+import Employee from '../modules/hr/employees/Employee';
+import Leave from '../modules/hr/leave/Leave';
 import MaterialRequest from '../models/MaterialRequest';
 import SafetyIncident from '../models/SafetyIncident';
 import {
@@ -14,7 +14,8 @@ import {
   scopeFor,
   scopeUserIds
 } from '../services/hierarchyService';
-import { attendanceDayOf, nextDay } from '../utils/attendanceTime';
+import { addZonedDays, startOfZonedDay, zonedTimeToUtc } from '../utils/timezoneHelper';
+import { dayKey } from '../modules/organization/workSchedule/scheduleService';
 import { logger } from '../utils/logger';
 
 // Team leaders and management: timesheet and site reports for their scope.
@@ -29,7 +30,7 @@ const monthRange = (month: unknown, year: unknown): { start: Date; end: Date } |
   const m = Number(month);
   const y = Number(year);
   if (!Number.isInteger(m) || m < 1 || m > 12 || !Number.isInteger(y) || y < 2000 || y > 2100) return null;
-  return { start: new Date(Date.UTC(y, m - 1, 1)), end: new Date(Date.UTC(y, m, 1)) };
+  return { start: zonedTimeToUtc(y, m, 1), end: zonedTimeToUtc(y, m + 1, 1) };
 };
 
 // The caller's place in the hierarchy, so the app shows the right tabs and actions.
@@ -96,16 +97,17 @@ export const getManagementDashboard = async (req: Request, res: Response) => {
       return res.status(403).json({ success: false, message: 'Management access required' });
     }
     const scope = await scopeFor(viewer);
-    const today = attendanceDayOf(new Date());
-    const monthStart = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), 1));
+    const today = startOfZonedDay();
+    const [thisYear, thisMonth] = dayKey(today).split('-').map(Number);
+    const monthStart = zonedTimeToUtc(thisYear, thisMonth, 1);
     const users = await scopeUserIds(scope);
     const usersFilter = users === 'all' ? {} : { $in: users };
 
     const [activeEmployees, todayRecords, monthRecords, pendingAttendance, pendingLeave, pendingMaterials, activeIncidents] =
       await Promise.all([
         Employee.countDocuments({ status: 'active', ...(scope.all ? {} : { _id: { $in: scope.employeeIds } }) }),
-        Attendance.find({ date: { $gte: today, $lt: nextDay(today) }, ...scopeFilter(scope) }).select('status approvalStatus').lean(),
-        Attendance.find({ date: { $gte: monthStart, $lt: nextDay(today) }, ...scopeFilter(scope) })
+        Attendance.find({ date: { $gte: today, $lt: addZonedDays(today, 1) }, ...scopeFilter(scope) }).select('status approvalStatus').lean(),
+        Attendance.find({ date: { $gte: monthStart, $lt: addZonedDays(today, 1) }, ...scopeFilter(scope) })
           .select('date status approvalStatus totalHours')
           .lean(),
         Attendance.countDocuments({ approvalStatus: 'pending', ...reviewFilter(scope) }),
@@ -118,9 +120,9 @@ export const getManagementDashboard = async (req: Request, res: Response) => {
     const presentToday = todayRecords.filter(counted);
     const monthCounted = monthRecords.filter(counted);
     const byDay = new Map<string, number>();
-    for (let d = new Date(monthStart); d <= today; d = nextDay(d)) byDay.set(d.toISOString().slice(0, 10), 0);
+    for (let d = new Date(monthStart); d <= today; d = addZonedDays(d, 1)) byDay.set(dayKey(d), 0);
     monthCounted.forEach(r => {
-      const key = new Date(r.date).toISOString().slice(0, 10);
+      const key = dayKey(new Date(r.date));
       byDay.set(key, (byDay.get(key) ?? 0) + 1);
     });
 

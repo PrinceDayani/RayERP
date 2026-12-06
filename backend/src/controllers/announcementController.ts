@@ -1,6 +1,6 @@
 import { Request, Response } from 'express';
 import Announcement, { ANNOUNCEMENT_AUDIENCES } from '../models/Announcement';
-import Employee from '../models/Employee';
+import Employee from '../modules/hr/employees/Employee';
 import { isManagement, loadViewer, notifyUsers } from '../services/hierarchyService';
 import { logger } from '../utils/logger';
 

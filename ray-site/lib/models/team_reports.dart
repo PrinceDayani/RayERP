@@ -1,11 +1,9 @@
 import '../config/work_rules.dart';
+import '../utils/dates.dart';
 
 String _nameOf(dynamic ref) => ref is Map<String, dynamic> ? (ref['name'] ?? '').toString() : '';
 
-DateTime _utcDay(String value) {
-  final utc = DateTime.parse(value).toUtc();
-  return DateTime.utc(utc.year, utc.month, utc.day);
-}
+DateTime _utcDay(String value) => serverDay(value);
 
 class TimesheetPerson {
   final String id;

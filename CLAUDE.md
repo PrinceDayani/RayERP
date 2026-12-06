@@ -651,6 +651,10 @@ If 1 = yes → update the existing file. If 2 = scratch → skip. If 3
 ```
 backend/src/models/
   Project.ts                   team[], managers[]                            → User
+                               clientContact                                 → Contact
+                               tender                                        → Tender
+  ProjectPhase.ts              owner, createdBy, reviewSummary[].decidedBy   → User
+                               reviewDepartments[]                           → Department
   Task.ts                      assignedTo/By, watchers, comments, ...        → User
   DailyReport.ts               reportedBy, acknowledgedBy, blockers.resolvedBy → User
   FinancialEntry.ts            reportedBy, approvedBy                        → User
@@ -664,16 +668,56 @@ backend/src/models/
 ### HR rail (Employee-anchored, leave alone)
 
 ```
+backend/src/modules/hr/
+  employees/Employee.ts        employeeId, firstName, lastName, ...
+  attendance/Attendance.ts     employee, requestedBy, approvedBy
+                               project (optional, for man-hour attribution)
+  leave/Leave.ts               employee, approvedBy, cancelledBy
+  achievements/Achievement.ts  employee
+  career/EmployeeCareer.ts     employee
+  departments/Department.ts
 backend/src/models/
-  Employee.ts                  employeeId, firstName, lastName, ...
-  Attendance.ts                employee, requestedBy, approvedBy
-  Leave.ts                     employee, approvedBy, cancelledBy
-  Achievement.ts               employee
-  EmployeeCareer.ts            employee
   Expense.ts                   employeeId (optional)
 ```
 
+HR code lives in `backend/src/modules/hr/<feature>/` (model, controller,
+routes, permission middleware together) and `frontend/src/app/dashboard/hr/`,
+`components/hr/`, `lib/api/hr/`. Put new HR code there, not in the flat
+`models/` / `controllers/` / `routes/` folders.
+
+### Organization module
+
+```
+backend/src/modules/organization/
+  profile/                     company identity on the Settings singleton
+  workSchedule/                WorkSchedule (general timings + shifts),
+                               scheduleService (late / half-day / weekly off)
+  holidays/                    Holiday (date as YYYY-MM-DD string)
+  leavePolicy/                 LeavePolicy singleton (quotas, carry-forward)
+  locations/                   Location
+frontend/src/app/dashboard/organization/
+```
+
+Attendance status, the device importer and leave day counts read their rules
+from `scheduleService` — never hard-code office hours, quotas or weekly offs.
+Timing precedence: `Employee.workSchedule`, then a department's
+`Department.workSchedule`, then the general timings, then `BUILT_IN_RULES`.
+
 If a future model fits neither pattern cleanly, ask — don't guess.
+
+### Milestones live on phases
+
+`Project.milestones[]` was moved to `ProjectPhase.milestones[]`.
+`MilestoneBilling.milestoneId` and `BOQ.milestone` store those subdocument
+`_id`s, so **never regenerate a milestone `_id`** when moving or copying
+milestones — it silently orphans billing and BOQ links. The phase controller
+blocks removing a milestone that has billing attached; keep that guard.
+
+Phase review state is owned by the workflow engine. `ProjectPhase.reviewSummary`
+is a denormalized projection synced by
+`WorkflowProjectIntegration.syncPhaseFromInstance`; the `WorkflowInstance` is
+authoritative. Never write review decisions straight onto the phase — go
+through `WorkflowEngine.processStepAction` so the assignee check still applies.
 
 ---
 

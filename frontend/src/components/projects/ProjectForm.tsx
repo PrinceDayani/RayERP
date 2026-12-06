@@ -11,8 +11,8 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { CalendarIcon, X, ClipboardList, BarChart3 } from "lucide-react";
 import { format } from "date-fns";
 import { Badge } from "@/components/ui/badge";
-import { type Project, projectsAPI } from "@/lib/api/projectsAPI";
-import employeesAPI, { type Employee } from "@/lib/api/employeesAPI";
+import { type Project, type MinimalUser, type ProjectCategory, PROJECT_CATEGORIES, projectsAPI } from "@/lib/api/projectsAPI";
+import { getContacts, type Contact } from "@/lib/api/contactsAPI";
 import { toast } from "@/components/ui/use-toast";
 import { CURRENCY_CONFIG } from '@/config/currency.config';
 import { useGlobalCurrency } from '@/hooks/useGlobalCurrency';
@@ -33,8 +33,8 @@ interface ProjectFormProps {
   submitText?: string;
 }
 
-// Cache for employees and departments
-let employeesCache: Employee[] | null = null;
+// Cache for assignable users and departments
+let usersCache: MinimalUser[] | null = null;
 let departmentsCache: Department[] | null = null;
 let cacheTimestamp = 0;
 const CACHE_DURATION = 5 * 60 * 1000; // 5 minutes
@@ -48,7 +48,7 @@ const ProjectForm: React.FC<ProjectFormProps> = ({
   submitText = "Save Project",
 }) => {
   const { formatAmount } = useGlobalCurrency();
-  const [employees, setEmployees] = useState<Employee[]>([]);
+  const [users, setUsers] = useState<MinimalUser[]>([]);
   const [departments, setDepartments] = useState<Department[]>([]);
   const [loadingData, setLoadingData] = useState(false);
   const [formData, setFormData] = useState({
@@ -61,7 +61,25 @@ const ProjectForm: React.FC<ProjectFormProps> = ({
     currency: (project as any)?.currency || 'INR',
     progress: project?.progress?.toString() || "0",
     client: project?.client || "",
+    jobNumber: project?.jobNumber || "",
+    projectCategory: (project?.projectCategory || "other") as ProjectCategory,
+    clientContact:
+      typeof project?.clientContact === "object" && project?.clientContact
+        ? project.clientContact._id
+        : (project?.clientContact as string) || "",
+    siteAddress: project?.siteLocation?.address || "",
+    siteCity: project?.siteLocation?.city || "",
+    siteState: project?.siteLocation?.state || "",
+    sitePincode: project?.siteLocation?.pincode || "",
+    siteCountry: project?.siteLocation?.country || "",
   });
+  const [clients, setClients] = useState<Contact[]>([]);
+  const [actualStartDate, setActualStartDate] = useState<Date | undefined>(
+    project?.actualStartDate ? new Date(project.actualStartDate) : undefined
+  );
+  const [actualEndDate, setActualEndDate] = useState<Date | undefined>(
+    project?.actualEndDate ? new Date(project.actualEndDate) : undefined
+  );
   const [selectedManagers, setSelectedManagers] = useState<string[]>(
     Array.isArray(project?.managers) 
       ? project.managers.map(manager => typeof manager === 'object' ? (manager as any)._id : manager)
@@ -89,16 +107,24 @@ const ProjectForm: React.FC<ProjectFormProps> = ({
     (project as any)?.instructions || []
   );
   const [newInstruction, setNewInstruction] = useState({ title: '', content: '', type: 'general', priority: 'medium' });
-  const [projectPermissions, setProjectPermissions] = useState<{ [employeeId: string]: string[] }>({});
+  const [projectPermissions, setProjectPermissions] = useState<{ [userId: string]: string[] }>({});
 
-  // Memoized filtered employees for manager selection
+  // Managers are picked from the same assignable-user list.
   const managerOptions = useMemo(() => 
-    employees.filter(emp => emp.firstName && emp.lastName),
-    [employees]
+    users.filter(user => user.name),
+    [users]
   );
 
   useEffect(() => {
     loadCachedData();
+  }, []);
+
+  // Only contacts flagged as clients are offered, so the picker does not list
+  // every vendor in the contact book.
+  useEffect(() => {
+    getContacts()
+      .then(all => setClients(all.filter(c => c.isCustomer || c.contactType === 'client')))
+      .catch(() => setClients([]));
   }, []);
 
   useEffect(() => {
@@ -114,8 +140,8 @@ const ProjectForm: React.FC<ProjectFormProps> = ({
     const now = Date.now();
     
     // Check if cache is still valid
-    if (employeesCache && departmentsCache && (now - cacheTimestamp) < CACHE_DURATION) {
-      setEmployees(employeesCache);
+    if (usersCache && departmentsCache && (now - cacheTimestamp) < CACHE_DURATION) {
+      setUsers(usersCache);
       setDepartments(departmentsCache);
       return;
     }
@@ -123,14 +149,14 @@ const ProjectForm: React.FC<ProjectFormProps> = ({
     setLoadingData(true);
     try {
       // Load both in parallel
-      const [employeesResponse, departmentsResponse] = await Promise.allSettled([
-        fetchEmployees(),
+      const [usersResponse, departmentsResponse] = await Promise.allSettled([
+        fetchUsers(),
         fetchDepartments()
       ]);
 
-      if (employeesResponse.status === 'fulfilled') {
-        employeesCache = employeesResponse.value;
-        setEmployees(employeesResponse.value);
+      if (usersResponse.status === 'fulfilled') {
+        usersCache = usersResponse.value;
+        setUsers(usersResponse.value);
       }
 
       if (departmentsResponse.status === 'fulfilled') {
@@ -146,13 +172,14 @@ const ProjectForm: React.FC<ProjectFormProps> = ({
     }
   };
 
-  const fetchEmployees = async (): Promise<Employee[]> => {
+  // Project.team and Project.managers ref User, so the picker must be sourced
+  // from the User rail - Employee ids here break project access checks.
+  const fetchUsers = async (): Promise<MinimalUser[]> => {
     try {
-      const response = await employeesAPI.getAll();
-      const employeeList = response.data || response || [];
-      return Array.isArray(employeeList) ? employeeList : [];
+      const list = await projectsAPI.getUsersMinimal();
+      return Array.isArray(list) ? list : [];
     } catch (error) {
-      console.error('Error fetching employees:', error);
+      console.error('Error fetching assignable users:', error);
       return [];
     }
   };
@@ -223,6 +250,18 @@ const ProjectForm: React.FC<ProjectFormProps> = ({
       currency: formData.currency.toUpperCase(),
       progress: formData.progress ? Math.min(Math.max(parseInt(formData.progress), 0), 100) : 0,
       client: formData.client.trim() || undefined,
+      jobNumber: formData.jobNumber.trim() || undefined,
+      projectCategory: formData.projectCategory,
+      clientContact: formData.clientContact || null,
+      siteLocation: {
+        address: formData.siteAddress.trim() || undefined,
+        city: formData.siteCity.trim() || undefined,
+        state: formData.siteState.trim() || undefined,
+        pincode: formData.sitePincode.trim() || undefined,
+        country: formData.siteCountry.trim() || undefined,
+      },
+      actualStartDate: actualStartDate ? actualStartDate.toISOString() : null,
+      actualEndDate: actualEndDate ? actualEndDate.toISOString() : null,
       managers: selectedManagers.length > 0 ? selectedManagers : [],
       team: selectedTeam.length > 0 ? selectedTeam : [],
       departments: selectedDepartments.length > 0 ? selectedDepartments : [],
@@ -248,11 +287,11 @@ const ProjectForm: React.FC<ProjectFormProps> = ({
     setFormData(prev => ({ ...prev, [field]: value }));
   };
 
-  const handleTeamToggle = (employeeId: string) => {
+  const handleTeamToggle = (userId: string) => {
     setSelectedTeam(prev => 
-      prev.includes(employeeId)
-        ? prev.filter(id => id !== employeeId)
-        : [...prev, employeeId]
+      prev.includes(userId)
+        ? prev.filter(id => id !== userId)
+        : [...prev, userId]
     );
   };
 
@@ -491,38 +530,196 @@ const ProjectForm: React.FC<ProjectFormProps> = ({
             placeholder="Enter client name"
           />
         </div>
+
+        <div className="space-y-2">
+          <Label htmlFor="clientContact">Client Contact</Label>
+          <Select
+            value={formData.clientContact || "none"}
+            onValueChange={(value) => handleInputChange("clientContact", value === "none" ? "" : value)}
+          >
+            <SelectTrigger id="clientContact">
+              <SelectValue placeholder="Link a contact" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="none">Not linked</SelectItem>
+              {clients.map((contact) => (
+                <SelectItem key={contact._id} value={contact._id!}>
+                  {contact.company ? `${contact.name} — ${contact.company}` : contact.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <p className="text-xs text-muted-foreground">
+            Links the project to the contact book so the client address travels with it.
+          </p>
+        </div>
+
+        <div className="space-y-2">
+          <Label htmlFor="jobNumber">Job Number</Label>
+          <Input
+            id="jobNumber"
+            value={formData.jobNumber}
+            onChange={(e) => handleInputChange("jobNumber", e.target.value)}
+            placeholder={project ? "" : "Assigned automatically"}
+          />
+          <p className="text-xs text-muted-foreground">
+            {project
+              ? "Must stay unique across the job register."
+              : "Leave blank to take the next number in the register."}
+          </p>
+        </div>
+
+        <div className="space-y-2">
+          <Label htmlFor="projectCategory">Project Type</Label>
+          <Select
+            value={formData.projectCategory}
+            onValueChange={(value) => handleInputChange("projectCategory", value)}
+          >
+            <SelectTrigger id="projectCategory">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {PROJECT_CATEGORIES.map((category) => (
+                <SelectItem key={category} value={category} className="capitalize">
+                  {category.charAt(0).toUpperCase() + category.slice(1)}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+      </div>
+
+      <div className="space-y-2">
+        <Label>Project Location</Label>
+        <Input
+          value={formData.siteAddress}
+          onChange={(e) => handleInputChange("siteAddress", e.target.value)}
+          placeholder="Site address"
+        />
+        <div className="grid grid-cols-1 md:grid-cols-4 gap-2">
+          <Input
+            value={formData.siteCity}
+            onChange={(e) => handleInputChange("siteCity", e.target.value)}
+            placeholder="City"
+          />
+          <Input
+            value={formData.siteState}
+            onChange={(e) => handleInputChange("siteState", e.target.value)}
+            placeholder="State"
+          />
+          <Input
+            value={formData.sitePincode}
+            onChange={(e) => handleInputChange("sitePincode", e.target.value)}
+            placeholder="Pincode"
+          />
+          <Input
+            value={formData.siteCountry}
+            onChange={(e) => handleInputChange("siteCountry", e.target.value)}
+            placeholder="Country"
+          />
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="space-y-2">
+          <Label>Actual Start Date</Label>
+          <Popover>
+            <PopoverTrigger asChild>
+              <Button variant="outline" className="w-full justify-start text-left font-normal">
+                <CalendarIcon className="mr-2 h-4 w-4" />
+                {actualStartDate ? format(actualStartDate, "PPP") : "Not started"}
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent className="w-auto p-0">
+              <Calendar
+                mode="single"
+                selected={actualStartDate}
+                selectedDate={actualStartDate}
+                onSelect={setActualStartDate}
+                disabled={undefined}
+              />
+              {actualStartDate && (
+                <div className="p-2 border-t">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="w-full"
+                    onClick={() => setActualStartDate(undefined)}
+                  >
+                    Clear
+                  </Button>
+                </div>
+              )}
+            </PopoverContent>
+          </Popover>
+        </div>
+
+        <div className="space-y-2">
+          <Label>Actual End Date</Label>
+          <Popover>
+            <PopoverTrigger asChild>
+              <Button variant="outline" className="w-full justify-start text-left font-normal">
+                <CalendarIcon className="mr-2 h-4 w-4" />
+                {actualEndDate ? format(actualEndDate, "PPP") : "Not finished"}
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent className="w-auto p-0">
+              <Calendar
+                mode="single"
+                selected={actualEndDate}
+                selectedDate={actualEndDate}
+                onSelect={setActualEndDate}
+                disabled={undefined}
+              />
+              {actualEndDate && (
+                <div className="p-2 border-t">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="w-full"
+                    onClick={() => setActualEndDate(undefined)}
+                  >
+                    Clear
+                  </Button>
+                </div>
+              )}
+            </PopoverContent>
+          </Popover>
+        </div>
       </div>
 
       <div className="space-y-2">
         <Label>Project Managers</Label>
         <div className="border rounded-md p-3 max-h-40 overflow-y-auto">
           {loadingData ? (
-            <p className="text-sm text-muted-foreground">Loading employees...</p>
+            <p className="text-sm text-muted-foreground">Loading users...</p>
           ) : managerOptions.length > 0 ? (
             <div className="space-y-2">
-              {managerOptions.map((employee) => (
-                <div key={employee._id} className="flex items-center space-x-2">
+              {managerOptions.map((user) => (
+                <div key={user._id} className="flex items-center space-x-2">
                   <input
                     type="checkbox"
-                    id={`manager-${employee._id}`}
-                    checked={selectedManagers.includes(employee._id)}
+                    id={`manager-${user._id}`}
+                    checked={selectedManagers.includes(user._id)}
                     onChange={() => {
                       setSelectedManagers(prev => 
-                        prev.includes(employee._id)
-                          ? prev.filter(id => id !== employee._id)
-                          : [...prev, employee._id]
+                        prev.includes(user._id)
+                          ? prev.filter(id => id !== user._id)
+                          : [...prev, user._id]
                       );
                     }}
                     className="rounded"
                   />
-                  <Label htmlFor={`manager-${employee._id}`} className="text-sm font-normal cursor-pointer">
-                    {employee.firstName} {employee.lastName}
+                  <Label htmlFor={`manager-${user._id}`} className="text-sm font-normal cursor-pointer">
+                    {user.name}
                   </Label>
                 </div>
               ))}
             </div>
           ) : (
-            <p className="text-sm text-muted-foreground">No employees available</p>
+            <p className="text-sm text-muted-foreground">No users available</p>
           )}
         </div>
         {selectedManagers.length > 0 && (
@@ -536,26 +733,26 @@ const ProjectForm: React.FC<ProjectFormProps> = ({
         <Label>Team Members</Label>
         <div className="border rounded-md p-3 max-h-40 overflow-y-auto">
           {loadingData ? (
-            <p className="text-sm text-muted-foreground">Loading employees...</p>
-          ) : employees.length > 0 ? (
+            <p className="text-sm text-muted-foreground">Loading users...</p>
+          ) : users.length > 0 ? (
             <div className="space-y-2">
-              {employees.map((employee) => (
-                <div key={employee._id} className="flex items-center space-x-2">
+              {users.map((user) => (
+                <div key={user._id} className="flex items-center space-x-2">
                   <input
                     type="checkbox"
-                    id={`team-${employee._id}`}
-                    checked={selectedTeam.includes(employee._id)}
-                    onChange={() => handleTeamToggle(employee._id)}
+                    id={`team-${user._id}`}
+                    checked={selectedTeam.includes(user._id)}
+                    onChange={() => handleTeamToggle(user._id)}
                     className="rounded"
                   />
-                  <Label htmlFor={`team-${employee._id}`} className="text-sm font-normal cursor-pointer">
-                    {employee.firstName} {employee.lastName}
+                  <Label htmlFor={`team-${user._id}`} className="text-sm font-normal cursor-pointer">
+                    {user.name}
                   </Label>
                 </div>
               ))}
             </div>
           ) : (
-            <p className="text-sm text-muted-foreground">No employees available</p>
+            <p className="text-sm text-muted-foreground">No users available</p>
           )}
         </div>
         {selectedTeam.length > 0 && (
@@ -705,7 +902,7 @@ const ProjectForm: React.FC<ProjectFormProps> = ({
       {selectedTeam.length > 0 && (
         <ProjectPermissionsManager
           projectId={projectId}
-          employees={employees}
+          users={users}
           selectedTeam={selectedTeam}
           onPermissionsChange={setProjectPermissions}
           initialPermissions={projectPermissions}

@@ -105,7 +105,7 @@ Bump `version` in `pubspec.yaml` (the `+N` build number) for every APK you hand 
 | `GET /announcements`, `GET /announcements/teams`, `POST /announcements`, `DELETE /announcements/:id` | Announcements |
 | `GET /notifications`, `GET /notifications/unread-count`, `PATCH /notifications/:id/read`, `PATCH /notifications/mark-all-read` | Notifications |
 
-The employee's department needs `attendance.mark` (check-in, requests), `leaves.apply` and `projects.view`. The backend should set `ATTENDANCE_TZ` (e.g. `Asia/Kolkata`).
+The employee's department needs `attendance.mark` (check-in, requests), `leaves.apply` and `projects.view`. Attendance days use the backend's `APP_TIMEZONE` (default `Asia/Kolkata`); office staff are marked late from their Organization timings (web: Organization > Work schedule).
 
 Push notifications while the app is closed need Firebase Cloud Messaging (a Firebase project, `google-services.json`, APNs key); until then notifications arrive when the app is opened or resumed.
 

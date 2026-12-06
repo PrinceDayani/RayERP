@@ -2,6 +2,7 @@
 import { Router } from 'express';
 import {
   getAllTasks,
+  getTasksMinimal,
   getTaskById,
   createTask,
   updateTask,
@@ -27,7 +28,8 @@ import {
   removeTag,
   addCustomField,
   removeCustomField,
-  updateCustomField
+  updateCustomField,
+  requestTaskAccess
 } from '../controllers/taskController';
 import {
   addSubtask,
@@ -87,6 +89,7 @@ import {
   validateTaskStatus,
   validatePriority
 } from '../middleware/validation.middleware';
+import { strictLimiter } from '../middleware/rateLimiter.middleware';
 
 const router = Router();
 
@@ -103,6 +106,9 @@ router.get('/stats', requirePermission('tasks.view'), async (req, res) => {
   }
 });
 
+// Id/title pairs for dropdowns; declared before /:id so it is not
+// swallowed by the id route.
+router.get('/minimal', requirePermission('tasks.view'), getTasksMinimal);
 router.get('/', requireTaskPermission('tasks.view_all', false), getAllTasks);
 router.get('/:id', validateObjectId(), requirePermission('tasks.view'), getTaskById);
 router.post('/', 
@@ -140,6 +146,13 @@ router.patch('/:id/status',
 );
 
 router.post('/:id/clone', validateObjectId(), cloneTask);
+// Asks the parent project's owner and managers for an assignment. Grants nothing itself.
+router.post('/:id/access-request',
+  validateObjectId(),
+  strictLimiter,
+  validateRequiredFields(['reason']),
+  requestTaskAccess
+);
 router.patch('/bulk', validateRequiredFields(['taskIds', 'updates']), bulkUpdateTasks);
 router.post('/:id/watchers', validateObjectId(), validateRequiredFields(['userId']), addWatcher);
 router.delete('/:id/watchers', validateObjectId(), validateRequiredFields(['userId']), removeWatcher);

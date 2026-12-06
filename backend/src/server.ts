@@ -197,18 +197,6 @@ app.use("/api", routes);
 app.use("/api", assignmentRoutes);
 app.use("/api/backup", backupRoutes);
 
-// Salary Management Routes
-import salaryRoutes from "./routes/salary.routes";
-app.use("/api/salary", salaryRoutes);
-
-// Employee Career Routes
-import careerRoutes from "./routes/career.routes";
-app.use("/api/career", careerRoutes);
-
-// Achievement Routes
-import achievementRoutes from "./routes/achievement.routes";
-app.use("/api/achievements", achievementRoutes);
-
 // Budget Module Routes (Modules 1-10) - Complete!
 import budgetApprovalWorkflowRoutes from "./routes/budgetApprovalWorkflow.routes";
 import budgetRevisionRoutes from "./routes/budgetRevision.routes";
@@ -358,6 +346,15 @@ async function initializeRealTimeSystems() {
       logger.warn('⚠️ Activity log cleanup could not be started:', err.message);
     }
 
+    // Initialize milestone status sweep
+    try {
+      const { startMilestoneStatusJob } = await import('./jobs/milestoneStatus');
+      startMilestoneStatusJob();
+      logger.info('✅ Milestone status cron job started (hourly)');
+    } catch (err) {
+      logger.warn('⚠️ Milestone status job could not be started:', err.message);
+    }
+
     logger.info('✅ Real-time systems initialized');
     logger.info('✅ Budget cron jobs started');
     logger.info('✅ Audit log cleanup initialized');
@@ -396,31 +393,37 @@ connectDB()
     await mongoose.connection.db.admin().ping();
     console.log('✅ Database connection warmed up');
 
-    // Initialize onboarding system
-    try {
-      const { initializeOnboardingSystem } = await import('./utils/initializeOnboarding');
-      await initializeOnboardingSystem();
-      logger.info('✅ Onboarding system initialized');
-    } catch (error) {
-      logger.warn('⚠️ Onboarding system could not be initialized:', error.message);
-    }
+    // Startup seeding is opt-in: it writes roles, permissions, chart of accounts
+    // and currencies, so it must not repopulate a deliberately cleared database.
+    if (process.env.SEED_ON_STARTUP === 'true') {
+      // Initialize onboarding system
+      try {
+        const { initializeOnboardingSystem } = await import('./utils/initializeOnboarding');
+        await initializeOnboardingSystem();
+        logger.info('✅ Onboarding system initialized');
+      } catch (error) {
+        logger.warn('⚠️ Onboarding system could not be initialized:', error.message);
+      }
 
-    // Seed default chart of accounts
-    try {
-      const { seedDefaultAccounts } = await import('./utils/seedDefaultAccounts');
-      await seedDefaultAccounts();
-      logger.info('✅ Default chart of accounts seeded');
-    } catch (error) {
-      logger.warn('⚠️ Default accounts could not be seeded:', error.message);
-    }
+      // Seed default chart of accounts
+      try {
+        const { seedDefaultAccounts } = await import('./utils/seedDefaultAccounts');
+        await seedDefaultAccounts();
+        logger.info('✅ Default chart of accounts seeded');
+      } catch (error) {
+        logger.warn('⚠️ Default accounts could not be seeded:', error.message);
+      }
 
-    // Seed default currencies
-    try {
-      const { seedDefaultCurrencies } = await import('./utils/seedDefaultCurrencies');
-      await seedDefaultCurrencies();
-      logger.info('✅ Default currencies seeded');
-    } catch (error) {
-      logger.warn('⚠️ Default currencies could not be seeded:', error.message);
+      // Seed default currencies
+      try {
+        const { seedDefaultCurrencies } = await import('./utils/seedDefaultCurrencies');
+        await seedDefaultCurrencies();
+        logger.info('✅ Default currencies seeded');
+      } catch (error) {
+        logger.warn('⚠️ Default currencies could not be seeded:', error.message);
+      }
+    } else {
+      logger.info('Startup seeding skipped (set SEED_ON_STARTUP=true to enable)');
     }
 
     // Start server

@@ -17,17 +17,18 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Badge } from "@/components/ui/badge";
 import { format } from "date-fns";
 import { CalendarIcon, ArrowLeft, Save, X, Users, Building2, GitBranch, ClipboardList, BarChart3 } from "lucide-react";
-import { createProject, projectsAPI, type Project } from "@/lib/api/projectsAPI";
-import { getAllEmployees } from "@/lib/api/index";
+import { createProject, projectsAPI, PROJECT_CATEGORIES, type Project, type ProjectCategory } from "@/lib/api/projectsAPI";
+import { getContacts, type Contact } from "@/lib/api/contactsAPI";
 import { toast } from "@/components/ui/use-toast";
 import { useCurrency } from "@/contexts/CurrencyContext";
 import { CurrencySelector } from "@/components/ui/currency-selector";
 import { workflowsAPI, WorkflowTemplate } from "@/lib/api/workflowsAPI";
 
-interface Employee {
+// Project team/managers ref User, so pickers select users, not HR employees.
+interface AssignableUser {
   _id: string;
-  firstName: string;
-  lastName: string;
+  name: string;
+  email: string;
 }
 
 interface Department {
@@ -40,7 +41,7 @@ const CreateProjectPage = () => {
   const { isAuthenticated } = useAuth();
   const { currencies, baseCurrency, formatCurrency, getCurrencySymbol } = useCurrency();
   const router = useRouter();
-  const [employees, setEmployees] = useState<Employee[]>([]);
+  const [users, setUsers] = useState<AssignableUser[]>([]);
   const [departments, setDepartments] = useState<Department[]>([]);
   const [loading, setLoading] = useState(false);
   const [workflowTemplates, setWorkflowTemplates] = useState<WorkflowTemplate[]>([]);
@@ -62,8 +63,16 @@ const CreateProjectPage = () => {
     team: [] as string[],
     departments: [] as string[],
     client: "",
+    clientContact: "",
+    projectCategory: "other" as ProjectCategory,
+    siteAddress: "",
+    siteCity: "",
+    siteState: "",
+    sitePincode: "",
+    siteCountry: "",
     tags: [] as string[]
   });
+  const [clients, setClients] = useState<Contact[]>([]);
 
   const [managerSearch, setManagerSearch] = useState("");
   const [teamSearch, setTeamSearch] = useState("");
@@ -74,9 +83,12 @@ const CreateProjectPage = () => {
 
   useEffect(() => {
     if (isAuthenticated) {
-      fetchEmployees();
+      fetchUsers();
       fetchDepartments();
       fetchWorkflowTemplates();
+      getContacts()
+        .then(all => setClients(all.filter(c => c.isCustomer || c.contactType === 'client')))
+        .catch(() => setClients([]));
     }
   }, [isAuthenticated]);
 
@@ -89,20 +101,13 @@ const CreateProjectPage = () => {
     }
   };
 
-  const fetchEmployees = async () => {
+  const fetchUsers = async () => {
     try {
-      // Use optimized endpoint first, fallback to regular if needed
-      try {
-        const data = await projectsAPI.getEmployeesMinimal();
-        setEmployees(Array.isArray(data) ? data : []);
-      } catch {
-        const response = await getAllEmployees();
-        const data = response?.data || response;
-        setEmployees(Array.isArray(data) ? data : []);
-      }
+      const data = await projectsAPI.getUsersMinimal();
+      setUsers(Array.isArray(data) ? data : []);
     } catch (error) {
-      console.error("Error fetching employees:", error);
-      setEmployees([]);
+      console.error("Error fetching assignable users:", error);
+      setUsers([]);
     }
   };
 
@@ -160,6 +165,15 @@ const CreateProjectPage = () => {
         budget: projectForm.budget,
         currency: projectForm.currency,
         client: projectForm.client,
+        clientContact: projectForm.clientContact || undefined,
+        projectCategory: projectForm.projectCategory,
+        siteLocation: {
+          address: projectForm.siteAddress.trim() || undefined,
+          city: projectForm.siteCity.trim() || undefined,
+          state: projectForm.siteState.trim() || undefined,
+          pincode: projectForm.sitePincode.trim() || undefined,
+          country: projectForm.siteCountry.trim() || undefined,
+        },
         manager: projectForm.managers[0] || undefined, // Use first manager
         team: projectForm.team,
         departments: projectForm.departments,
@@ -187,21 +201,21 @@ const CreateProjectPage = () => {
     }
   };
 
-  const handleManagerToggle = (employeeId: string) => {
+  const handleManagerToggle = (userId: string) => {
     setProjectForm(prev => ({
       ...prev,
-      managers: prev.managers.includes(employeeId)
-        ? prev.managers.filter(id => id !== employeeId)
-        : [...prev.managers, employeeId]
+      managers: prev.managers.includes(userId)
+        ? prev.managers.filter(id => id !== userId)
+        : [...prev.managers, userId]
     }));
   };
 
-  const handleTeamMemberToggle = (employeeId: string) => {
+  const handleTeamMemberToggle = (userId: string) => {
     setProjectForm(prev => ({
       ...prev,
-      team: prev.team.includes(employeeId)
-        ? prev.team.filter(id => id !== employeeId)
-        : [...prev.team, employeeId]
+      team: prev.team.includes(userId)
+        ? prev.team.filter(id => id !== userId)
+        : [...prev.team, userId]
     }));
   };
 
@@ -214,11 +228,11 @@ const CreateProjectPage = () => {
     }));
   };
 
-  const filteredManagers = employees.filter(emp => 
-    `${emp.firstName} ${emp.lastName}`.toLowerCase().includes(managerSearch.toLowerCase())
+  const filteredManagers = users.filter(u =>
+    u.name.toLowerCase().includes(managerSearch.toLowerCase())
   );
-  const filteredTeamMembers = employees.filter(emp => 
-    `${emp.firstName} ${emp.lastName}`.toLowerCase().includes(teamSearch.toLowerCase())
+  const filteredTeamMembers = users.filter(u =>
+    u.name.toLowerCase().includes(teamSearch.toLowerCase())
   );
   const filteredDepartments = departments.filter(dept => 
     dept.name.toLowerCase().includes(deptSearch.toLowerCase())
@@ -333,6 +347,60 @@ const CreateProjectPage = () => {
                   <Label htmlFor="client">Client</Label>
                   <Input id="client" value={projectForm.client} onChange={(e) => setProjectForm({ ...projectForm, client: e.target.value })} placeholder="Client name" />
                 </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor="clientContact">Client Contact</Label>
+                  <Select
+                    value={projectForm.clientContact || "none"}
+                    onValueChange={(value) => setProjectForm({ ...projectForm, clientContact: value === "none" ? "" : value })}
+                  >
+                    <SelectTrigger id="clientContact">
+                      <SelectValue placeholder="Link a contact" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="none">Not linked</SelectItem>
+                      {clients.map((contact) => (
+                        <SelectItem key={contact._id} value={contact._id!}>
+                          {contact.company ? `${contact.name} — ${contact.company}` : contact.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor="projectCategory">Project Type</Label>
+                  <Select
+                    value={projectForm.projectCategory}
+                    onValueChange={(value) => setProjectForm({ ...projectForm, projectCategory: value as ProjectCategory })}
+                  >
+                    <SelectTrigger id="projectCategory">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {PROJECT_CATEGORIES.map((category) => (
+                        <SelectItem key={category} value={category}>
+                          {category.charAt(0).toUpperCase() + category.slice(1)}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="space-y-2 md:col-span-2">
+                  <Label>Project Location</Label>
+                  <Input
+                    value={projectForm.siteAddress}
+                    onChange={(e) => setProjectForm({ ...projectForm, siteAddress: e.target.value })}
+                    placeholder="Site address"
+                  />
+                  <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
+                    <Input value={projectForm.siteCity} onChange={(e) => setProjectForm({ ...projectForm, siteCity: e.target.value })} placeholder="City" />
+                    <Input value={projectForm.siteState} onChange={(e) => setProjectForm({ ...projectForm, siteState: e.target.value })} placeholder="State" />
+                    <Input value={projectForm.sitePincode} onChange={(e) => setProjectForm({ ...projectForm, sitePincode: e.target.value })} placeholder="Pincode" />
+                    <Input value={projectForm.siteCountry} onChange={(e) => setProjectForm({ ...projectForm, siteCountry: e.target.value })} placeholder="Country" />
+                  </div>
+                </div>
               </div>
 
               <div className="space-y-2">
@@ -444,10 +512,10 @@ const CreateProjectPage = () => {
                     <Input placeholder="Search..." value={managerSearch} onChange={(e) => setManagerSearch(e.target.value)} className="h-8" />
                   </div>
                   <div className="max-h-60 overflow-auto p-1">
-                    {filteredManagers.map((employee) => (
-                      <div key={employee._id} className="flex items-center space-x-2 p-2 rounded cursor-pointer hover:bg-accent" onClick={() => handleManagerToggle(employee._id)}>
-                        <Checkbox checked={projectForm.managers.includes(employee._id)} />
-                        <span className="text-sm">{employee.firstName} {employee.lastName}</span>
+                    {filteredManagers.map((user) => (
+                      <div key={user._id} className="flex items-center space-x-2 p-2 rounded cursor-pointer hover:bg-accent" onClick={() => handleManagerToggle(user._id)}>
+                        <Checkbox checked={projectForm.managers.includes(user._id)} />
+                        <span className="text-sm">{user.name}</span>
                       </div>
                     ))}
                   </div>
@@ -456,8 +524,8 @@ const CreateProjectPage = () => {
               {projectForm.managers.length > 0 && (
                 <div className="flex gap-1 flex-wrap">
                   {projectForm.managers.map(id => {
-                    const emp = employees.find(e => e._id === id);
-                    return emp ? <Badge key={id} variant="secondary" className="text-xs">{emp.firstName} {emp.lastName}<X className="ml-1 h-3 w-3 cursor-pointer" onClick={() => handleManagerToggle(id)} /></Badge> : null;
+                    const user = users.find(u => u._id === id);
+                    return user ? <Badge key={id} variant="secondary" className="text-xs">{user.name}<X className="ml-1 h-3 w-3 cursor-pointer" onClick={() => handleManagerToggle(id)} /></Badge> : null;
                   })}
                 </div>
               )}
@@ -485,10 +553,10 @@ const CreateProjectPage = () => {
                     <Input placeholder="Search..." value={teamSearch} onChange={(e) => setTeamSearch(e.target.value)} className="h-8" />
                   </div>
                   <div className="max-h-60 overflow-auto p-1">
-                    {filteredTeamMembers.map((employee) => (
-                      <div key={employee._id} className="flex items-center space-x-2 p-2 rounded cursor-pointer hover:bg-accent" onClick={() => handleTeamMemberToggle(employee._id)}>
-                        <Checkbox checked={projectForm.team.includes(employee._id)} />
-                        <span className="text-sm">{employee.firstName} {employee.lastName}</span>
+                    {filteredTeamMembers.map((user) => (
+                      <div key={user._id} className="flex items-center space-x-2 p-2 rounded cursor-pointer hover:bg-accent" onClick={() => handleTeamMemberToggle(user._id)}>
+                        <Checkbox checked={projectForm.team.includes(user._id)} />
+                        <span className="text-sm">{user.name}</span>
                       </div>
                     ))}
                   </div>
@@ -497,8 +565,8 @@ const CreateProjectPage = () => {
               {projectForm.team.length > 0 && (
                 <div className="flex gap-1 flex-wrap">
                   {projectForm.team.map(id => {
-                    const emp = employees.find(e => e._id === id);
-                    return emp ? <Badge key={id} variant="secondary" className="text-xs">{emp.firstName} {emp.lastName}<X className="ml-1 h-3 w-3 cursor-pointer" onClick={() => handleTeamMemberToggle(id)} /></Badge> : null;
+                    const user = users.find(u => u._id === id);
+                    return user ? <Badge key={id} variant="secondary" className="text-xs">{user.name}<X className="ml-1 h-3 w-3 cursor-pointer" onClick={() => handleTeamMemberToggle(id)} /></Badge> : null;
                   })}
                 </div>
               )}

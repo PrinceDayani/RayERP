@@ -1,6 +1,7 @@
 //path: backend/src/controllers/authController.ts
 
 import { Request, Response } from 'express';
+import mongoose from 'mongoose';
 import jwt from 'jsonwebtoken';
 import bcrypt from 'bcryptjs';
 import { randomInt } from 'crypto';
@@ -9,22 +10,61 @@ import { getAuth } from 'firebase-admin/auth';
 import User, { IUser } from '../models/User';
 import LoginOtp from '../models/LoginOtp';
 import { Role } from '../models/Role';
+import Notification from '../models/Notification';
 import emailService from '../services/emailService';
 import { logger } from '../utils/logger';
 import { normalizePhone, maskPhone, isDuplicatePhoneError, INVALID_PHONE_MESSAGE, DUPLICATE_PHONE_MESSAGE } from '../utils/phone';
-import { seedDefaultRoles, ensureRootRole } from '../utils/seedDefaultRoles';
+import { seedDefaultRoles, ensureRootRole, ensurePendingRole } from '../utils/seedDefaultRoles';
 import { generateDeviceFingerprint, compareFingerprints, isSuspiciousChange } from '../utils/deviceFingerprint';
+import {
+  getPolicy,
+  isLocked,
+  registerFailedLogin,
+  clearLoginFailures,
+  validatePasswordAgainstPolicy,
+  isPasswordReused,
+  recordPasswordInHistory,
+  verifyTotp,
+  consumeRecoveryCode,
+  decryptSecret
+} from '../services/accountSecurity.service';
 
-// Register a new user
+const MIN_PASSWORD_LENGTH = 8;
+
+// Window in which the second factor must be presented after a correct password.
+const MFA_TOKEN_EXPIRES_IN = '5m';
+
+// Create a user on behalf of an authenticated Admin/Root
 export const register = async (req: Request, res: Response) => {
   try {
     const { name, email, password, roleId, phone } = req.body;
 
-    // Check if all fields are provided
+    // This handler is mounted behind `protect`; an anonymous caller must never reach it.
+    if (!req.user) {
+      return res.status(401).json({
+        success: false,
+        message: 'Authentication required'
+      });
+    }
+
     if (!name || !email || !password) {
       return res.status(400).json({
         success: false,
         message: 'Please provide all required fields'
+      });
+    }
+
+    if (typeof password !== 'string' || password.length < MIN_PASSWORD_LENGTH) {
+      return res.status(400).json({
+        success: false,
+        message: `Password must be at least ${MIN_PASSWORD_LENGTH} characters`
+      });
+    }
+
+    if (!roleId || !mongoose.Types.ObjectId.isValid(roleId)) {
+      return res.status(400).json({
+        success: false,
+        message: 'A valid role must be specified'
       });
     }
 
@@ -42,42 +82,7 @@ export const register = async (req: Request, res: Response) => {
       });
     }
 
-    await seedDefaultRoles();
-
-    let assignedRoleId = roleId;
-    const usersCount = await User.countDocuments();
-
-    if (usersCount === 0) {
-      // First user is Root
-      const rootRole = await ensureRootRole();
-      if (!rootRole) {
-        return res.status(500).json({
-          success: false,
-          message: 'System error: Root role not found'
-        });
-      }
-      assignedRoleId = rootRole._id;
-    } else {
-      // Check if trying to create another Root user
-      const role = await Role.findById(assignedRoleId || '');
-      if (role?.name === 'Root') {
-        const rootExists = await User.findOne().populate('role');
-        if (rootExists && (rootExists.role as any)?.name === 'Root') {
-          return res.status(403).json({
-            success: false,
-            message: 'Root user already exists. Only one Root user is allowed.'
-          });
-        }
-      }
-
-      if (!assignedRoleId) {
-        const defaultRole = await Role.findOne({ isDefault: true }).sort({ level: 1 });
-        assignedRoleId = defaultRole?._id;
-      }
-    }
-
-    // Verify role exists
-    const role = await Role.findById(assignedRoleId);
+    const role = await Role.findById(roleId);
     if (!role) {
       return res.status(400).json({
         success: false,
@@ -85,37 +90,33 @@ export const register = async (req: Request, res: Response) => {
       });
     }
 
-    if (req.user) {
-      const currentUserRole = await Role.findById((req.user as any).role);
-
-      if (role.name?.toLowerCase() === 'root') {
-        return res.status(403).json({
-          success: false,
-          message: 'Cannot assign Root role. Only one Root user is allowed.'
-        });
-      }
-
-      if (currentUserRole && role.level >= currentUserRole.level) {
-        return res.status(403).json({
-          success: false,
-          message: 'You cannot create users with equal or higher role level'
-        });
-      }
+    if (role.name?.toLowerCase() === 'root') {
+      return res.status(403).json({
+        success: false,
+        message: 'Cannot assign Root role. Only one Root user is allowed.'
+      });
     }
 
-    // Create new user
+    const currentUserRole = await Role.findById((req.user as any).role);
+    if (!currentUserRole || role.level >= currentUserRole.level) {
+      return res.status(403).json({
+        success: false,
+        message: 'You cannot create users with equal or higher role level'
+      });
+    }
+
     const user = await User.create({
       name,
       email,
       password,
       phone: normalizedPhone,
-      role: assignedRoleId
+      role: role._id,
+      status: 'active'
     });
 
-    // Populate role and remove password
     const populatedUser = await User.findById(user._id).populate('role').select('-password');
 
-    logger.info(`User registered: ${email} with role: ${role.name}`);
+    logger.info(`User created by ${(req.user as any)._id}: ${email} with role: ${role.name}`);
 
     res.status(201).json({
       success: true,
@@ -131,6 +132,184 @@ export const register = async (req: Request, res: Response) => {
       success: false,
       message: error.message || 'An error occurred during registration',
     });
+  }
+};
+
+/**
+ * Public bootstrap of the very first (Root) user. Refuses once any user exists,
+ * so it cannot be used to self-provision against an initialised system.
+ */
+export const initialSetup = async (req: Request, res: Response) => {
+  try {
+    const { name, email, password } = req.body;
+
+    const usersCount = await User.countDocuments();
+    if (usersCount > 0) {
+      logger.warn(`Initial-setup attempt against an initialised system from ${req.ip}`);
+      return res.status(403).json({
+        success: false,
+        message: 'System is already initialised. Initial setup is no longer available.'
+      });
+    }
+
+    if (!name || !email || !password) {
+      return res.status(400).json({
+        success: false,
+        message: 'Please provide all required fields'
+      });
+    }
+
+    if (typeof password !== 'string' || password.length < MIN_PASSWORD_LENGTH) {
+      return res.status(400).json({
+        success: false,
+        message: `Password must be at least ${MIN_PASSWORD_LENGTH} characters`
+      });
+    }
+
+    await seedDefaultRoles();
+
+    const rootRole = await ensureRootRole();
+    if (!rootRole) {
+      return res.status(500).json({
+        success: false,
+        message: 'System error: Root role not found'
+      });
+    }
+
+    const user = await User.create({
+      name,
+      email,
+      password,
+      role: rootRole._id,
+      status: 'active'
+    });
+
+    const populatedUser = await User.findById(user._id).populate('role').select('-password');
+
+    logger.info(`Initial setup completed, Root user created: ${email}`);
+
+    res.status(201).json({
+      success: true,
+      message: 'Root account created successfully',
+      user: populatedUser,
+    });
+  } catch (error: any) {
+    logger.error(`Initial setup error: ${error.message}`);
+    res.status(500).json({
+      success: false,
+      message: error.message || 'An error occurred during initial setup',
+    });
+  }
+};
+
+/**
+ * Public self-registration. The account is inert until an Admin/Root approves it:
+ * it holds the Pending role (level 0, no permissions) and status pending_approval,
+ * which login rejects. Any client-supplied roleId is ignored by design.
+ */
+export const publicSignup = async (req: Request, res: Response) => {
+  try {
+    const { name, email, password } = req.body;
+
+    if (!name || !email || !password) {
+      return res.status(400).json({
+        success: false,
+        message: 'Please provide your name, email and password'
+      });
+    }
+
+    if (typeof password !== 'string' || password.length < MIN_PASSWORD_LENGTH) {
+      return res.status(400).json({
+        success: false,
+        message: `Password must be at least ${MIN_PASSWORD_LENGTH} characters`
+      });
+    }
+
+    const existingUser = await User.findOne({ email });
+    if (existingUser) {
+      return res.status(400).json({
+        success: false,
+        message: 'An account with this email already exists'
+      });
+    }
+
+    const pendingRole = await ensurePendingRole();
+    if (!pendingRole) {
+      logger.error('Signup blocked: Pending role could not be resolved');
+      return res.status(503).json({
+        success: false,
+        message: 'Registration is temporarily unavailable. Please try again later.'
+      });
+    }
+
+    const user = await User.create({
+      name,
+      email,
+      password,
+      role: pendingRole._id,
+      status: 'pending_approval'
+    });
+
+    logger.info(`Signup pending approval: ${user.email}`);
+
+    await notifyApproversOfSignup(user._id.toString(), user.name, user.email);
+
+    res.status(201).json({
+      success: true,
+      pending: true,
+      message: 'Account created. An administrator must approve it before you can sign in.',
+    });
+  } catch (error: any) {
+    logger.error(`Signup error: ${error.message}`);
+    res.status(500).json({
+      success: false,
+      message: 'An error occurred during registration',
+    });
+  }
+};
+
+/**
+ * Best-effort fan-out to approvers. Never throws: a notification or mail failure
+ * must not roll back a successful signup.
+ */
+const notifyApproversOfSignup = async (userId: string, name: string, email: string) => {
+  try {
+    const approverRoles = await Role.find({ level: { $gte: 80 } }).select('_id');
+    if (approverRoles.length === 0) return;
+
+    const approvers = await User.find({
+      role: { $in: approverRoles.map(r => r._id) },
+      status: 'active'
+    }).select('_id email');
+
+    if (approvers.length === 0) return;
+
+    await Notification.insertMany(
+      approvers.map(a => ({
+        userId: a._id,
+        type: 'system' as const,
+        title: 'New account awaiting approval',
+        message: `${name} (${email}) signed up and is waiting for approval.`,
+        priority: 'high' as const,
+        actionUrl: '/dashboard/users',
+        metadata: { pendingUserId: userId }
+      }))
+    );
+
+    const { default: emailService } = await import('../services/emailService');
+    await Promise.all(
+      approvers
+        .filter(a => a.email)
+        .map(a =>
+          emailService
+            .sendAccountPendingApproval(a.email, name, email)
+            .catch((err: any) =>
+              logger.warn(`Approval email failed for ${a.email}: ${err.message}`)
+            )
+        )
+    );
+  } catch (error: any) {
+    logger.warn(`Failed to notify approvers of signup: ${error.message}`);
   }
 };
 
@@ -156,7 +335,7 @@ export const checkInitialSetup = async (req: Request, res: Response) => {
   }
 };
 
-type LoginMethod = 'password' | 'phone' | 'email_otp';
+type LoginMethod = 'password' | 'two_factor' | 'phone' | 'email_otp';
 
 // Account-status gate shared by every login method: the 403 body, or null when the user may sign in.
 const accountBlock = (user: IUser): { message: string; code: string } | null => {
@@ -333,7 +512,9 @@ export const login = async (req: Request, res: Response) => {
     }
 
     // Find user by email and include password in the result
-    const user = await User.findOne({ email }).select('+password').populate('role');
+    const user = await User.findOne({ email })
+      .select('+password +failedLoginAttempts +lockedUntil')
+      .populate('role');
 
     // Check if user exists
     if (!user) {
@@ -344,10 +525,35 @@ export const login = async (req: Request, res: Response) => {
       });
     }
 
+    const policy = await getPolicy();
+
+    // Evaluated before the password so a locked account cannot be used as an
+    // oracle for whether a guessed password was correct.
+    if (isLocked(user)) {
+      logger.warn(`Login attempt on locked account: ${email}`);
+      return res.status(423).json({
+        success: false,
+        message: 'Account temporarily locked after too many failed attempts. Try again later.',
+        code: 'ACCOUNT_LOCKED',
+        lockedUntil: user.lockedUntil
+      });
+    }
+
     // Check if password is correct
     const isPasswordCorrect = await user.comparePassword(password);
     if (!isPasswordCorrect) {
+      const lockedUntil = await registerFailedLogin(user, policy);
       logger.warn(`Invalid password for user: ${email}`);
+
+      if (lockedUntil) {
+        return res.status(423).json({
+          success: false,
+          message: 'Account temporarily locked after too many failed attempts. Try again later.',
+          code: 'ACCOUNT_LOCKED',
+          lockedUntil
+        });
+      }
+
       return res.status(401).json({
         success: false,
         message: 'Invalid credentials'
@@ -360,6 +566,37 @@ export const login = async (req: Request, res: Response) => {
       return res.status(403).json({ success: false, ...block });
     }
 
+    await clearLoginFailures(user);
+
+    // Credentials are proven but the session is withheld until the second
+    // factor is presented. The interim token is purpose-scoped and short-lived,
+    // and `protect` rejects it because it is not an access token.
+    if (user.twoFactor?.enabled) {
+      const jwtSecret = process.env.JWT_SECRET;
+      if (!jwtSecret) {
+        logger.error('JWT_SECRET is not defined in environment variables');
+        return res.status(500).json({ success: false, message: 'Server configuration error' });
+      }
+
+      const mfaToken = jwt.sign({ id: user._id.toString(), type: 'mfa' }, jwtSecret, {
+        expiresIn: MFA_TOKEN_EXPIRES_IN
+      } as jwt.SignOptions);
+
+      logger.info(`Password accepted for ${email}; awaiting two-factor verification`);
+
+      // success stays false because no session was issued and there is no
+      // token in this response. A client that has not been taught about the
+      // second step then reports the message instead of storing an undefined
+      // token. See CLAUDE.md 14.19 for the mobile contract.
+      return res.status(200).json({
+        success: false,
+        requiresTwoFactor: true,
+        code: 'TWO_FACTOR_REQUIRED',
+        message: 'Enter the code from your authenticator app',
+        mfaToken
+      });
+    }
+
     return await issueSession(req, res, user, 'password');
   } catch (error: any) {
     logger.error(`Login error for ${req.body?.email}: ${error.message}`, error);
@@ -369,6 +606,8 @@ export const login = async (req: Request, res: Response) => {
     });
   }
 };
+
+const ACCOUNT_LOCKED_MESSAGE = 'Account temporarily locked after too many failed attempts. Try again later.';
 
 const firebaseAuth = () => getAuth(getApps()[0] ?? initializeApp({ projectId: process.env.FIREBASE_PROJECT_ID }));
 
@@ -396,7 +635,7 @@ export const loginWithPhone = async (req: Request, res: Response) => {
   }
 
   try {
-    const user = await User.findOne({ phone }).populate('role');
+    const user = await User.findOne({ phone }).select('+lockedUntil').populate('role');
     if (!user) {
       logger.warn(`Phone login for unregistered number ${maskPhone(phone)}`);
       return res.status(401).json({
@@ -410,6 +649,9 @@ export const loginWithPhone = async (req: Request, res: Response) => {
     if (block) {
       logger.warn(`Phone login blocked (${block.code}) for ${maskPhone(phone)}`);
       return res.status(403).json({ success: false, ...block });
+    }
+    if (isLocked(user)) {
+      return res.status(423).json({ success: false, message: ACCOUNT_LOCKED_MESSAGE, code: 'ACCOUNT_LOCKED', lockedUntil: user.lockedUntil });
     }
 
     return await issueSession(req, res, user, 'phone');
@@ -435,8 +677,8 @@ export const requestEmailOtp = async (req: Request, res: Response) => {
   }
 
   try {
-    const user = await User.findOne({ phone }).select('_id email status');
-    if (!user || accountBlock(user)) {
+    const user = await User.findOne({ phone }).select('_id email status +lockedUntil');
+    if (!user || accountBlock(user) || isLocked(user)) {
       return res.status(200).json({ success: true, message: EMAIL_OTP_SENT });
     }
 
@@ -480,6 +722,105 @@ export const requestEmailOtp = async (req: Request, res: Response) => {
   }
 };
 
+/**
+ * Second step of login for accounts with two-factor enabled. Exchanges the
+ * short-lived MFA token plus a TOTP code (or a single-use recovery code) for a
+ * real session.
+ */
+export const verifyTwoFactorLogin = async (req: Request, res: Response) => {
+  try {
+    const { mfaToken, code, recoveryCode } = req.body;
+
+    if (!mfaToken || (!code && !recoveryCode)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Provide the two-factor token and an authenticator or recovery code'
+      });
+    }
+
+    const jwtSecret = process.env.JWT_SECRET;
+    if (!jwtSecret) {
+      logger.error('JWT_SECRET is not defined in environment variables');
+      return res.status(500).json({ success: false, message: 'Server configuration error' });
+    }
+
+    let payload: { id: string; type: string };
+    try {
+      payload = jwt.verify(mfaToken, jwtSecret) as { id: string; type: string };
+    } catch {
+      return res.status(401).json({
+        success: false,
+        message: 'Two-factor session expired. Please sign in again.',
+        code: 'MFA_TOKEN_INVALID'
+      });
+    }
+
+    if (payload.type !== 'mfa') {
+      return res.status(401).json({ success: false, message: 'Invalid token type', code: 'INVALID_TOKEN_TYPE' });
+    }
+
+    const user = await User.findById(payload.id)
+      .select('+twoFactor.secret +twoFactor.recoveryCodes +failedLoginAttempts +lockedUntil')
+      .populate('role');
+
+    if (!user || !user.twoFactor?.enabled || !user.twoFactor.secret) {
+      return res.status(401).json({ success: false, message: 'Two-factor authentication is not active for this account' });
+    }
+
+    const policy = await getPolicy();
+
+    if (isLocked(user)) {
+      return res.status(423).json({
+        success: false,
+        message: 'Account temporarily locked after too many failed attempts. Try again later.',
+        code: 'ACCOUNT_LOCKED',
+        lockedUntil: user.lockedUntil
+      });
+    }
+
+    let verified = false;
+
+    if (recoveryCode) {
+      const remaining = consumeRecoveryCode(recoveryCode, user.twoFactor.recoveryCodes || []);
+      if (remaining) {
+        user.twoFactor.recoveryCodes = remaining;
+        user.markModified('twoFactor');
+        await user.save();
+        verified = true;
+        logger.warn(`Recovery code used for ${user.email}; ${remaining.length} remaining`);
+      }
+    } else {
+      verified = await verifyTotp(code, decryptSecret(user.twoFactor.secret));
+    }
+
+    if (!verified) {
+      // Second-factor guesses count toward the same lockout budget as passwords.
+      const lockedUntil = await registerFailedLogin(user, policy);
+      logger.warn(`Failed two-factor verification for ${user.email}`);
+
+      if (lockedUntil) {
+        return res.status(423).json({
+          success: false,
+          message: 'Account temporarily locked after too many failed attempts. Try again later.',
+          code: 'ACCOUNT_LOCKED',
+          lockedUntil
+        });
+      }
+
+      return res.status(401).json({ success: false, message: 'Invalid verification code' });
+    }
+
+    await clearLoginFailures(user);
+    return await issueSession(req, res, user, 'two_factor');
+  } catch (error: any) {
+    logger.error(`Two-factor verification error: ${error.message}`);
+    return res.status(500).json({
+      success: false,
+      message: 'An error occurred during verification. Please try again.'
+    });
+  }
+};
+
 // Sign in with the emailed login code
 export const verifyEmailOtp = async (req: Request, res: Response) => {
   const phone = normalizePhone(req.body?.phone);
@@ -490,7 +831,7 @@ export const verifyEmailOtp = async (req: Request, res: Response) => {
   const invalid = () => res.status(401).json({ success: false, message: 'Invalid or expired code. Request a new one.' });
 
   try {
-    const user = await User.findOne({ phone }).populate('role');
+    const user = await User.findOne({ phone }).select('+lockedUntil').populate('role');
     if (!user) return invalid();
 
     // Count the attempt before comparing, so parallel guesses cannot exceed the limit.
@@ -516,6 +857,9 @@ export const verifyEmailOtp = async (req: Request, res: Response) => {
     if (block) {
       logger.warn(`Email-code login blocked (${block.code}) for ${maskPhone(phone)}`);
       return res.status(403).json({ success: false, ...block });
+    }
+    if (isLocked(user)) {
+      return res.status(423).json({ success: false, message: ACCOUNT_LOCKED_MESSAGE, code: 'ACCOUNT_LOCKED', lockedUntil: user.lockedUntil });
     }
 
     return await issueSession(req, res, user, 'email_otp');
@@ -655,14 +999,16 @@ export const changePassword = async (req: Request, res: Response) => {
       });
     }
 
-    if (newPassword.length < 6) {
+    const policy = await getPolicy();
+    const strength = validatePasswordAgainstPolicy(newPassword, policy);
+    if (!strength.valid) {
       return res.status(400).json({
         success: false,
-        message: 'New password must be at least 6 characters'
+        message: strength.message
       });
     }
 
-    const user = await User.findById(userId).select('+password');
+    const user = await User.findById(userId).select('+password +passwordHistory');
     if (!user) {
       return res.status(404).json({
         success: false,
@@ -678,7 +1024,16 @@ export const changePassword = async (req: Request, res: Response) => {
       });
     }
 
+    if (await isPasswordReused(user, newPassword, policy)) {
+      return res.status(400).json({
+        success: false,
+        message: `Choose a password you have not used in your last ${policy.passwordHistoryCount} passwords`
+      });
+    }
+
+    recordPasswordInHistory(user, policy);
     user.password = newPassword;
+    user.passwordChangedAt = new Date();
     await user.save();
 
     logger.info(`Password changed for user: ${user.email}`);
@@ -699,7 +1054,10 @@ export const changePassword = async (req: Request, res: Response) => {
 // Refresh access token using refresh token
 export const refreshAccessToken = async (req: Request, res: Response) => {
   try {
-    const refreshToken = req.cookies?.refreshToken;
+    // Web sends the refresh token as an httpOnly cookie; native clients hold a
+    // Bearer token and have no cookie jar, so they send it in the body instead.
+    // It is still verified, type-checked, and matched to an active session below.
+    const refreshToken = req.cookies?.refreshToken || req.body?.refreshToken;
 
     if (!refreshToken) {
       return res.status(401).json({

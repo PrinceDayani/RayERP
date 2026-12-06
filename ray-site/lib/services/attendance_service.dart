@@ -50,7 +50,7 @@ class AttendanceService {
       records: (payload['records'] as List)
           .map((json) => AttendanceRecord.fromJson(json as Map<String, dynamic>))
           .toList(),
-      today: DateTime.parse(payload['today'] as String).toUtc(),
+      today: serverDay(payload['today'] as String),
     );
   }
 

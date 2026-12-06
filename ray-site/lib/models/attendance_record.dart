@@ -1,4 +1,5 @@
 import '../config/work_rules.dart';
+import '../utils/dates.dart';
 
 enum MarkKind { checkIn, checkOut }
 
@@ -86,7 +87,7 @@ class AttendanceRecord {
     final notes = (json['notes'] as String?)?.trim();
     return AttendanceRecord(
       id: json['_id'] as String,
-      day: DateTime.parse(json['date'] as String).toUtc(),
+      day: serverDay(json['date'] as String),
       checkIn: DateTime.parse(json['checkIn'] as String).toLocal(),
       checkOut: json['checkOut'] == null ? null : DateTime.parse(json['checkOut'] as String).toLocal(),
       totalHours: (json['totalHours'] as num?)?.toDouble() ?? 0,

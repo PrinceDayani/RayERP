@@ -29,6 +29,15 @@ void main() {
       expect(record.checkIn.isUtc, isFalse);
     });
 
+    test('reads a day stored as midnight in the business timezone', () {
+      // 6 Dec in Asia/Kolkata is stored as 2026-12-05T18:30Z
+      final ist = AttendanceRecord.fromJson(recordJson(date: '2026-12-05T18:30:00.000Z'));
+      expect([ist.day.year, ist.day.month, ist.day.day], [2026, 12, 6]);
+      // 1 Jan in Asia/Kolkata crosses the year boundary in UTC
+      final newYear = AttendanceRecord.fromJson(recordJson(date: '2026-12-31T18:30:00.000Z'));
+      expect([newYear.day.year, newYear.day.month, newYear.day.day], [2027, 1, 1]);
+    });
+
     test('reads populated employee and captured locations', () {
       final record = AttendanceRecord.fromJson({
         ...recordJson(),

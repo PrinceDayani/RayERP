@@ -66,22 +66,9 @@ function validateEnvironment() {
     }
   }
 
-  // Optional: IANA zone for attendance day boundaries and the late cutoff
-  const attendanceTz = process.env.ATTENDANCE_TZ;
-  if (attendanceTz) {
-    try {
-      new Intl.DateTimeFormat('en-US', { timeZone: attendanceTz });
-    } catch {
-      invalid.push('ATTENDANCE_TZ: must be a valid IANA timezone, e.g. Asia/Kolkata');
-    }
-  } else {
-    console.warn('⚠️  ATTENDANCE_TZ not set: attendance days and the late cutoff follow the server timezone.\n');
-  }
-
   // Optional: SMTP sends the email login code (SMS OTP fallback) and invoices
   if (!process.env.SMTP_USER || !process.env.SMTP_PASS) {
-    console.warn('⚠️  SMTP_USER / SMTP_PASS not set: email login codes cannot be sent.
-');
+    console.warn('⚠️  SMTP_USER / SMTP_PASS not set: email login codes cannot be sent.\n');
   }
 
   if (missing.length > 0) {
@@ -100,7 +87,35 @@ function validateEnvironment() {
     console.error('Please check your .env file and fix the issues above.');
     process.exit(1);
   }
-  
+
+  // Optional, but the format must be right when supplied: an unusable key would
+  // otherwise only surface when a user tries to enrol in two-factor auth.
+  const twoFactorKey = process.env.TWO_FACTOR_ENCRYPTION_KEY;
+  if (!twoFactorKey) {
+    console.warn('⚠️  TWO_FACTOR_ENCRYPTION_KEY is not set - two-factor authentication will be unavailable.');
+  } else {
+    const decoded = /^[0-9a-fA-F]{64}$/.test(twoFactorKey)
+      ? Buffer.from(twoFactorKey, 'hex')
+      : Buffer.from(twoFactorKey, 'base64');
+
+    if (decoded.length !== 32) {
+      console.error('❌ TWO_FACTOR_ENCRYPTION_KEY must decode to exactly 32 bytes (hex or base64).');
+      console.error('   Generate one with: openssl rand -hex 32');
+      process.exit(1);
+    }
+  }
+
+  // Optional business timezone for calendar-day boundaries; defaults to Asia/Kolkata.
+  const appTimezone = process.env.APP_TIMEZONE;
+  if (appTimezone) {
+    try {
+      new Intl.DateTimeFormat('en-US', { timeZone: appTimezone });
+    } catch {
+      console.error(`❌ APP_TIMEZONE "${appTimezone}" is not a valid IANA timezone (e.g. Asia/Kolkata).`);
+      process.exit(1);
+    }
+  }
+
   console.log('✅ All environment variables are properly configured!');
   console.log(`📊 Environment: ${process.env.NODE_ENV}`);
   console.log(`🚀 Port: ${process.env.PORT}`);

@@ -1,6 +1,6 @@
-import Employee from '../models/Employee';
+import Employee from '../modules/hr/employees/Employee';
 import User from '../models/User';
-import { isManagerEmployee } from '../middleware/attendancePermission.middleware';
+import { isManagerEmployee } from '../modules/hr/attendance/attendancePermission.middleware';
 import { NotificationData, NotificationEmitter } from '../utils/notificationEmitter';
 
 // Reporting lines (HR rail): team member -> team leader -> management; office -> management.
@@ -114,7 +114,7 @@ export const hasFlexibleHours = async (employeeId: string): Promise<boolean> => 
   if (employee.tier) return employee.tier !== 'office';
   const names = employee.departments?.length ? employee.departments : employee.department ? [employee.department] : [];
   if (names.length === 0) return false;
-  const Department = (await import('../models/Department')).default;
+  const Department = (await import('../modules/hr/departments/Department')).default;
   const count = await Department.countDocuments({
     name: { $in: names },
     status: 'active',

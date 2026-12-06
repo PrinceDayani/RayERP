@@ -26,13 +26,23 @@ import {
   UserCog,
   Boxes,
   Building,
+  Building2,
+  CalendarCheck,
+  CalendarDays,
+  Clock,
+  Landmark,
+  MapPin,
+  PlaneTakeoff,
   Activity,
   MessageCircle,
   GitBranch,
-  FileText
+  FileText,
+  Gavel,
+  ClipboardCheck
 } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import { usePermissions } from "@/hooks/usePermissions";
+import { normaliseRoleName, ELEVATED_ROLE_LEVEL } from "@/lib/permissions";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/tooltip";
 import BackendStatus from "@/components/BackendStatus";
@@ -65,21 +75,40 @@ export default function Layout({ children }: LayoutProps) {
   const { user } = useAuth();
   const { hasPermission, hasAnyPermission } = usePermissions();
 
-  const roleName = typeof user?.role === 'string' ? user.role : user?.role?.name || '';
-  const isRoot = roleName.toLowerCase() === "root";
-  const isSuperAdmin = roleName.toLowerCase() === "super_admin" || roleName.toLowerCase() === "superadmin";
-  const isAdmin = roleName.toLowerCase() === "admin";
-  const isManager = roleName.toLowerCase() === "manager" || isAdmin || isSuperAdmin || isRoot;
+  // Compare on the normalised name: the stored role is "Super Admin", which
+  // never equalled the "super_admin" this used to look for, so every
+  // admin-only entry stayed hidden from the people who should see it.
+  const roleName = normaliseRoleName(typeof user?.role === 'string' ? user.role : user?.role?.name || '');
+  const roleLevel = typeof user?.role === 'string' ? 0 : user?.role?.level ?? 0;
+  const isRoot = roleName === "root";
+  const isSuperAdmin = roleName === "superadmin";
+  const isAdmin = roleName === "admin";
+  // A role granted everything outranks the name checks above.
+  const isElevated = isRoot || roleLevel >= ELEVATED_ROLE_LEVEL || hasPermission('*');
+  const isManager = roleName === "manager" || isAdmin || isSuperAdmin || isElevated;
 
-  // Module access checks (Root has access to everything)
-  const hasFinanceAccess = isRoot || hasAnyPermission(['finance.view', 'finance.manage']);
-  const hasEmployeeAccess = isRoot || hasAnyPermission(['employees.view', 'employees.manage']);
-  const hasDepartmentAccess = isRoot || hasAnyPermission(['departments.view', 'departments.manage']);
-  const hasProjectAccess = isRoot || hasAnyPermission(['projects.view', 'projects.manage']);
-  const hasTaskAccess = isRoot || hasAnyPermission(['tasks.view', 'tasks.manage']);
-  const hasResourceAccess = isRoot || hasAnyPermission(['resources.view', 'resources.manage']);
-  const hasBudgetAccess = isRoot || hasAnyPermission(['budgets.view', 'budgets.manage']);
-  const hasReportAccess = isRoot || hasAnyPermission(['reports.view', 'reports.manage']);
+  // Module access checks (Root has access to everything).
+  //
+  // These must name permissions the system actually defines. 'finance.view',
+  // 'departments.*' and 'resources.*' are not in the permission catalogue and
+  // never have been, so gating on them alone hid those sections from everyone
+  // but Root — no grant could fix it, because the names are not grantable.
+  // The catalogue expresses finance access per ledger area, so accept those;
+  // departments are HR records and resources are project allocations.
+  const hasFinanceAccess = isElevated || hasAnyPermission([
+    'finance.view', 'finance.manage',
+    'accounts.view', 'journal.view', 'ledger.view', 'bills.view',
+    'invoices.view', 'payments.view', 'expenses.view',
+  ]);
+  const hasEmployeeAccess = isElevated || hasAnyPermission(['employees.view', 'employees.manage']);
+  const hasDepartmentAccess = isElevated || hasAnyPermission(['departments.view', 'departments.manage', 'employees.view']);
+  const hasProjectAccess = isElevated || hasAnyPermission(['projects.view', 'projects.manage', 'projects.view_all']);
+  const hasTaskAccess = isElevated || hasAnyPermission(['tasks.view', 'tasks.manage', 'tasks.view_all']);
+  const hasResourceAccess = isElevated || hasAnyPermission(['resources.view', 'resources.manage', 'projects.view']);
+  const hasBudgetAccess = isElevated || hasAnyPermission(['budgets.view', 'budgets.manage']);
+  const hasReportAccess = isElevated || hasAnyPermission(['reports.view', 'reports.manage']);
+  const hasTenderAccess = isElevated || hasAnyPermission(['tenders.view', 'tenders.create', 'tenders.manage']);
+  const canViewOrganization = isElevated || hasAnyPermission(['organization.view', 'organization.manage']);
 
   const menuSections = useMemo(() => [
     {
@@ -99,9 +128,10 @@ export default function Layout({ children }: LayoutProps) {
     {
       title: "Human Resources",
       items: [
-        { path: "/dashboard/users", name: "User Management", icon: UserCog, description: "System user administration", access: isAdmin || isSuperAdmin || isRoot } as MenuItem & { icon: any; description: string },
-        { path: "/dashboard/employees", name: "Employees", icon: UserCheck, description: "Employee management", access: hasEmployeeAccess } as MenuItem & { icon: any; description: string },
-        { path: "/dashboard/departments", name: "Departments", icon: Building, description: "Department management", access: hasDepartmentAccess } as MenuItem & { icon: any; description: string }
+        { path: "/dashboard/users", name: "User Management", icon: UserCog, description: "System user administration", access: isAdmin || isSuperAdmin || isElevated } as MenuItem & { icon: any; description: string },
+        { path: "/dashboard/hr/employees", name: "Employees", icon: UserCheck, description: "Employee management", access: hasEmployeeAccess } as MenuItem & { icon: any; description: string },
+        { path: "/dashboard/hr/employees/attendance", name: "Attendance", icon: CalendarCheck, description: "Daily attendance and man-hours", access: hasEmployeeAccess } as MenuItem & { icon: any; description: string },
+        { path: "/dashboard/hr/departments", name: "Departments", icon: Building, description: "Department management", access: hasDepartmentAccess } as MenuItem & { icon: any; description: string }
       ]
     },
     {
@@ -109,6 +139,8 @@ export default function Layout({ children }: LayoutProps) {
       items: [
         { path: "/dashboard/projects", name: "Projects", icon: Briefcase, description: "Project tracking & management", access: hasProjectAccess } as MenuItem & { icon: any; description: string },
         { path: "/dashboard/tasks", name: "Tasks", icon: CheckCircle, description: "Task management", access: hasTaskAccess } as MenuItem & { icon: any; description: string },
+        { path: "/dashboard/phase-reviews", name: "Phase Reviews", icon: ClipboardCheck, description: "Project phases awaiting your department's sign-off", access: true } as MenuItem & { icon: any; description: string },
+        { path: "/dashboard/tenders", name: "Tenders", icon: Gavel, description: "Tenders we bid on and tenders we issue", access: hasTenderAccess } as MenuItem & { icon: any; description: string },
         { path: "/dashboard/workflows", name: "Workflows", icon: GitBranch, description: "Workflow management & automation", access: hasProjectAccess || isManager } as MenuItem & { icon: any; description: string },
         { path: "/dashboard/resources", name: "Resources", icon: Boxes, description: "Resource planning", access: hasResourceAccess } as MenuItem & { icon: any; description: string }
       ]
@@ -131,13 +163,24 @@ export default function Layout({ children }: LayoutProps) {
       ]
     },
     {
+      title: "Organization",
+      items: [
+        { path: "/dashboard/organization", name: "Overview", icon: Building2, description: "Organization setup at a glance", access: canViewOrganization } as MenuItem & { icon: any; description: string },
+        { path: "/dashboard/organization/profile", name: "Company Profile", icon: Landmark, description: "Company identity, tax IDs and fiscal year", access: canViewOrganization } as MenuItem & { icon: any; description: string },
+        { path: "/dashboard/organization/working-hours", name: "Working Hours", icon: Clock, description: "Office timings, shifts and weekly offs", access: true } as MenuItem & { icon: any; description: string },
+        { path: "/dashboard/organization/holidays", name: "Holidays", icon: CalendarDays, description: "Holiday calendar", access: true } as MenuItem & { icon: any; description: string },
+        { path: "/dashboard/organization/leave-policy", name: "Leave Policy", icon: PlaneTakeoff, description: "Leave quotas and carry-forward", access: true } as MenuItem & { icon: any; description: string },
+        { path: "/dashboard/organization/locations", name: "Locations", icon: MapPin, description: "Offices, branches and sites", access: canViewOrganization } as MenuItem & { icon: any; description: string },
+      ]
+    },
+    {
       title: "System Administration",
       items: [
         { path: "/dashboard/settings", name: "Settings", icon: Settings, description: "System configuration" } as MenuItem & { icon: any; description: string },
-        { path: "/dashboard/admin", name: "Admin Panel", icon: Shield, description: "Advanced system controls", access: isAdmin || isSuperAdmin || isRoot } as MenuItem & { icon: any; description: string },
+        { path: "/dashboard/admin", name: "Admin Panel", icon: Shield, description: "Advanced system controls", access: isAdmin || isSuperAdmin || isElevated } as MenuItem & { icon: any; description: string },
       ]
     }
-  ], [isAdmin, isSuperAdmin, isRoot, isManager, hasFinanceAccess, hasEmployeeAccess, hasDepartmentAccess, hasProjectAccess, hasTaskAccess, hasResourceAccess, hasBudgetAccess, hasReportAccess]);
+  ], [isAdmin, isSuperAdmin, isRoot, isElevated, isManager, hasFinanceAccess, hasEmployeeAccess, hasDepartmentAccess, hasProjectAccess, hasTaskAccess, hasResourceAccess, hasBudgetAccess, hasReportAccess, hasTenderAccess, canViewOrganization]);
 
   useEffect(() => {
     setIsClient(true);
@@ -179,6 +222,13 @@ export default function Layout({ children }: LayoutProps) {
   }, []);
 
   const isMenuExpanded = (path: string) => expandedMenus.includes(path);
+
+  // The most specific item containing the current page is the active one, so
+  // /dashboard/hr/employees/attendance lights Attendance and not Employees too.
+  const activePath = useMemo(() => menuSections
+    .flatMap(section => section.items.map(item => item.path))
+    .filter(path => pathname === path || (path !== '/dashboard' && pathname.startsWith(path + '/')))
+    .sort((a, b) => b.length - a.length)[0], [menuSections, pathname]);
 
   const isSubItemActive = (item: MenuItem) => {
     if (!item.subItems) return false;
@@ -268,7 +318,7 @@ export default function Layout({ children }: LayoutProps) {
                     {section.items.map((item: any) => {
                       if (item.access === false) return null;
 
-                      const isActive = pathname === item.path || (item.path !== '/dashboard' && pathname.startsWith(item.path + '/')) || isSubItemActive(item);
+                      const isActive = item.path === activePath || isSubItemActive(item);
                       const hasSubItems = item.subItems && item.subItems.length > 0;
                       const isExpanded = isMenuExpanded(item.path);
                       const Icon = item.icon;

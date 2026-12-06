@@ -13,18 +13,27 @@ import {
   removeProjectMember,
   getProjectMembers,
   cloneProject as cloneProjectController,
-  updateProjectMilestones,
   updateProjectRisks,
   calculateProjectProgress,
+  recalculateProjectManHours,
   getProjectTemplates,
   addProjectInstruction,
   updateProjectInstruction,
   deleteProjectInstruction,
   getProjectsByView,
   createProjectFast,
-  getEmployeesMinimal,
-  getDepartmentsMinimal
+  restoreProject,
+  getProjectsMinimal,
+  getUsersMinimal,
+  getDepartmentsMinimal,
+  requestProjectAccess,
+  getProjectFacets
 } from '../controllers/projectController';
+import {
+  listProjectPhases,
+  createProjectPhase,
+  reorderProjectPhases
+} from '../controllers/projectPhaseController';
 import { cloneProject, exportProjectAsTemplate } from '../controllers/projectTemplateController';
 import { getSharedFiles } from '../controllers/projectFileController';
 
@@ -46,6 +55,7 @@ import {
   validatePriority,
   validateDateRange
 } from '../middleware/validation.middleware';
+import { strictLimiter } from '../middleware/rateLimiter.middleware';
 
 const router = Router();
 
@@ -53,12 +63,17 @@ const router = Router();
 router.use(authenticateToken);
 
 // --- Fast/Optimized Routes ---
-router.get('/employees/minimal', requirePermission('projects.view'), getEmployeesMinimal);
+// Id/name pairs for dropdowns; avoids fetching full project documents.
+router.get('/minimal', requirePermission('projects.view'), getProjectsMinimal);
+// Assignable users for team/manager/assignee pickers (these refs are User).
+router.get('/users/minimal', requirePermission('projects.view'), getUsersMinimal);
 router.get('/departments/minimal', requirePermission('projects.view'), getDepartmentsMinimal);
 
 // --- Core Project Routes ---
 router.get('/stats', requirePermission('projects.view'), getProjectStats);
 router.get('/by-view', requirePermission('projects.view'), getProjectsByView);
+// Client/city filter options and per-client totals for the project list.
+router.get('/facets', requirePermission('projects.view'), getProjectFacets);
 router.get('/', requirePermission('projects.view'), getAllProjects);
 router.get('/:id', validateObjectId(), requirePermission('projects.view'), checkProjectAccess, getProjectById);
 router.post('/',
@@ -80,6 +95,16 @@ router.put('/:id',
   updateProject
 );
 router.delete('/:id', validateObjectId(), requirePermission('projects.delete'), deleteProject);
+// Restores a soft-deleted project.
+router.post('/:id/restore', validateObjectId(), requirePermission('projects.delete'), restoreProject);
+// Asks the project's owner and managers for an assignment. Grants nothing itself.
+router.post('/:id/access-request',
+  validateObjectId(),
+  strictLimiter,
+  requirePermission('projects.view'),
+  validateRequiredFields(['reason']),
+  requestProjectAccess
+);
 router.patch('/:id/status',
   validateObjectId(),
   checkProjectAccess,
@@ -139,10 +164,16 @@ router.delete('/:id/instructions/:instructionId',
   deleteProjectInstruction
 );
 
-// --- Milestone & Risk Management Routes ---
-router.put('/:id/milestones', validateObjectId(), checkProjectAccess, updateProjectMilestones);
+// --- Phase Routes (milestones live on phases) ---
+router.get('/:id/phases', validateObjectId(), checkProjectAccess, requirePermission('projects.view'), listProjectPhases);
+router.post('/:id/phases', validateObjectId(), checkProjectAccess, requirePermission('projects.manage_phases'), createProjectPhase);
+router.put('/:id/phases/reorder', validateObjectId(), checkProjectAccess, requirePermission('projects.manage_phases'), reorderProjectPhases);
+
+// --- Risk Management Routes ---
 router.put('/:id/risks', validateObjectId(), checkProjectAccess, updateProjectRisks);
 router.post('/:id/calculate-progress', validateObjectId(), checkProjectAccess, calculateProjectProgress);
+// Recompute planned vs actual man-hours from tasks, allocations, daily reports and attendance
+router.post('/:id/man-hours/recalculate', validateObjectId(), checkProjectAccess, recalculateProjectManHours);
 
 
 
