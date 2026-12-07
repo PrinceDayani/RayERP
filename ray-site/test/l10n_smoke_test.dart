@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
 import 'package:ray_site/app_scope.dart';
 import 'package:ray_site/config/theme.dart';
 import 'package:ray_site/l10n/l10n.dart';
@@ -16,17 +17,20 @@ import 'package:ray_site/services/leave_service.dart';
 import 'package:ray_site/services/location_service.dart';
 import 'package:ray_site/services/notification_service.dart';
 import 'package:ray_site/services/offline_queue.dart';
+import 'package:ray_site/services/camera_recovery.dart';
 import 'package:ray_site/services/reminder_service.dart';
 import 'package:ray_site/services/report_service.dart';
 import 'package:ray_site/services/session.dart';
 import 'package:ray_site/services/settings.dart';
 import 'package:ray_site/services/site_requests_service.dart';
 import 'package:ray_site/services/team_service.dart';
+import 'package:ray_site/services/timesheet_service.dart';
 import 'package:ray_site/widgets/month_calendar.dart';
 
-Widget harness(Locale locale, Widget child) {
+/// [httpClient] answers the app's API calls (e.g. a MockClient serving fixtures).
+Widget harness(Locale locale, Widget child, {http.Client? httpClient}) {
   final session = Session();
-  final api = ApiClient(session);
+  final api = ApiClient(session, httpClient: httpClient);
   final reminders = ReminderService();
   return AppScope(
     session: session,
@@ -42,6 +46,8 @@ Widget harness(Locale locale, Widget child) {
     location: LocationService(),
     offlineQueue: OfflineQueue(),
     reminders: reminders,
+    cameraRecovery: CameraRecovery(),
+    timesheets: TimesheetService(api),
     child: MaterialApp(
       theme: AppTheme.light(),
       locale: locale,

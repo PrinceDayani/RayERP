@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 
 import '../app_scope.dart';
@@ -8,14 +9,14 @@ import '../l10n/l10n.dart';
 import '../models/role.dart';
 import '../widgets/ui.dart';
 import 'approvals_screen.dart';
-import 'history_screen.dart';
 import 'leave_screen.dart';
 import 'more_screen.dart';
 import 'notifications_screen.dart';
 import 'team_screen.dart';
+import 'timesheet_screen.dart';
 import 'today_screen.dart';
 
-/// Bottom tabs follow the hierarchy: everyone with an Employee record gets Today and History;
+/// Bottom tabs follow the hierarchy: everyone with an Employee record gets Today and Timesheet;
 /// team leaders and management add Team and Approvals (Leave then lives under More); Root without
 /// an Employee record gets the review tabs only.
 class HomeShell extends StatefulWidget {
@@ -50,8 +51,9 @@ class _HomeShellState extends State<HomeShell> {
   Future<void> _start() async {
     _scope.notifications.start();
     await _scope.offlineQueue.loadFor(_scope.session.user!.id);
-    await _syncOffline(force: true);
-    await _loadRole();
+    await _scope.reports.photoUploads.loadFor(_scope.session.user!.id);
+    // A slow photo upload must not keep a manager's tabs waiting
+    await Future.wait([_syncOffline(force: true), _loadRole()]);
   }
 
   Future<void> _loadRole() async {
@@ -60,7 +62,7 @@ class _HomeShellState extends State<HomeShell> {
       if (!mounted) return;
       setState(() {
         _role = role;
-        if (!role.hasEmployee && (_tab == 'today' || _tab == 'history' || _tab == 'leave')) _tab = 'team';
+        if (!role.hasEmployee && (_tab == 'today' || _tab == 'timesheet' || _tab == 'leave')) _tab = 'team';
       });
     } on Exception {
       // Offline at launch: keep the personal tabs; the role is fetched again on resume.
@@ -68,7 +70,8 @@ class _HomeShellState extends State<HomeShell> {
   }
 
   void _onResume() {
-    _syncOffline();
+    // Coming back often means coming back into coverage: don't wait out the backoff
+    _syncOffline(force: true);
     _scope.notifications.refresh();
     _loadRole();
   }
@@ -77,14 +80,31 @@ class _HomeShellState extends State<HomeShell> {
   /// the app comes back, and when a failed attempt's backoff runs out; [force] (launch, or the user
   /// asking) skips the backoff.
   Future<void> _syncOffline({bool force = false}) async {
+    // Daily report and incident photos have their own queue
+    unawaited(_scope.reports.photoUploads.sync(force: force).then((_) {}, onError: (Object error) {
+      if (kDebugMode) debugPrint('Report photo sync failed: $error');
+    }));
     if (!mounted || _scope.offlineQueue.items.isEmpty) return;
     final l10n = context.l10n;
-    final outcome = await _scope.offlineQueue.sync(_scope.attendance, force: force);
-    if (outcome.synced > 0) AppScope.showMessage(l10n.syncedCount(outcome.synced));
-    for (final message in outcome.rejected) {
-      AppScope.showMessage(l10n.syncRejected(message));
+    try {
+      final outcome = await _scope.offlineQueue.sync(_scope.attendance, force: force);
+      // One message at a time: the one that needs the person most
+      final message = outcome.needsAction > 0
+          ? l10n.syncNeedsActionCount(outcome.needsAction)
+          : outcome.requested > 0
+              ? l10n.syncRequestedCount(outcome.requested)
+              : outcome.synced > 0
+                  ? l10n.syncedCount(outcome.synced)
+                  : outcome.rejectedPhotos.isNotEmpty
+                      ? l10n.syncRejected(outcome.rejectedPhotos.first)
+                      : null;
+      if (message != null) AppScope.showMessage(message);
+    } on Object catch (error) {
+      // An unexpected failure must not stop the retry timer below
+      if (kDebugMode) debugPrint('Offline sync failed: $error');
+    } finally {
+      _scheduleRetry();
     }
-    _scheduleRetry();
   }
 
   void _scheduleRetry() {
@@ -140,7 +160,7 @@ class _HomeShellState extends State<HomeShell> {
       if (reviewer)
         (id: 'approvals', title: l10n.tabApprovals, icon: Icons.fact_check_outlined, selected: Icons.fact_check, page: const ApprovalsScreen()),
       if (personal)
-        (id: 'history', title: l10n.tabHistory, icon: Icons.calendar_month_outlined, selected: Icons.calendar_month, page: const HistoryScreen()),
+        (id: 'timesheet', title: l10n.tabTimesheet, icon: Icons.schedule_outlined, selected: Icons.schedule, page: const TimesheetScreen()),
       if (personal && !reviewer)
         (id: 'leave', title: l10n.tabLeave, icon: Icons.beach_access_outlined, selected: Icons.beach_access, page: const LeaveScreen()),
       (id: 'more', title: l10n.tabMore, icon: Icons.menu, selected: Icons.menu_open, page: MoreScreen(role: role, onSignOut: _signOut)),

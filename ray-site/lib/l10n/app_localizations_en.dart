@@ -300,8 +300,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get reportSubmittedTitle => 'Report submitted';
 
   @override
-  String get sharePrompt =>
-      'Send this photo to your site WhatsApp group. It is not uploaded anywhere else.';
+  String get sharePrompt => 'Send this photo to your site WhatsApp group.';
 
   @override
   String get shareToWhatsApp => 'Share to WhatsApp';
@@ -706,7 +705,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get confirmPassword => 'Confirm new password';
 
   @override
-  String get passwordTooShort => 'At least 6 characters';
+  String get passwordTooShort => 'At least 8 characters';
 
   @override
   String get passwordsDontMatch => 'Passwords don\'t match';
@@ -732,7 +731,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String checkinReminderHint(String time) {
-    return 'At $time, unless you\'ve already checked in';
+    return 'At $time on working days, unless you\'ve already checked in';
   }
 
   @override
@@ -1021,7 +1020,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get photoSharedNotUploaded =>
-      'Stamped and shared by you on WhatsApp; never uploaded';
+      'Stamped with when and where it was taken, and uploaded with the report';
 
   @override
   String get sendSafetyReport => 'Send safety report';
@@ -1203,4 +1202,1011 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get smsFailed =>
       'Could not verify the phone number. Try again or use the email code.';
+
+  @override
+  String get tsTabHours => 'Hours';
+
+  @override
+  String get tsTabApprovals => 'Timesheets';
+
+  @override
+  String get tsTabTeam => 'Work hours';
+
+  @override
+  String get tsPreviousWeek => 'Previous week';
+
+  @override
+  String get tsNextWeek => 'Next week';
+
+  @override
+  String get tsThisWeek => 'This week';
+
+  @override
+  String get tsStatusDraft => 'Draft';
+
+  @override
+  String get tsStatusSubmitted => 'Submitted';
+
+  @override
+  String get tsWeekTotal => 'Week total';
+
+  @override
+  String tsAttended(String hours) {
+    return 'Attended $hours';
+  }
+
+  @override
+  String get tsNoAttendance => 'No attendance hours';
+
+  @override
+  String tsOverAttended(String attended) {
+    return 'Logged more than the $attended attended. Check this day\'s hours.';
+  }
+
+  @override
+  String get tsLoggedWithoutAttendance =>
+      'Hours logged on a day without attendance hours (no check-in or no check-out). Check this day\'s hours.';
+
+  @override
+  String get tsNoHours => 'No hours logged';
+
+  @override
+  String get tsTapDayToLog => 'Tap a day to log your hours.';
+
+  @override
+  String get tsSubmitWeek => 'Submit week';
+
+  @override
+  String get tsSubmitTitle => 'Submit this week?';
+
+  @override
+  String tsSubmitBody(String hours, String week) {
+    return '$hours for $week will go to your team leader for approval. You can\'t change them unless you recall the week before it is reviewed.';
+  }
+
+  @override
+  String get tsSubmit => 'Submit';
+
+  @override
+  String get tsSubmitted => 'Week sent to your team leader.';
+
+  @override
+  String get tsRecallWeek => 'Recall week';
+
+  @override
+  String get tsRecalled => 'Week recalled. You can change it now.';
+
+  @override
+  String get tsLockedSubmitted =>
+      'Waiting for your team leader. Recall the week to change it.';
+
+  @override
+  String get tsLockedApproved =>
+      'Approved. This week can no longer be changed.';
+
+  @override
+  String get tsLocked => 'This week can\'t be changed.';
+
+  @override
+  String tsSubmittedAt(String time) {
+    return 'Submitted $time';
+  }
+
+  @override
+  String get tsAddProject => 'Add project';
+
+  @override
+  String get tsNoEntries =>
+      'No hours logged for this day. Add a project to start.';
+
+  @override
+  String get tsTask => 'Task (optional)';
+
+  @override
+  String get tsNoTask => 'No specific task';
+
+  @override
+  String get tsChooseTask => 'Choose a task';
+
+  @override
+  String get tsDescription => 'What did you work on? (optional)';
+
+  @override
+  String get tsLessHours => 'Half an hour less';
+
+  @override
+  String get tsMoreHours => 'Half an hour more';
+
+  @override
+  String get tsDayTotal => 'Day total';
+
+  @override
+  String get tsDayOver24 => 'A day can\'t have more than 24 hours.';
+
+  @override
+  String get tsSaveHours => 'Save hours';
+
+  @override
+  String get tsSaved => 'Hours saved.';
+
+  @override
+  String get tsDiscardTitle => 'Discard changes?';
+
+  @override
+  String get tsDiscardBody => 'Your changes to this day haven\'t been saved.';
+
+  @override
+  String get tsDiscard => 'Discard';
+
+  @override
+  String get tsKeepEditing => 'Keep editing';
+
+  @override
+  String get tsConnectToSave =>
+      'No connection. Connect to the internet to save.';
+
+  @override
+  String get tsErrWeekLocked =>
+      'This week has been submitted or approved, so it can\'t be changed.';
+
+  @override
+  String get tsErrProjectNotAllowed =>
+      'You can\'t log hours to this project. Ask your manager to add you to it.';
+
+  @override
+  String get tsErrNoEmployee =>
+      'Your account isn\'t linked to an employee record. Ask HR to link it.';
+
+  @override
+  String get tsChooseProject => 'Choose project';
+
+  @override
+  String get tsSearchProjects => 'Search projects';
+
+  @override
+  String get tsSearchHint => 'Type 2 or more letters to search';
+
+  @override
+  String get tsNoProjectsHint =>
+      'You\'re not on any project team yet. Ask your project manager to add you to the project team.';
+
+  @override
+  String get tsErrWeekNotSubmitted =>
+      'This week is no longer waiting for approval. Pull down to refresh.';
+
+  @override
+  String tsNoProjectsFound(String query) {
+    return 'No projects found for $query.';
+  }
+
+  @override
+  String get tsNothingSubmitted =>
+      'No timesheets waiting. Submitted weeks appear here.';
+
+  @override
+  String get tsNoTeamWeeks => 'No timesheets for this week yet.';
+
+  @override
+  String get tsRejectTitle => 'Reject timesheet';
+
+  @override
+  String get tsReasonTooShort => 'Give a reason of at least 3 characters';
+
+  @override
+  String get tsApproved => 'Timesheet approved.';
+
+  @override
+  String get tsRejected => 'Timesheet rejected.';
+
+  @override
+  String get tsHoursWorked => 'Hours worked';
+
+  @override
+  String get tsAbsentHint =>
+      'Absent counts past days, except Sundays, with no attendance or approved leave.';
+
+  @override
+  String get errSessionExpired =>
+      'Your session has expired. Please sign in again.';
+
+  @override
+  String get errNotAllowed => 'You don\'t have permission to do this.';
+
+  @override
+  String get errTooManyRequests =>
+      'Too many attempts. Please wait a minute and try again.';
+
+  @override
+  String get errServer =>
+      'The server had a problem. Please try again in a few minutes.';
+
+  @override
+  String get errUnexpectedReply =>
+      'The app could not read the server\'s reply. Please try again, or update the app.';
+
+  @override
+  String syncRequestedCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          '$count days reached the server after 24 hours and were sent as attendance requests.',
+      one: '1 day reached the server after 24 hours and was sent as an attendance request.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String syncNeedsActionCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count check-ins were not accepted. See the Today screen.',
+      one: '1 check-in was not accepted. See the Today screen.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get refusedTitle => 'Not accepted by the server';
+
+  @override
+  String get refusedHint =>
+      'Send them as an attendance request for your approver, or discard them.';
+
+  @override
+  String refusedCheckIn(String when) {
+    return 'Check-in · $when';
+  }
+
+  @override
+  String refusedCheckOut(String when) {
+    return 'Check-out · $when';
+  }
+
+  @override
+  String get refusedRequestNote =>
+      'Marked in the Ray Site app; the server did not accept the mark.';
+
+  @override
+  String get sendAsRequest => 'Send as request';
+
+  @override
+  String get markDiscard => 'Discard';
+
+  @override
+  String get discardMarksTitle => 'Discard these marks?';
+
+  @override
+  String get discardMarksBody =>
+      'They will be removed from this phone and not sent.';
+
+  @override
+  String get recoverFinishing => 'Finishing the check-in that was interrupted…';
+
+  @override
+  String get recoverTitle => 'Unfinished attendance';
+
+  @override
+  String recoverCheckInBody(String time) {
+    return 'Your check-in at $time stopped before the photo was saved. Take the photo now to finish it.';
+  }
+
+  @override
+  String recoverCheckOutBody(String time) {
+    return 'Your check-out at $time stopped before the photo was saved. Take the photo now to finish it.';
+  }
+
+  @override
+  String get recoverDiscarded =>
+      'An unfinished check-in from earlier was discarded. Please mark again.';
+
+  @override
+  String get markTakePhoto => 'Take photo';
+
+  @override
+  String todayFromPhone(String time) {
+    return 'Shown from this phone (saved $time). It updates when the server is reachable.';
+  }
+
+  @override
+  String checkedInYesterdayAt(String time) {
+    return 'Checked in yesterday at $time';
+  }
+
+  @override
+  String get officeNoProject => 'Office (no project)';
+
+  @override
+  String projectNamed(String name) {
+    return 'Project: $name';
+  }
+
+  @override
+  String get chooseProject => 'Book this check-in to';
+
+  @override
+  String get projectsUnavailable =>
+      'Projects could not be loaded. Check your connection and try again.';
+
+  @override
+  String get locSendRequestInstead => 'Send request instead';
+
+  @override
+  String get locRequestNote =>
+      'GPS could not get a precise fix where I am working, so I am sending this as a request.';
+
+  @override
+  String sitePhotoLimit(int count) {
+    return 'You can add up to $count more photos.';
+  }
+
+  @override
+  String get sitePhotos => 'Site photos';
+
+  @override
+  String extraPhotosAdded(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count more photos added; they upload with your attendance.',
+      one: '1 more photo added; it uploads with your attendance.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get addMorePhotos => 'Add more photos';
+
+  @override
+  String photosSwipe(int count) {
+    return '$count photos - swipe to see each';
+  }
+
+  @override
+  String get editReportTitle => 'Edit daily report';
+
+  @override
+  String get myReports => 'My reports';
+
+  @override
+  String get myReportsEmpty => 'You have not sent any daily reports yet.';
+
+  @override
+  String get reportExistsForDay =>
+      'You already sent a report for this project on this day.';
+
+  @override
+  String get reportExistsAcknowledged =>
+      'Your report for this day was acknowledged and can no longer be changed.';
+
+  @override
+  String get editIt => 'Edit it';
+
+  @override
+  String get viewIt => 'View';
+
+  @override
+  String get openExistingReportTitle => 'Report already sent';
+
+  @override
+  String get openExistingReportBody =>
+      'There is already a report for this project on this day. Open it to edit? What you typed here is replaced by that report; your new photos stay.';
+
+  @override
+  String get openReport => 'Open report';
+
+  @override
+  String get editingReport => 'You are editing the report you sent.';
+
+  @override
+  String get saveChanges => 'Save changes';
+
+  @override
+  String get reportUpdated => 'Report updated.';
+
+  @override
+  String get sectionWeather => 'Weather';
+
+  @override
+  String get weatherClear => 'Clear';
+
+  @override
+  String get weatherCloudy => 'Cloudy';
+
+  @override
+  String get weatherRain => 'Rain';
+
+  @override
+  String get weatherHeavyRain => 'Heavy rain';
+
+  @override
+  String get weatherRemarks => 'Weather remarks';
+
+  @override
+  String get sectionManpower => 'Manpower';
+
+  @override
+  String get addTrade => 'Add trade';
+
+  @override
+  String get trade => 'Trade';
+
+  @override
+  String get tradeMason => 'Mason';
+
+  @override
+  String get tradeCarpenter => 'Carpenter';
+
+  @override
+  String get tradeBarBender => 'Bar bender';
+
+  @override
+  String get tradeHelper => 'Helper';
+
+  @override
+  String get tradeOperator => 'Operator';
+
+  @override
+  String get tradeSupervisor => 'Supervisor';
+
+  @override
+  String get tradeEngineer => 'Engineer';
+
+  @override
+  String get ownCount => 'Own staff';
+
+  @override
+  String get subcontractorCount => 'Subcontractor';
+
+  @override
+  String workersCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count workers',
+      one: '1 worker',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get invalidCount => 'Enter a whole number';
+
+  @override
+  String get sectionEquipment => 'Equipment';
+
+  @override
+  String get addEquipment => 'Add equipment';
+
+  @override
+  String get equipmentName => 'Machine or equipment';
+
+  @override
+  String get workingHours => 'Working hours';
+
+  @override
+  String get idleHours => 'Idle hours';
+
+  @override
+  String get equipmentHoursTooMany =>
+      'Working and idle hours add up to more than 24.';
+
+  @override
+  String get sectionMaterialsReceived => 'Materials received';
+
+  @override
+  String get sectionMaterialsConsumed => 'Materials consumed';
+
+  @override
+  String get addMaterial => 'Add material';
+
+  @override
+  String get sectionHindrances => 'Hindrances';
+
+  @override
+  String get addHindrance => 'Add hindrance';
+
+  @override
+  String get hindranceDescription => 'What stopped work';
+
+  @override
+  String get fromTime => 'From';
+
+  @override
+  String get toTime => 'To';
+
+  @override
+  String get cause => 'Cause';
+
+  @override
+  String get causeClient => 'Client';
+
+  @override
+  String get causeWeather => 'Weather';
+
+  @override
+  String get causeMaterial => 'Material';
+
+  @override
+  String get causeLabour => 'Labour';
+
+  @override
+  String get causeEquipment => 'Equipment';
+
+  @override
+  String get causeDesign => 'Design / drawings';
+
+  @override
+  String hindranceTimesInvalid(int number) {
+    return 'Hindrance $number: set both times; \"To\" must be after \"From\".';
+  }
+
+  @override
+  String get sectionSafety => 'Safety observations';
+
+  @override
+  String get safetyObservationsHint =>
+      'Unsafe acts or conditions seen, toolbox talk held';
+
+  @override
+  String get sectionTemplate => 'Project report form';
+
+  @override
+  String get templateLoadFailed =>
+      'Could not load this project\'s report form.';
+
+  @override
+  String templateNeedsCategories(String categories) {
+    return 'This project needs work entered under: $categories';
+  }
+
+  @override
+  String get templateNeedsBlockers =>
+      'This project needs at least one blocker entry.';
+
+  @override
+  String get templateNeedsNextSteps =>
+      'This project needs at least one next step.';
+
+  @override
+  String get templateNeedsFinancials =>
+      'This project needs payments or invoices reported.';
+
+  @override
+  String templateNeedsPhoto(String field) {
+    return '$field: add a site photo below.';
+  }
+
+  @override
+  String get sectionFinancials => 'Payments and invoices';
+
+  @override
+  String get paymentsProcessed => 'Payments processed';
+
+  @override
+  String get invoicesReceived => 'Invoices received';
+
+  @override
+  String get vendor => 'Vendor';
+
+  @override
+  String get paymentReference => 'Payment reference';
+
+  @override
+  String get invalidNumber => 'Enter a number';
+
+  @override
+  String get photoFieldHint => 'Attach it under Site photos below.';
+
+  @override
+  String get pickDate => 'Pick a date';
+
+  @override
+  String get pickBoqItem => 'Link to BOQ item';
+
+  @override
+  String get searchBoq => 'Search BOQ items';
+
+  @override
+  String get unlinkBoq => 'Not linked to BOQ';
+
+  @override
+  String get quantityDone => 'Quantity done';
+
+  @override
+  String get quantityDoneHint => 'e.g. 20 m³ of PCC';
+
+  @override
+  String get sectionNotes => 'Next steps and notes';
+
+  @override
+  String photosAlreadyAttached(int count) {
+    return '$count already on the report';
+  }
+
+  @override
+  String photosLimit(int max) {
+    return 'Up to $max photos';
+  }
+
+  @override
+  String get photoNoLocation => 'Location unavailable';
+
+  @override
+  String get photoSavedWithoutLocation =>
+      'No GPS fix: the photo is kept and stamped \"location unavailable\".';
+
+  @override
+  String get photosRetryHint =>
+      'They upload by themselves when the connection allows.';
+
+  @override
+  String get photoNotUploaded => 'Photo not uploaded';
+
+  @override
+  String get dismiss => 'Dismiss';
+
+  @override
+  String get reportSavedPhotosUploading =>
+      'Report saved. Photos are uploading.';
+
+  @override
+  String get safetyReportSentPhotosUploading =>
+      'Safety report sent. Photos are uploading.';
+
+  @override
+  String get photosUploadFailed =>
+      'Some photos could not be uploaded yet. Retry from the report list.';
+
+  @override
+  String get sharePromptReport =>
+      'Your photos are saved with the report in RayERP. You can also share them to your site WhatsApp group.';
+
+  @override
+  String get unsentFormTitle => 'Keep this form?';
+
+  @override
+  String get unsentFormBody =>
+      'It has not been sent. Keep it as a draft to finish later, or discard it.';
+
+  @override
+  String get keepDraft => 'Keep draft';
+
+  @override
+  String get discardDraft => 'Discard';
+
+  @override
+  String get draftRestored => 'Your unsent draft was restored.';
+
+  @override
+  String get reportDetailTitle => 'Daily report';
+
+  @override
+  String get editReport => 'Edit report';
+
+  @override
+  String get wordSubmitted => 'Submitted';
+
+  @override
+  String get wordDraft => 'Draft';
+
+  @override
+  String get wordInvestigating => 'Under investigation';
+
+  @override
+  String get wordClosed => 'Closed';
+
+  @override
+  String get wordReceived => 'Received';
+
+  @override
+  String photoTakenAt(String time) {
+    return 'Taken $time';
+  }
+
+  @override
+  String incidentPhotoCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count photos',
+      one: '1 photo',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get cancelRequest => 'Cancel request';
+
+  @override
+  String get cancelRequestConfirm =>
+      'Withdraw this request? Management will no longer see it.';
+
+  @override
+  String get keepIt => 'No, keep it';
+
+  @override
+  String get requestCancelled => 'Request cancelled.';
+
+  @override
+  String get markReceived => 'Mark received';
+
+  @override
+  String get receivedNoteLabel =>
+      'Note (optional): what arrived, any shortfall';
+
+  @override
+  String get materialsMarkedReceived => 'Marked as received.';
+
+  @override
+  String receivedNoteLine(String note) {
+    return 'On receipt: $note';
+  }
+
+  @override
+  String get fixHighlighted => 'Fix the fields marked in red.';
+
+  @override
+  String get leaveBalanceTitle => 'Leave balance';
+
+  @override
+  String leaveBalanceLeft(String left, String total) {
+    return '$left of $total left';
+  }
+
+  @override
+  String leaveBalanceDetail(String used, String pending) {
+    return 'Used $used  |  Waiting $pending';
+  }
+
+  @override
+  String leaveDaysFraction(String count) {
+    return '$count days';
+  }
+
+  @override
+  String get halfDay => 'Half day';
+
+  @override
+  String get halfDayFirst => 'First half';
+
+  @override
+  String get halfDaySecond => 'Second half';
+
+  @override
+  String get halfDayFirstLabel => 'Half day (first half)';
+
+  @override
+  String get halfDaySecondLabel => 'Half day (second half)';
+
+  @override
+  String get leaveCounting => 'Counting leave days...';
+
+  @override
+  String leaveCharged(String days) {
+    return 'Leave days: $days';
+  }
+
+  @override
+  String leaveWeeklyOffsFree(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count weekly offs are not counted',
+      one: '1 weekly off is not counted',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String leaveHolidaysFree(String names) {
+    return 'Holidays not counted: $names';
+  }
+
+  @override
+  String get leaveAllDaysCount =>
+      'Weekly offs and holidays count as leave days.';
+
+  @override
+  String get leaveOnlyDaysOff =>
+      'These dates are all weekly offs or holidays. Choose working days.';
+
+  @override
+  String leaveOverBalance(String left) {
+    return 'This is more than the $left days left of this leave. Your manager decides.';
+  }
+
+  @override
+  String get leaveCountFailed =>
+      'Couldn\'t count the days now. They are counted when you send.';
+
+  @override
+  String get cancelLeave => 'Cancel leave';
+
+  @override
+  String get cancelLeaveTitle => 'Cancel this leave?';
+
+  @override
+  String get cancelLeaveBody =>
+      'Your manager will be told. You can apply again later.';
+
+  @override
+  String get keepLeave => 'Keep leave';
+
+  @override
+  String get leaveCancelled => 'Leave cancelled.';
+
+  @override
+  String get reasonOptional => 'Reason (optional)';
+
+  @override
+  String get selectForBulk => 'Select';
+
+  @override
+  String get selectAll => 'Select all';
+
+  @override
+  String get clearSelection => 'Clear';
+
+  @override
+  String selectedCount(int count) {
+    return '$count selected';
+  }
+
+  @override
+  String approveSelected(int count) {
+    return 'Approve ($count)';
+  }
+
+  @override
+  String rejectSelected(int count) {
+    return 'Reject ($count)';
+  }
+
+  @override
+  String rejectSelectedTitle(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Reject $count requests',
+      one: 'Reject 1 request',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String bulkDecided(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count requests decided.',
+      one: '1 request decided.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String bulkPartlyDecided(int done, int failed, String reason) {
+    return '$done decided, $failed not. $reason';
+  }
+
+  @override
+  String get noAttendanceToReview =>
+      'No check-ins waiting. New check-ins and attendance requests appear here.';
+
+  @override
+  String get noLeaveToReview => 'No leave requests waiting.';
+
+  @override
+  String get noMaterialsToReview => 'No material requests waiting.';
+
+  @override
+  String get noIncidentsToReview => 'No open safety reports.';
+
+  @override
+  String get teamOnLeave => 'On leave';
+
+  @override
+  String get teamOff => 'Off today';
+
+  @override
+  String get teamWeeklyOff => 'Weekly off';
+
+  @override
+  String teamHoliday(String name) {
+    return 'Holiday: $name';
+  }
+
+  @override
+  String get markAttendance => 'Mark attendance';
+
+  @override
+  String get correctAttendance => 'Correct';
+
+  @override
+  String markAttendanceFor(String name) {
+    return 'Mark attendance for $name';
+  }
+
+  @override
+  String correctAttendanceFor(String name) {
+    return 'Correct attendance for $name';
+  }
+
+  @override
+  String get teamMarkIntro =>
+      'For someone who can\'t mark it from their own phone. Another manager approves it.';
+
+  @override
+  String get teamMarkReasonHint =>
+      'Why you are marking it, e.g. phone not working';
+
+  @override
+  String get teamCorrectReasonHint =>
+      'What was wrong, e.g. forgot to check out';
+
+  @override
+  String get teamMarkSent => 'Saved. It goes to another manager for approval.';
+
+  @override
+  String get legendHoliday => 'Holiday';
+
+  @override
+  String get legendWeeklyOff => 'Weekly off';
+
+  @override
+  String get channelReminders => 'Attendance reminders';
+
+  @override
+  String get channelRemindersDescription => 'Check-in and check-out reminders';
+
+  @override
+  String get channelAlerts => 'Approvals and updates';
+
+  @override
+  String get channelAlertsDescription =>
+      'New approvals, leave decisions and announcements';
+
+  @override
+  String get removeAnnouncementTitle => 'Remove this announcement?';
+
+  @override
+  String get removeAnnouncementBody =>
+      'It is removed for everyone it was sent to.';
+
+  @override
+  String get announcementRemoved => 'Announcement removed.';
+
+  @override
+  String get audienceMyTeam => 'My team';
+
+  @override
+  String get announcementsHintTeamLeader =>
+      'Notices, and announcements to your team';
+
+  @override
+  String get roleRoot => 'Root (full access)';
+
+  @override
+  String get roleAdmin => 'Administrator';
+
+  @override
+  String get roleManager => 'Manager';
+
+  @override
+  String get roleEmployee => 'Employee';
+
+  @override
+  String get rolePending => 'Waiting for approval';
+
+  @override
+  String get currentPasswordWrong => 'The current password is wrong.';
+
+  @override
+  String get noEmployeeTitle => 'Account not linked to an employee';
+
+  @override
+  String get noEmployeeBody =>
+      'Attendance, leave and team tabs need an employee record. Ask HR to link your account.';
 }

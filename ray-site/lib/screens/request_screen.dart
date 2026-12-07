@@ -7,7 +7,14 @@ import '../widgets/attendance_widgets.dart';
 
 /// Attendance for a day the employee could not mark from the app. Always goes to manager approval.
 class RequestScreen extends StatefulWidget {
-  const RequestScreen({super.key});
+  const RequestScreen({super.key, this.day, this.checkIn, this.checkOut, this.notes, this.projectId});
+
+  /// Prefill from a check-in the server did not accept (see the Today screen).
+  final DateTime? day;
+  final DateTime? checkIn;
+  final DateTime? checkOut;
+  final String? notes;
+  final String? projectId;
 
   @override
   State<RequestScreen> createState() => _RequestScreenState();
@@ -25,6 +32,18 @@ class _RequestScreenState extends State<RequestScreen> {
   String _status = 'present';
   bool _busy = false;
   String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    final day = widget.day;
+    final checkIn = widget.checkIn;
+    final checkOut = widget.checkOut;
+    if (day != null) _day = DateUtils.dateOnly(day);
+    if (checkIn != null) _in = TimeOfDay.fromDateTime(checkIn);
+    if (checkIn != null || checkOut != null) _out = checkOut == null ? null : TimeOfDay.fromDateTime(checkOut);
+    if (widget.notes != null) _notes.text = widget.notes!;
+  }
 
   @override
   void dispose() {
@@ -73,6 +92,7 @@ class _RequestScreenState extends State<RequestScreen> {
             checkOut: out == null ? null : _at(out),
             status: _status,
             notes: _notes.text.trim(),
+            projectId: widget.projectId,
           );
       if (mounted) Navigator.pop(context, true);
     } on Exception catch (e) {

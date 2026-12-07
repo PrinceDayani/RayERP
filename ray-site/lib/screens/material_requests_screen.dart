@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../app_scope.dart';
@@ -5,8 +6,10 @@ import '../config/theme.dart';
 import '../l10n/l10n.dart';
 import '../models/project_ref.dart';
 import '../models/site_records.dart';
+import '../services/attendance_service.dart';
 import '../utils/errors.dart';
 import '../widgets/attendance_widgets.dart';
+import '../widgets/site_form_widgets.dart';
 import '../widgets/ui.dart';
 
 class MaterialRequestCard extends StatelessWidget {
@@ -39,7 +42,7 @@ class MaterialRequestCard extends StatelessWidget {
                   StatusChip(label: l10n.urgent, color: AppTheme.absent, icon: Icons.priority_high),
                   const SizedBox(width: 6),
                 ],
-                StatusChip(label: statusWord(l10n, request.status), color: AppTheme.forApproval(request.status)),
+                StatusChip(label: statusWord(l10n, request.status), color: siteStatusColor(request.status)),
               ],
             ),
             const SizedBox(height: 10),
@@ -78,6 +81,10 @@ class MaterialRequestCard extends StatelessWidget {
                 style: muted,
               ),
             ],
+            if (request.receivedNote != null && request.receivedNote!.isNotEmpty) ...[
+              const SizedBox(height: 6),
+              Text(l10n.receivedNoteLine(request.receivedNote!), style: muted),
+            ],
             if (actions != null) ...[const SizedBox(height: 12), actions!],
           ],
         ),
@@ -86,8 +93,98 @@ class MaterialRequestCard extends StatelessWidget {
   }
 }
 
-class MaterialRequestsScreen extends StatelessWidget {
+/// The caller's own requests: withdraw one still pending, confirm delivery of an approved one.
+class MaterialRequestsScreen extends StatefulWidget {
   const MaterialRequestsScreen({super.key});
+
+  @override
+  State<MaterialRequestsScreen> createState() => _MaterialRequestsScreenState();
+}
+
+class _MaterialRequestsScreenState extends State<MaterialRequestsScreen> {
+  final Set<String> _busy = {};
+
+  Future<void> _act(MaterialRequest request, Future<void> Function() action, String done) async {
+    final l10n = context.l10n;
+    if (!_busy.add(request.id)) return;
+    setState(() {});
+    try {
+      await action();
+      AppScope.showMessage(done);
+    } on Exception catch (e) {
+      AppScope.showMessage(describeError(l10n, e));
+    } finally {
+      _busy.remove(request.id);
+      if (mounted) setState(() {});
+    }
+  }
+
+  Future<void> _cancel(MaterialRequest request) async {
+    final l10n = context.l10n;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(l10n.cancelRequest),
+        content: Text(l10n.cancelRequestConfirm),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: Text(l10n.keepIt)),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            style: FilledButton.styleFrom(backgroundColor: AppTheme.absent),
+            child: Text(l10n.cancelRequest),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final scope = AppScope.of(context);
+    await _act(request, () => scope.siteRequests.cancelMaterialRequest(request.id), l10n.requestCancelled);
+  }
+
+  Future<void> _received(MaterialRequest request) async {
+    final l10n = context.l10n;
+    final note = await askForText(
+      context,
+      title: l10n.markReceived,
+      label: l10n.receivedNoteLabel,
+      confirm: l10n.markReceived,
+      required: false,
+    );
+    if (note == null || !mounted) return;
+    final scope = AppScope.of(context);
+    await _act(request, () => scope.siteRequests.markMaterialsReceived(request.id, note: note),
+        l10n.materialsMarkedReceived);
+  }
+
+  Widget? _actions(AppLocalizations l10n, MaterialRequest request) {
+    final busy = _busy.contains(request.id);
+    if (request.cancellable) {
+      return Align(
+        alignment: Alignment.centerRight,
+        child: OutlinedButton.icon(
+          onPressed: busy ? null : () => _cancel(request),
+          style: OutlinedButton.styleFrom(foregroundColor: AppTheme.absent),
+          icon: busy
+              ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2))
+              : const Icon(Icons.cancel_outlined),
+          label: Text(l10n.cancelRequest),
+        ),
+      );
+    }
+    if (request.receivable) {
+      return Align(
+        alignment: Alignment.centerRight,
+        child: FilledButton.icon(
+          onPressed: busy ? null : () => _received(request),
+          icon: busy
+              ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2))
+              : const Icon(Icons.inventory_outlined),
+          label: Text(l10n.markReceived),
+        ),
+      );
+    }
+    return null;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -106,7 +203,7 @@ class MaterialRequestsScreen extends StatelessWidget {
         emptyIcon: Icons.inventory_2_outlined,
         emptyText: l10n.noMaterialRequests,
         bottomPadding: 96,
-        itemBuilder: (context, request) => MaterialRequestCard(request: request),
+        itemBuilder: (context, request) => MaterialRequestCard(request: request, actions: _actions(l10n, request)),
       ),
     );
   }
@@ -122,6 +219,7 @@ class MaterialReviewView extends StatefulWidget {
 
 class _MaterialReviewViewState extends State<MaterialReviewView> {
   late final AppScope _scope = AppScope.of(context);
+  final Set<String> _busy = {};
   String _status = 'pending';
   bool _canDecide = false;
 
@@ -138,22 +236,28 @@ class _MaterialReviewViewState extends State<MaterialReviewView> {
       note = await askForText(context, title: l10n.rejectRequest, label: l10n.reason, confirm: l10n.reject);
       if (note == null) return;
     }
+    if (!_busy.add(request.id)) return;
+    setState(() {});
     try {
       await _scope.siteRequests.decideMaterialRequest(request.id, action, note: note);
       const outcome = {'approve': 'approved', 'reject': 'rejected', 'fulfil': 'fulfilled'};
       AppScope.showMessage(statusWord(l10n, outcome[action]!));
     } on Exception catch (e) {
       AppScope.showMessage(describeError(l10n, e));
+    } finally {
+      _busy.remove(request.id);
+      if (mounted) setState(() {});
     }
   }
 
   Widget? _actions(AppLocalizations l10n, MaterialRequest request) {
     if (!_canDecide) return null;
+    final busy = _busy.contains(request.id);
     if (request.status == 'approved') {
       return Align(
         alignment: Alignment.centerRight,
         child: FilledButton.icon(
-          onPressed: () => _decide(request, 'fulfil'),
+          onPressed: busy ? null : () => _decide(request, 'fulfil'),
           icon: const Icon(Icons.local_shipping_outlined),
           label: Text(l10n.markFulfilled),
         ),
@@ -164,7 +268,7 @@ class _MaterialReviewViewState extends State<MaterialReviewView> {
       children: [
         Expanded(
           child: OutlinedButton.icon(
-            onPressed: () => _decide(request, 'reject'),
+            onPressed: busy ? null : () => _decide(request, 'reject'),
             style: OutlinedButton.styleFrom(foregroundColor: AppTheme.absent),
             icon: const Icon(Icons.close),
             label: Text(l10n.reject),
@@ -173,7 +277,7 @@ class _MaterialReviewViewState extends State<MaterialReviewView> {
         const SizedBox(width: 12),
         Expanded(
           child: FilledButton.icon(
-            onPressed: () => _decide(request, 'approve'),
+            onPressed: busy ? null : () => _decide(request, 'approve'),
             icon: const Icon(Icons.check),
             label: Text(l10n.approve),
           ),
@@ -190,14 +294,14 @@ class _MaterialReviewViewState extends State<MaterialReviewView> {
       load: _load,
       refreshOn: _scope.siteRequests.revision,
       emptyIcon: Icons.inventory_2_outlined,
-      emptyText: l10n.nothingToReview,
+      emptyText: l10n.noMaterialsToReview,
       header: Padding(
         padding: const EdgeInsets.only(bottom: 12),
         child: SingleChildScrollView(
           scrollDirection: Axis.horizontal,
           child: Row(
             children: [
-              for (final s in const ['pending', 'approved', 'fulfilled', 'rejected'])
+              for (final s in materialReviewStatuses)
                 Padding(
                   padding: const EdgeInsets.only(right: 8),
                   child: ChoiceChip(
@@ -240,6 +344,9 @@ class _NewMaterialRequestScreenState extends State<NewMaterialRequestScreen> {
   final _formKey = GlobalKey<FormState>();
   final List<_ItemRow> _items = [_ItemRow()];
   final _notes = TextEditingController();
+
+  /// Idempotency-Key of this request, reused by every retry of the form.
+  final _requestId = AttendanceService.newRequestId();
   List<ProjectRef> _projects = const [];
   String? _projectId;
   DateTime? _neededBy;
@@ -266,8 +373,9 @@ class _NewMaterialRequestScreenState extends State<NewMaterialRequestScreen> {
     try {
       final projects = await _scope.reports.myProjects();
       if (mounted) setState(() => _projects = projects);
-    } on Exception {
+    } on Exception catch (e) {
       // The project is optional; without the list the request is sent without one.
+      if (kDebugMode) debugPrint('Projects not loaded for the material request: $e');
     }
   }
 
@@ -284,7 +392,7 @@ class _NewMaterialRequestScreenState extends State<NewMaterialRequestScreen> {
 
   Future<void> _submit() async {
     final l10n = context.l10n;
-    if (!_formKey.currentState!.validate()) return;
+    if (_busy || !_formKey.currentState!.validate()) return;
     setState(() {
       _busy = true;
       _error = null;
@@ -303,6 +411,7 @@ class _NewMaterialRequestScreenState extends State<NewMaterialRequestScreen> {
         neededBy: _neededBy,
         urgent: _urgent,
         notes: _notes.text.trim(),
+        requestId: _requestId,
       );
       AppScope.showMessage(l10n.requestSentToManagement);
       if (mounted) Navigator.pop(context);

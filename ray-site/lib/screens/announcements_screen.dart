@@ -66,7 +66,26 @@ class AnnouncementsScreen extends StatefulWidget {
 
 class _AnnouncementsScreenState extends State<AnnouncementsScreen> {
   late final AppScope _scope = AppScope.of(context);
+  final Set<String> _deleting = {};
   bool _canAnnounce = false;
+
+  /// A team leader (not management) announces to their own team only.
+  bool _leadsTeam = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadRole();
+  }
+
+  Future<void> _loadRole() async {
+    try {
+      final role = await _scope.team.myRole();
+      if (mounted) setState(() => _leadsTeam = !role.isManagement && role.tier == 'team_leader');
+    } on Exception {
+      return;
+    }
+  }
 
   Future<Paged<Announcement>> _load(int page) async {
     final result = await _scope.siteRequests.announcements(page: page);
@@ -76,23 +95,43 @@ class _AnnouncementsScreenState extends State<AnnouncementsScreen> {
 
   Future<void> _delete(Announcement item) async {
     final l10n = context.l10n;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(l10n.removeAnnouncementTitle),
+        content: Text(l10n.removeAnnouncementBody),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: Text(l10n.cancel)),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: AppTheme.absent),
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(l10n.remove),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted || _deleting.contains(item.id)) return;
+    setState(() => _deleting.add(item.id));
     try {
       await _scope.siteRequests.deleteAnnouncement(item.id);
+      AppScope.showMessage(l10n.announcementRemoved);
     } on Exception catch (e) {
       AppScope.showMessage(describeError(l10n, e));
+    } finally {
+      if (mounted) setState(() => _deleting.remove(item.id));
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final me = _scope.session.user!.name;
+    final ownTeamOnly = !_canAnnounce && _leadsTeam;
     return Scaffold(
       appBar: AppBar(title: Text(l10n.announcements)),
-      floatingActionButton: _canAnnounce
+      floatingActionButton: _canAnnounce || ownTeamOnly
           ? FloatingActionButton.extended(
               onPressed: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(builder: (_) => const ComposeAnnouncementScreen()),
+                MaterialPageRoute<void>(builder: (_) => ComposeAnnouncementScreen(ownTeamOnly: ownTeamOnly)),
               ),
               icon: const Icon(Icons.campaign),
               label: Text(l10n.newAnnouncement),
@@ -106,7 +145,7 @@ class _AnnouncementsScreenState extends State<AnnouncementsScreen> {
         bottomPadding: 96,
         itemBuilder: (context, item) => AnnouncementCard(
           item: item,
-          onDelete: _canAnnounce && item.author == me ? () => _delete(item) : null,
+          onDelete: item.canDelete && !_deleting.contains(item.id) ? () => _delete(item) : null,
         ),
       ),
     );
@@ -114,7 +153,10 @@ class _AnnouncementsScreenState extends State<AnnouncementsScreen> {
 }
 
 class ComposeAnnouncementScreen extends StatefulWidget {
-  const ComposeAnnouncementScreen({super.key});
+  const ComposeAnnouncementScreen({super.key, this.ownTeamOnly = false});
+
+  /// A team leader's announcement: always to the people reporting to them.
+  final bool ownTeamOnly;
 
   @override
   State<ComposeAnnouncementScreen> createState() => _ComposeAnnouncementScreenState();
@@ -134,7 +176,12 @@ class _ComposeAnnouncementScreenState extends State<ComposeAnnouncementScreen> {
   @override
   void initState() {
     super.initState();
-    _loadTeams();
+    if (widget.ownTeamOnly) {
+      _toTeam = true;
+      _teamLeader = _scope.session.user!.id;
+    } else {
+      _loadTeams();
+    }
   }
 
   @override
@@ -187,20 +234,27 @@ class _ComposeAnnouncementScreenState extends State<ComposeAnnouncementScreen> {
         child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            SegmentedButton<bool>(
-              segments: [
-                ButtonSegment(value: false, icon: const Icon(Icons.public), label: Text(l10n.audienceEveryone)),
-                ButtonSegment(value: true, icon: const Icon(Icons.groups_outlined), label: Text(l10n.audienceOneTeam)),
-              ],
-              selected: {_toTeam},
-              onSelectionChanged: teams.isEmpty && !_toTeam ? null : (s) => setState(() => _toTeam = s.first),
-            ),
-            if (_teams != null && teams.isEmpty)
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Text(l10n.noTeamLeaders, style: Theme.of(context).textTheme.bodySmall),
+            if (widget.ownTeamOnly)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: StatusChip(label: l10n.audienceMyTeam, color: AppTheme.halfDay, icon: Icons.groups_outlined),
+              )
+            else ...[
+              SegmentedButton<bool>(
+                segments: [
+                  ButtonSegment(value: false, icon: const Icon(Icons.public), label: Text(l10n.audienceEveryone)),
+                  ButtonSegment(value: true, icon: const Icon(Icons.groups_outlined), label: Text(l10n.audienceOneTeam)),
+                ],
+                selected: {_toTeam},
+                onSelectionChanged: teams.isEmpty && !_toTeam ? null : (s) => setState(() => _toTeam = s.first),
               ),
-            if (_toTeam) ...[
+              if (_teams != null && teams.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(l10n.noTeamLeaders, style: Theme.of(context).textTheme.bodySmall),
+                ),
+            ],
+            if (_toTeam && !widget.ownTeamOnly) ...[
               const SizedBox(height: 16),
               DropdownButtonFormField<String>(
                 initialValue: _teamLeader,

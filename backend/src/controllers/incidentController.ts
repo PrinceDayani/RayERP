@@ -58,8 +58,22 @@ const reviewableFilter = async (viewer: Awaited<ReturnType<typeof loadViewer>>) 
   return { reportedBy: users === 'all' ? { $ne: viewer.userId } : { $in: users.filter(u => u !== viewer.userId) } };
 };
 
+// A repeat with the same Idempotency-Key returns the incident the first attempt created (200).
 export const reportIncident = async (req: Request, res: Response) => {
   try {
+    const requestId = req.get('Idempotency-Key') ?? req.body.clientRequestId;
+    if (requestId !== undefined && (typeof requestId !== 'string' || !REQUEST_ID.test(requestId))) {
+      return res.status(400).json({ success: false, message: 'Idempotency-Key must be 16-64 letters, digits, dashes or underscores' });
+    }
+    const replay = async () => {
+      const earlier = requestId
+        ? await SafetyIncident.findOne({ reportedBy: req.user._id, clientRequestId: requestId }).populate(POPULATE)
+        : null;
+      if (earlier) res.json({ success: true, data: earlier });
+      return !!earlier;
+    };
+    if (await replay()) return;
+
     const { category, severity, description, occurredAt, project } = req.body;
     if (!INCIDENT_CATEGORIES.includes(category)) {
       return res.status(400).json({ success: false, message: `category must be one of ${INCIDENT_CATEGORIES.join(', ')}` });
@@ -83,15 +97,23 @@ export const reportIncident = async (req: Request, res: Response) => {
       return res.status(400).json({ success: false, message: 'Invalid project id' });
     }
 
-    const incident = await SafetyIncident.create({
-      reportedBy: req.user._id,
-      project: project || undefined,
-      category,
-      severity,
-      description: description.trim().slice(0, 2000),
-      occurredAt: new Date(Math.min(when.getTime(), now)),
-      location
-    });
+    let incident;
+    try {
+      incident = await SafetyIncident.create({
+        reportedBy: req.user._id,
+        project: project || undefined,
+        category,
+        severity,
+        description: description.trim().slice(0, 2000),
+        occurredAt: new Date(Math.min(when.getTime(), now)),
+        location,
+        clientRequestId: requestId
+      });
+    } catch (error: any) {
+      // A concurrent copy of this request got there first.
+      if (error?.code === 11000 && error?.keyPattern?.clientRequestId && (await replay())) return;
+      throw error;
+    }
     await incident.populate(POPULATE);
 
     // Escalate to the reporter's leader and management; serious ones are urgent.

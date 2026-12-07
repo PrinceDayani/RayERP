@@ -1,6 +1,8 @@
 import mongoose, { Document, Schema } from 'mongoose';
 
-export const MATERIAL_REQUEST_STATUSES = ['pending', 'approved', 'rejected', 'fulfilled'] as const;
+// pending -> approved -> fulfilled (management) -> received (requester confirms delivery on site).
+// The requester may cancel while pending, or confirm receipt once approved or fulfilled.
+export const MATERIAL_REQUEST_STATUSES = ['pending', 'approved', 'rejected', 'fulfilled', 'cancelled', 'received'] as const;
 export const MATERIAL_REQUEST_PRIORITIES = ['normal', 'urgent'] as const;
 
 export interface IMaterialItem {
@@ -21,6 +23,10 @@ export interface IMaterialRequest extends Document {
   decidedBy?: mongoose.Types.ObjectId;
   decidedAt?: Date;
   decisionNote?: string;
+  cancelledAt?: Date;
+  receivedAt?: Date;
+  receivedNote?: string;
+  clientRequestId?: string;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -44,10 +50,16 @@ const materialRequestSchema = new Schema<IMaterialRequest>({
   status: { type: String, enum: MATERIAL_REQUEST_STATUSES, default: 'pending' },
   decidedBy: { type: Schema.Types.ObjectId, ref: 'User' },
   decidedAt: Date,
-  decisionNote: { type: String, trim: true, maxlength: 500 }
+  decisionNote: { type: String, trim: true, maxlength: 500 },
+  cancelledAt: Date,
+  receivedAt: Date,
+  receivedNote: { type: String, trim: true, maxlength: 500 },
+  // Retry key the field app sends with a request, so a resend after a lost reply is not a second request.
+  clientRequestId: { type: String, maxlength: 64 }
 }, { timestamps: true });
 
 materialRequestSchema.index({ requestedBy: 1, createdAt: -1 });
 materialRequestSchema.index({ status: 1, createdAt: -1 });
+materialRequestSchema.index({ clientRequestId: 1 }, { unique: true, sparse: true });
 
 export default mongoose.model<IMaterialRequest>('MaterialRequest', materialRequestSchema);

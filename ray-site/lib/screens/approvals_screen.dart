@@ -6,78 +6,258 @@ import '../config/theme.dart';
 import '../l10n/l10n.dart';
 import '../models/attendance_record.dart';
 import '../models/leave.dart';
+import '../models/site_records.dart';
+import '../models/timesheet.dart';
 import '../utils/errors.dart';
 import '../widgets/attendance_widgets.dart';
+import '../widgets/review_queue.dart';
 import '../widgets/ui.dart';
 import 'incidents_screen.dart';
 import 'leave_screen.dart';
 import 'material_requests_screen.dart';
+import 'team_work_hours_view.dart';
+import 'timesheet_screen.dart' show timesheetErrorText;
 
-/// Everything waiting on a team leader or management, one tab per kind.
-class ApprovalsScreen extends StatelessWidget {
-  const ApprovalsScreen({super.key});
+/// Everything waiting on a team leader or management, one tab per kind with its pending count.
+/// Counts refresh after decisions, on switching tabs, when the app comes back to the foreground
+/// and when a new notification arrives; the attendance and leave queues reload with them.
+class ApprovalsScreen extends StatefulWidget {
+  const ApprovalsScreen({super.key, this.initialTab = attendanceTab});
+
+  static const attendanceTab = 0;
+  static const leaveTab = 2;
+
+  final int initialTab;
+
+  @override
+  State<ApprovalsScreen> createState() => _ApprovalsScreenState();
+}
+
+class _ApprovalsScreenState extends State<ApprovalsScreen> with SingleTickerProviderStateMixin {
+  late final AppScope _scope = AppScope.of(context);
+  late final TabController _tabs = TabController(length: 5, vsync: this, initialIndex: widget.initialTab);
+  late final AppLifecycleListener _lifecycle;
+
+  /// Bumped on resume and on a new notification.
+  final _arrivals = ValueNotifier(0);
+  late final Listenable _changes = Listenable.merge([
+    _scope.attendance.revision,
+    _scope.timesheets.revision,
+    _scope.leaves.revision,
+    _scope.siteRequests.revision,
+  ]);
+  late final Listenable _attendanceRefresh = Listenable.merge([_scope.attendance.revision, _arrivals]);
+  late final Listenable _leaveRefresh = Listenable.merge([_scope.leaves.revision, _arrivals]);
+  List<int?> _counts = const [null, null, null, null, null];
+  int _countsRequest = 0;
+  int _unread = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _lifecycle = AppLifecycleListener(onResume: _refreshAll);
+    _tabs.addListener(_onTab);
+    _changes.addListener(_loadCounts);
+    _arrivals.addListener(_loadCounts);
+    _unread = _scope.notifications.unread.value;
+    _scope.notifications.unread.addListener(_onUnread);
+    _loadCounts();
+    _askForNotificationsOnce();
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    _tabs.dispose();
+    _changes.removeListener(_loadCounts);
+    _scope.notifications.unread.removeListener(_onUnread);
+    _arrivals.dispose();
+    super.dispose();
+  }
+
+  void _refreshAll() => _arrivals.value++;
+
+  void _onTab() {
+    if (!_tabs.indexIsChanging) _loadCounts();
+  }
+
+  void _onUnread() {
+    final unread = _scope.notifications.unread.value;
+    if (unread > _unread) _refreshAll();
+    _unread = unread;
+  }
+
+  Future<void> _loadCounts() async {
+    final request = ++_countsRequest;
+    Future<int?> count(Future<int?> Function() read) async {
+      try {
+        return await read();
+      } on Exception {
+        return null;
+      }
+    }
+
+    final counts = await Future.wait([
+      count(() async => (await _scope.attendance.pending()).total),
+      count(() async => (await _scope.timesheets.teamWeeks(status: 'submitted')).total),
+      count(() async => (await _scope.leaves.pending()).total),
+      // Team leaders see their team's material requests read-only; only those who decide get a count.
+      count(() async {
+        final review = await _scope.siteRequests.materialRequestsToReview();
+        return review.canDecide ? review.page.total : null;
+      }),
+      count(() async => (await _scope.siteRequests.incidentsToReview()).total),
+    ]);
+    if (mounted && request == _countsRequest) setState(() => _counts = counts);
+  }
+
+  /// Reviewers who never check in are otherwise never asked, and alerts for new requests would stay
+  /// silent. Asked once per person.
+  Future<void> _askForNotificationsOnce() async {
+    final settings = _scope.settings;
+    if (settings.notificationsAsked) return;
+    await settings.update(askedForNotifications: true);
+    try {
+      final allowed = await _scope.reminders.requestPermission();
+      if (!allowed && mounted) AppScope.showMessage(context.l10n.notificationsDenied);
+    } on Exception {
+      // Notifications are not available on this device; there is nothing to ask.
+    }
+  }
+
+  Tab _tab(IconData icon, String label, int? count) => Tab(
+        icon: Icon(icon, size: 20),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(label),
+            if (count != null && count > 0) ...[
+              const SizedBox(width: 6),
+              Badge(backgroundColor: AppTheme.brand, label: Text(count > 99 ? '99+' : '$count')),
+            ],
+          ],
+        ),
+      );
 
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    return DefaultTabController(
-      length: 4,
-      child: Column(
-        children: [
-          Material(
-            color: Colors.white,
-            child: TabBar(
-              isScrollable: true,
-              tabAlignment: TabAlignment.start,
-              tabs: [
-                Tab(icon: const Icon(Icons.fact_check_outlined, size: 20), text: l10n.tabAttendance),
-                Tab(icon: const Icon(Icons.beach_access_outlined, size: 20), text: l10n.tabLeave),
-                Tab(icon: const Icon(Icons.inventory_2_outlined, size: 20), text: l10n.tabMaterials),
-                Tab(icon: const Icon(Icons.health_and_safety_outlined, size: 20), text: l10n.tabSafety),
-              ],
-            ),
+    return Column(
+      children: [
+        Material(
+          color: Colors.white,
+          child: TabBar(
+            controller: _tabs,
+            isScrollable: true,
+            tabAlignment: TabAlignment.start,
+            tabs: [
+              _tab(Icons.fact_check_outlined, l10n.tabAttendance, _counts[0]),
+              _tab(Icons.schedule_outlined, l10n.tsTabApprovals, _counts[1]),
+              _tab(Icons.beach_access_outlined, l10n.tabLeave, _counts[2]),
+              _tab(Icons.inventory_2_outlined, l10n.tabMaterials, _counts[3]),
+              _tab(Icons.health_and_safety_outlined, l10n.tabSafety, _counts[4]),
+            ],
           ),
-          const Expanded(
-            child: TabBarView(
-              children: [AttendanceApprovalsView(), LeaveApprovalsView(), MaterialReviewView(), IncidentReviewView()],
-            ),
+        ),
+        Expanded(
+          child: TabBarView(
+            controller: _tabs,
+            children: [
+              AttendanceApprovalsView(refreshOn: _attendanceRefresh),
+              const TimesheetApprovalsView(),
+              LeaveApprovalsView(refreshOn: _leaveRefresh),
+              const MaterialReviewView(),
+              const IncidentReviewView(),
+            ],
           ),
-        ],
-      ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Weeks the team has submitted and that wait for a decision. Each card opens the week's days;
+/// Approve and Reject work from the card or from the week.
+class TimesheetApprovalsView extends StatefulWidget {
+  const TimesheetApprovalsView({super.key});
+
+  @override
+  State<TimesheetApprovalsView> createState() => _TimesheetApprovalsViewState();
+}
+
+class _TimesheetApprovalsViewState extends State<TimesheetApprovalsView> {
+  late final AppScope _scope = AppScope.of(context);
+  final Set<String> _deciding = {};
+
+  Future<void> _decide(TimesheetWeek week, {required bool approve}) async {
+    final l10n = context.l10n;
+    final id = week.id;
+    if (id == null) return;
+    String? reason;
+    if (!approve) {
+      reason = await askRejectReason(context);
+      if (reason == null || !mounted) return;
+    }
+    setState(() => _deciding.add(id));
+    try {
+      // The decision bumps the service revision, which reloads this list.
+      await _scope.timesheets.decide(id, approve: approve, reason: reason);
+      AppScope.showMessage(approve ? l10n.tsApproved : l10n.tsRejected);
+    } on Exception catch (e) {
+      AppScope.showMessage(timesheetErrorText(l10n, e, saving: true));
+    } finally {
+      if (mounted) setState(() => _deciding.remove(id));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    return PagedList<TimesheetWeek>(
+      load: (page) => _scope.timesheets.teamWeeks(status: 'submitted', page: page),
+      refreshOn: _scope.timesheets.revision,
+      emptyIcon: Icons.schedule_outlined,
+      emptyText: l10n.tsNothingSubmitted,
+      itemBuilder: (context, week) {
+        final busy = _deciding.contains(week.id);
+        return TeamWeekCard(
+          week: week,
+          showWeek: true,
+          onTap: busy ? null : () => openTeamWeek(context, week),
+          footer: DecisionButtons(
+            busy: busy,
+            onApprove: () => _decide(week, approve: true),
+            onReject: () => _decide(week, approve: false),
+          ),
+        );
+      },
     );
   }
 }
 
 class LeaveApprovalsView extends StatelessWidget {
-  const LeaveApprovalsView({super.key});
+  const LeaveApprovalsView({super.key, this.refreshOn});
 
-  Future<void> _decide(BuildContext context, LeaveRecord leave, {required bool approve}) async {
-    final l10n = context.l10n;
-    final scope = AppScope.of(context);
-    String? reason;
-    if (!approve) {
-      reason = await askForText(context, title: l10n.rejectLeave, label: l10n.reason, hint: l10n.shownToEmployee, confirm: l10n.reject);
-      if (reason == null) return;
-    }
-    try {
-      await scope.leaves.decide(leave.id, approve: approve, reason: reason);
-      AppScope.showMessage(approve ? l10n.leaveApproved : l10n.leaveRejected);
-    } on Exception catch (e) {
-      AppScope.showMessage(describeError(l10n, e));
-    }
-  }
+  /// Reloads the queue; the leave service's revision when not given.
+  final Listenable? refreshOn;
 
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final scope = AppScope.of(context);
     final theme = Theme.of(context);
-    return PagedList<LeaveRecord>(
+    return ReviewQueue<LeaveRecord>(
       load: (page) => scope.leaves.pending(page: page),
-      refreshOn: scope.leaves.revision,
+      idOf: (leave) => leave.id,
+      decideOne: (leave, {required approve, reason}) => scope.leaves.decide(leave.id, approve: approve, reason: reason),
+      decideMany: scope.leaves.decideMany,
+      refreshOn: refreshOn ?? scope.leaves.revision,
       emptyIcon: Icons.beach_access_outlined,
-      emptyText: l10n.nothingToReview,
-      itemBuilder: (context, leave) => Card(
+      emptyText: l10n.noLeaveToReview,
+      approvedText: l10n.leaveApproved,
+      rejectedText: l10n.leaveRejected,
+      rejectTitle: l10n.rejectLeave,
+      itemBuilder: (context, leave, state) => Card(
         child: Padding(
           padding: const EdgeInsets.all(16),
           child: Column(
@@ -89,35 +269,11 @@ class LeaveApprovalsView extends StatelessWidget {
                 style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
               ),
               const SizedBox(height: 6),
-              Text('${leaveTypeLabel(l10n, leave.leaveType)}  |  ${l10n.leaveDays(leave.totalDays)}'),
-              Text(
-                leave.startDay == leave.endDay
-                    ? formatDay(leave.startDay)
-                    : '${formatDay(leave.startDay)}  -  ${formatDay(leave.endDay)}',
-                style: theme.textTheme.bodySmall,
-              ),
+              Text(leaveSummary(l10n, leave)),
+              Text(leaveRange(leave), style: theme.textTheme.bodySmall),
               if (leave.reason.isNotEmpty) ...[const SizedBox(height: 6), Text(leave.reason, style: theme.textTheme.bodySmall)],
               const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: () => _decide(context, leave, approve: false),
-                      style: OutlinedButton.styleFrom(foregroundColor: AppTheme.absent),
-                      icon: const Icon(Icons.close),
-                      label: Text(l10n.reject),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: FilledButton.icon(
-                      onPressed: () => _decide(context, leave, approve: true),
-                      icon: const Icon(Icons.check),
-                      label: Text(l10n.approve),
-                    ),
-                  ),
-                ],
-              ),
+              ReviewButtons(state: state),
             ],
           ),
         ),
@@ -126,167 +282,43 @@ class LeaveApprovalsView extends StatelessWidget {
   }
 }
 
-class AttendanceApprovalsView extends StatefulWidget {
-  const AttendanceApprovalsView({super.key});
+class AttendanceApprovalsView extends StatelessWidget {
+  const AttendanceApprovalsView({super.key, this.refreshOn});
 
-  @override
-  State<AttendanceApprovalsView> createState() => _AttendanceApprovalsViewState();
-}
-
-class _AttendanceApprovalsViewState extends State<AttendanceApprovalsView> {
-  late final AppScope _scope = AppScope.of(context);
-  final List<AttendanceRecord> _items = [];
-  final Set<String> _deciding = {};
-  int _page = 0;
-  int _total = 0;
-  bool _hasMore = false;
-  bool _loading = true;
-  bool _loadingMore = false;
-  int _decidedSinceLoad = 0;
-  Object? _error;
-
-  @override
-  void initState() {
-    super.initState();
-    _reload();
-  }
-
-  Future<void> _reload() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
-    try {
-      final page = await _scope.attendance.pending();
-      if (!mounted) return;
-      setState(() {
-        _items
-          ..clear()
-          ..addAll(page.records);
-        _page = page.page;
-        _total = page.total;
-        _hasMore = page.hasMore;
-        _decidedSinceLoad = 0;
-      });
-    } on Exception catch (e) {
-      if (mounted) setState(() => _error = e);
-    } finally {
-      if (mounted) setState(() => _loading = false);
-    }
-  }
-
-  Future<void> _loadMore() async {
-    // Decisions shrink the server-side queue, so the next page offset would skip records.
-    if (_decidedSinceLoad > 0) return _reload();
-    final l10n = context.l10n;
-    setState(() => _loadingMore = true);
-    try {
-      final page = await _scope.attendance.pending(page: _page + 1);
-      if (!mounted) return;
-      final known = _items.map((r) => r.id).toSet();
-      setState(() {
-        _items.addAll(page.records.where((r) => !known.contains(r.id)));
-        _page = page.page;
-        _total = page.total;
-        _hasMore = page.hasMore;
-      });
-    } on Exception catch (e) {
-      AppScope.showMessage(describeError(l10n, e));
-    } finally {
-      if (mounted) setState(() => _loadingMore = false);
-    }
-  }
-
-  Future<void> _decide(AttendanceRecord record, {required bool approve}) async {
-    final l10n = context.l10n;
-    String? reason;
-    if (!approve) {
-      reason = await showDialog<String>(context: context, builder: (_) => const _RejectDialog());
-      if (reason == null) return;
-    }
-    setState(() => _deciding.add(record.id));
-    try {
-      await _scope.attendance.decide(record.id, approve: approve, reason: reason);
-      if (!mounted) return;
-      setState(() {
-        _items.removeWhere((r) => r.id == record.id);
-        _total = _total > 0 ? _total - 1 : 0;
-        _decidedSinceLoad++;
-      });
-      AppScope.showMessage(approve ? l10n.attendanceApproved : l10n.attendanceRejected);
-    } on Exception catch (e) {
-      AppScope.showMessage(describeError(l10n, e));
-    } finally {
-      if (mounted) setState(() => _deciding.remove(record.id));
-    }
-  }
+  /// Reloads the queue; the attendance service's revision when not given.
+  final Listenable? refreshOn;
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final l10n = context.l10n;
-    final muted = theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant);
-
-    Widget body;
-    if (_loading && _items.isEmpty) {
-      body = const Padding(padding: EdgeInsets.all(32), child: Center(child: CircularProgressIndicator()));
-    } else if (_error != null && _items.isEmpty) {
-      body = ErrorRetry(message: describeError(l10n, _error!), onRetry: _reload);
-    } else if (_items.isEmpty) {
-      body = Padding(
-        padding: const EdgeInsets.all(32),
-        child: Column(
-          children: [
-            Icon(Icons.task_alt, size: 48, color: theme.colorScheme.primary),
-            const SizedBox(height: 12),
-            Text(l10n.nothingToReview, textAlign: TextAlign.center, style: muted),
-          ],
-        ),
-      );
-    } else {
-      body = Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(l10n.pendingCount(_total), style: theme.textTheme.titleSmall),
-          const SizedBox(height: 12),
-          for (final record in _items)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: _PendingCard(
-                record: record,
-                busy: _deciding.contains(record.id),
-                onApprove: () => _decide(record, approve: true),
-                onReject: () => _decide(record, approve: false),
-              ),
-            ),
-          if (_hasMore)
-            Center(
-              child: _loadingMore
-                  ? const CircularProgressIndicator()
-                  : OutlinedButton(onPressed: _loadMore, child: Text(l10n.loadMore)),
-            ),
-        ],
-      );
-    }
-
-    return RefreshIndicator(
-      onRefresh: _reload,
-      child: ListView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.all(16),
-        children: [body],
-      ),
+    final scope = AppScope.of(context);
+    return ReviewQueue<AttendanceRecord>(
+      load: (page) async {
+        final pending = await scope.attendance.pending(page: page);
+        return Paged(items: pending.records, page: pending.page, total: pending.total, limit: pending.limit);
+      },
+      idOf: (record) => record.id,
+      decideOne: (record, {required approve, reason}) => scope.attendance.decide(record.id, approve: approve, reason: reason),
+      decideMany: (ids, {required approve, reason}) async {
+        final outcome = await scope.team.decideAttendance(ids, approve: approve, reason: reason);
+        if (outcome.done.isNotEmpty) scope.attendance.revision.value++;
+        return outcome;
+      },
+      refreshOn: refreshOn ?? scope.attendance.revision,
+      emptyIcon: Icons.task_alt,
+      emptyText: l10n.noAttendanceToReview,
+      approvedText: l10n.attendanceApproved,
+      rejectedText: l10n.attendanceRejected,
+      itemBuilder: (context, record, state) => _PendingCard(record: record, state: state),
     );
   }
 }
 
 class _PendingCard extends StatelessWidget {
-  const _PendingCard({required this.record, required this.busy, required this.onApprove, required this.onReject});
+  const _PendingCard({required this.record, required this.state});
 
   final AttendanceRecord record;
-  final bool busy;
-  final VoidCallback onApprove;
-  final VoidCallback onReject;
+  final ReviewItemState state;
 
   void _openPhoto(BuildContext context, MarkKind kind) {
     final l10n = context.l10n;
@@ -307,6 +339,7 @@ class _PendingCard extends StatelessWidget {
     final l10n = context.l10n;
     final name = record.employeeName.isEmpty ? l10n.employeeFallback : record.employeeName;
     final initials = name.split(' ').where((p) => p.isNotEmpty).take(2).map((p) => p[0]).join().toUpperCase();
+    final sitePhotos = record.sitePhotoIds.length;
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -341,9 +374,9 @@ class _PendingCard extends StatelessWidget {
                   style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
                 ),
               ),
-            if (record.hasCheckInPhoto || record.hasCheckOutPhoto)
+            if (record.hasCheckInPhoto || record.hasCheckOutPhoto || sitePhotos > 0)
               Wrap(
-                spacing: 8,
+                spacing: 4,
                 children: [
                   if (record.hasCheckInPhoto)
                     TextButton.icon(
@@ -357,33 +390,95 @@ class _PendingCard extends StatelessWidget {
                       icon: const Icon(Icons.photo_outlined, size: 18),
                       label: Text(l10n.checkOutPhoto),
                     ),
+                  if (sitePhotos > 0)
+                    TextButton.icon(
+                      onPressed: () => showDialog<void>(context: context, builder: (_) => _SitePhotoGallery(record: record)),
+                      icon: const Icon(Icons.photo_library_outlined, size: 18),
+                      label: Text('${l10n.sitePhotos} ($sitePhotos)'),
+                    ),
                 ],
               ),
             const SizedBox(height: 16),
-            Row(
+            ReviewButtons(state: state),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// The extra site photos sent after a check-in or check-out, one page per photo, each fetched with
+/// the approver's session when it is first shown.
+class _SitePhotoGallery extends StatefulWidget {
+  const _SitePhotoGallery({required this.record});
+
+  final AttendanceRecord record;
+
+  @override
+  State<_SitePhotoGallery> createState() => _SitePhotoGalleryState();
+}
+
+class _SitePhotoGalleryState extends State<_SitePhotoGallery> {
+  late final AppScope _scope = AppScope.of(context);
+  final Map<String, Future<Uint8List>> _photos = {};
+  int _index = 0;
+
+  Future<Uint8List> _photo(String id) => _photos[id] ??= _scope.attendance.sitePhoto(widget.record.id, id);
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final theme = Theme.of(context);
+    final ids = widget.record.sitePhotoIds;
+    return Dialog(
+      insetPadding: const EdgeInsets.all(12),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 4, 0),
+            child: Row(
               children: [
                 Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: busy ? null : onReject,
-                    style: OutlinedButton.styleFrom(foregroundColor: AppTheme.absent),
-                    icon: const Icon(Icons.close),
-                    label: Text(l10n.reject),
-                  ),
+                  child: Text('${l10n.sitePhotos}  ${_index + 1} / ${ids.length}', style: theme.textTheme.titleSmall),
                 ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: FilledButton.icon(
-                    onPressed: busy ? null : onApprove,
-                    icon: busy
-                        ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2))
-                        : const Icon(Icons.check),
-                    label: Text(l10n.approve),
-                  ),
+                IconButton(
+                  tooltip: l10n.close,
+                  onPressed: () => Navigator.pop(context),
+                  icon: const Icon(Icons.close),
                 ),
               ],
             ),
-          ],
-        ),
+          ),
+          ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.65),
+            child: AspectRatio(
+              aspectRatio: 3 / 4,
+              child: PageView.builder(
+                itemCount: ids.length,
+                onPageChanged: (i) => setState(() => _index = i),
+                itemBuilder: (context, i) => FutureBuilder<Uint8List>(
+                  future: _photo(ids[i]),
+                  builder: (context, snapshot) {
+                    final bytes = snapshot.data;
+                    if (bytes != null) {
+                      return InteractiveViewer(child: Image.memory(bytes, fit: BoxFit.contain));
+                    }
+                    final error = snapshot.error;
+                    if (error != null) {
+                      return ErrorRetry(
+                        message: describeError(l10n, error),
+                        onRetry: () => setState(() => _photos.remove(ids[i])),
+                      );
+                    }
+                    return const Center(child: CircularProgressIndicator());
+                  },
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -435,47 +530,6 @@ class _AttendancePhotoScreenState extends State<_AttendancePhotoScreen> {
                 ? ErrorRetry(message: describeError(context.l10n, error), onRetry: _load)
                 : const Center(child: CircularProgressIndicator()),
       ),
-    );
-  }
-}
-
-class _RejectDialog extends StatefulWidget {
-  const _RejectDialog();
-
-  @override
-  State<_RejectDialog> createState() => _RejectDialogState();
-}
-
-class _RejectDialogState extends State<_RejectDialog> {
-  final _reason = TextEditingController();
-
-  @override
-  void dispose() {
-    _reason.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = context.l10n;
-    final reason = _reason.text.trim();
-    return AlertDialog(
-      title: Text(l10n.rejectTitle),
-      content: TextField(
-        controller: _reason,
-        autofocus: true,
-        maxLength: 500,
-        maxLines: 3,
-        decoration: InputDecoration(labelText: l10n.reason, hintText: l10n.shownToEmployee),
-        onChanged: (_) => setState(() {}),
-      ),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: Text(l10n.cancel)),
-        FilledButton(
-          onPressed: reason.isEmpty ? null : () => Navigator.pop(context, reason),
-          child: Text(l10n.reject),
-        ),
-      ],
     );
   }
 }

@@ -51,7 +51,10 @@ app.set("trust proxy", 1);
 const limiter = rateLimit({
   windowMs: 10 * 1000, // 10 seconds
   max: 300, // 300 requests per 10 seconds
+  // `message` is what the web and field app show; `error` is kept for older clients.
   message: {
+    success: false,
+    message: 'Too many requests from this network. Please try again in 10 seconds.',
     error: 'Too many requests from this IP, please try again in 10 seconds.'
   },
   standardHeaders: true,

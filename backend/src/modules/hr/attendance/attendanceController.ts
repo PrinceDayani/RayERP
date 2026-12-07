@@ -10,15 +10,19 @@ import Location from '../../organization/locations/Location';
 import { ADMIN_ROOM } from '../../../socket/auth.socket';
 import {
   Scope,
+  Viewer,
   hasFlexibleHours,
   inScope,
   loadViewer,
   notifyUsers,
   reviewFilter,
+  reviewerUserIdsFor,
   scopeFilter,
   scopeFor,
   userIdForEmployee
 } from '../../../services/hierarchyService';
+import { awayOn } from '../leave/availability';
+import { isAdmin } from '../../../utils/effectivePermissions';
 import { logger } from '../../../utils/logger';
 import { addZonedDays, parseZonedDay, startOfZonedDay, zonedTimeToUtc } from '../../../utils/timezoneHelper';
 import { arrivalStatus, dayKey, isHalfDay, resolveRulesForEmployee } from '../../organization/workSchedule/scheduleService';
@@ -33,6 +37,8 @@ const MAX_PAGE_SIZE = 500;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MAX_SELF_RANGE_DAYS = 92;
 const PENDING_PAGE_SIZE = 50;
+// Longest shift a check-out may close: covers night shifts that started before midnight.
+const MAX_SHIFT_HOURS = 16;
 const MAX_LIST_RANGE_DAYS = 92;
 const TEAM_EMPLOYEE_CAP = 500;
 const MAX_OFFLINE_AGE_MS = DAY_MS;
@@ -47,7 +53,9 @@ const PHOTO_MAX_BYTES = 5 * 1024 * 1024;
 // only through getAttendancePhoto.
 const UPLOAD_ROOT = path.join(process.cwd(), 'uploads');
 const PHOTO_DIR = 'attendance';
-const STORED_PHOTO = /^attendance\/[a-f\d]{24}-(in|out)-[a-f\d]{16}\.(jpg|png|webp)$/;
+const STORED_PHOTO = /^attendance\/[a-f\d]{24}-(in|out|x)-[a-f\d]{16}\.(jpg|png|webp)$/;
+// Extra site photos a person may add to one day's attendance
+const MAX_SITE_PHOTOS = 10;
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
 // The file's own bytes decide its type; the client's declared content type is not trusted.
@@ -57,7 +65,7 @@ const PHOTO_TYPES: { ext: string; matches: (b: Buffer) => boolean }[] = [
   { ext: 'webp', matches: b => b.length > 12 && b.toString('ascii', 0, 4) === 'RIFF' && b.toString('ascii', 8, 12) === 'WEBP' }
 ];
 
-type Parsed<T> = { ok: true; value?: T } | { ok: false; message: string };
+type Parsed<T> = { ok: true; value?: T } | { ok: false; message: string; code?: string };
 
 // Retry key from the field app (Idempotency-Key header, or clientRequestId in the body). A repeat
 // with the same key gets the record the first attempt created instead of "Already checked in".
@@ -77,9 +85,11 @@ const parseCapturedAt = (raw: unknown): Parsed<Date> => {
   const at = typeof raw === 'string' ? new Date(raw) : null;
   if (!at || isNaN(at.getTime())) return { ok: false, message: 'capturedAt must be an ISO date string' };
   const now = Date.now();
-  if (at.getTime() > now + CLOCK_SKEW_MS) return { ok: false, message: 'capturedAt cannot be in the future' };
+  if (at.getTime() > now + CLOCK_SKEW_MS) {
+    return { ok: false, message: 'capturedAt cannot be in the future', code: 'CAPTURED_IN_FUTURE' };
+  }
   if (at.getTime() < now - MAX_OFFLINE_AGE_MS) {
-    return { ok: false, message: 'Entries older than 24 hours must be sent as a manual attendance request' };
+    return { ok: false, message: 'Entries older than 24 hours must be sent as a manual attendance request', code: 'CAPTURED_TOO_OLD' };
   }
   return { ok: true, value: new Date(Math.min(at.getTime(), now)) };
 };
@@ -371,6 +381,8 @@ export const getMyAttendance = async (req: Request, res: Response) => {
   }
 };
 
+// Today's board for reviewers: who has marked (with locations), who is away (approved leave, a
+// public holiday or their weekly off) and who is expected but has not marked yet (`missing`).
 export const getTeamToday = async (req: Request, res: Response) => {
   try {
     const today = startOfZonedDay();
@@ -382,16 +394,28 @@ export const getTeamToday = async (req: Request, res: Response) => {
         .sort({ checkIn: 1 })
         .lean(),
       Employee.find({ status: 'active', ...(scope.all ? {} : { _id: { $in: scope.employeeIds } }) })
-        .select('firstName lastName employeeId position')
+        .select('firstName lastName employeeId position workSchedule department departments')
         .sort({ firstName: 1, lastName: 1 })
         .limit(TEAM_EMPLOYEE_CAP)
         .lean()
     ]);
 
     const marked = new Set(records.map(r => String((r.employee as any)?._id ?? r.employee)));
-    const missing = employees.filter(e => !marked.has(String(e._id)));
+    const unmarked = employees.filter(e => !marked.has(String(e._id)));
+    const away = await awayOn(unmarked, dayKey(today));
+    const person = (e: typeof employees[number]) =>
+      ({ _id: e._id, firstName: e.firstName, lastName: e.lastName, employeeId: e.employeeId, position: e.position });
+    const missing: ReturnType<typeof person>[] = [];
+    const onLeave: Array<ReturnType<typeof person> & { leaveType: string; halfDay: string | null }> = [];
+    const off: Array<ReturnType<typeof person> & { reason: 'holiday' | 'weekly_off'; holiday: string | null }> = [];
+    for (const e of unmarked) {
+      const why = away.get(String(e._id));
+      if (!why) missing.push(person(e));
+      else if (why.kind === 'leave') onLeave.push({ ...person(e), leaveType: why.leaveType, halfDay: why.halfDay ?? null });
+      else off.push({ ...person(e), reason: why.kind, holiday: why.kind === 'holiday' ? why.name : null });
+    }
 
-    res.json({ success: true, data: { today, records, missing, totalActive: employees.length } });
+    res.json({ success: true, data: { today, records, missing, onLeave, off, totalActive: employees.length } });
   } catch (error) {
     logger.error('Error fetching team attendance for today', { message: (error as any)?.message });
     res.status(500).json({ success: false, message: 'Error fetching team attendance' });
@@ -401,8 +425,13 @@ export const getTeamToday = async (req: Request, res: Response) => {
 export const getPendingAttendance = async (req: Request, res: Response) => {
   try {
     const page = Math.max(1, Number.parseInt(String(req.query.page ?? '1'), 10) || 1);
-    // A manager reviews their team, never their own entries.
-    const filter = { approvalStatus: 'pending', ...reviewFilter(await scopeOf(req)) };
+    // A manager reviews their team, never their own entries nor days they marked or corrected for someone.
+    const scope = await scopeOf(req);
+    const filter = {
+      approvalStatus: 'pending',
+      ...reviewFilter(scope),
+      ...(scope.selfEmployeeId ? { requestedBy: { $ne: scope.selfEmployeeId } } : {})
+    };
 
     const [records, total] = await Promise.all([
       Attendance.find(filter)
@@ -465,7 +494,7 @@ export const checkIn = async (req: Request, res: Response) => {
 
     const captured = parseCapturedAt(req.body?.capturedAt);
     if (captured.ok === false) {
-      return res.status(400).json({ message: captured.message });
+      return res.status(400).json({ message: captured.message, code: captured.code });
     }
     const checkInTime = captured.value ?? new Date();
     const location = parseLocation(req.body?.location, checkInTime, resolved.self);
@@ -543,7 +572,7 @@ export const checkOut = async (req: Request, res: Response) => {
 
     const captured = parseCapturedAt(req.body?.capturedAt);
     if (captured.ok === false) {
-      return res.status(400).json({ message: captured.message });
+      return res.status(400).json({ message: captured.message, code: captured.code });
     }
     const checkOutTime = captured.value ?? new Date();
     const location = parseLocation(req.body?.location, checkOutTime, resolved.self);
@@ -553,11 +582,20 @@ export const checkOut = async (req: Request, res: Response) => {
 
     const today = startOfZonedDay(checkOutTime);
 
-    const attendance = await Attendance.findOne({
+    let attendance = await Attendance.findOne({
       employee,
       date: today
     }).select('+checkInLocation +checkOutLocation');
-    
+
+    // A shift that began before midnight is still open on the previous day's record
+    if (!attendance) {
+      attendance = await Attendance.findOne({
+        employee,
+        checkOut: { $in: [null] },
+        checkIn: { $gte: new Date(checkOutTime.getTime() - MAX_SHIFT_HOURS * 60 * 60 * 1000), $lt: checkOutTime }
+      }).sort({ checkIn: -1 }).select('+checkInLocation +checkOutLocation');
+    }
+
     if (!attendance) {
       return res.status(404).json({ message: 'No check-in record found for today' });
     }
@@ -585,9 +623,12 @@ export const checkOut = async (req: Request, res: Response) => {
       attendance.status = 'present';
     }
     
-    // If it's a manual entry, it needs approval
-    if (attendance.isManualEntry) {
+    // An app mark needs approval once the day's hours are known. A day already rejected stays
+    // rejected; one approved on its check-in goes back for review with the stale decision cleared.
+    if (attendance.isManualEntry && attendance.approvalStatus !== 'rejected') {
       attendance.approvalStatus = 'pending';
+      attendance.approvedBy = undefined;
+      attendance.approvedDate = undefined;
     }
     
     await attendance.save();
@@ -596,7 +637,9 @@ export const checkOut = async (req: Request, res: Response) => {
     void emitAttendance('attendance:checkout-requested', attendance.employee, broadcastPayload(attendance), true);
     
     res.json({
-      message: attendance.isManualEntry ? 'Check-out request submitted for approval' : 'Checked out successfully',
+      message: attendance.approvalStatus === 'rejected'
+        ? 'Checked out; this day was rejected by your approver'
+        : attendance.isManualEntry ? 'Check-out request submitted for approval' : 'Checked out successfully',
       attendance
     });
   } catch (error) {
@@ -680,6 +723,79 @@ export const uploadAttendancePhoto = async (req: Request, res: Response) => {
   } catch (error) {
     logger.error('Attendance photo upload error', { message: (error as Error)?.message });
     res.status(500).json({ message: 'Error uploading photo' });
+  }
+};
+
+// More site photos for the caller's own check-in/out: Idempotency-Key names the mark, X-Photo-Id
+// the photo, so a retried upload is stored once.
+export const uploadSitePhoto = async (req: Request, res: Response) => {
+  try {
+    const markKey = parseRequestId(req);
+    if (markKey.ok === false) return res.status(400).json({ message: markKey.message });
+    if (!markKey.value) {
+      return res.status(400).json({ message: 'Idempotency-Key of the check-in or check-out is required' });
+    }
+    const photoId = req.get('X-Photo-Id');
+    if (typeof photoId !== 'string' || !REQUEST_ID.test(photoId)) {
+      return res.status(400).json({ message: 'X-Photo-Id must be 16-64 letters, digits, dashes or underscores' });
+    }
+    const file = req.file;
+    if (!file) return res.status(400).json({ message: 'photo file is required' });
+    const type = PHOTO_TYPES.find(t => t.matches(file.buffer));
+    if (!type) return res.status(415).json({ message: 'Photo must be a JPEG, PNG or WebP image' });
+
+    const own = await Employee.findOne({ user: req.user._id }).select('_id').lean();
+    if (!own) return res.status(403).json({ message: 'Employee record not found' });
+    const attendance = await Attendance.findOne({
+      employee: own._id,
+      $or: [{ checkInRequestId: markKey.value }, { checkOutRequestId: markKey.value }]
+    }).select('checkInRequestId sitePhotos');
+    if (!attendance) return res.status(404).json({ message: 'No check-in or check-out matches this photo' });
+
+    const photos = attendance.sitePhotos || [];
+    if (photos.some(p => p.photoId === photoId)) return res.json({ message: 'Photo already uploaded' });
+    if (photos.length >= MAX_SITE_PHOTOS) {
+      return res.status(409).json({ message: `At most ${MAX_SITE_PHOTOS} extra photos per day`, code: 'SITE_PHOTO_LIMIT' });
+    }
+
+    const stored = `${PHOTO_DIR}/${attendance._id}-x-${crypto.randomBytes(8).toString('hex')}.${type.ext}`;
+    await fs.mkdir(path.join(UPLOAD_ROOT, PHOTO_DIR), { recursive: true });
+    await fs.writeFile(path.join(UPLOAD_ROOT, stored), file.buffer, { flag: 'wx' });
+    const kind = attendance.checkInRequestId === markKey.value ? 'checkin' : 'checkout';
+    const updated = await Attendance.updateOne(
+      { _id: attendance._id, 'sitePhotos.photoId': { $ne: photoId }, [`sitePhotos.${MAX_SITE_PHOTOS - 1}`]: { $exists: false } },
+      { $push: { sitePhotos: { photoId, path: stored, kind, uploadedAt: new Date() } } }
+    );
+    if (updated.modifiedCount === 0) {
+      // A concurrent copy got there first, or the day filled up meanwhile; keep nothing of ours.
+      await fs.unlink(path.join(UPLOAD_ROOT, stored));
+      return res.json({ message: 'Photo already uploaded' });
+    }
+    logger.info('Attendance site photo stored', { attendanceId: String(attendance._id), kind, bytes: file.size });
+    res.status(201).json({ message: 'Photo uploaded' });
+  } catch (error) {
+    logger.error('Attendance site photo upload error', { message: (error as Error)?.message });
+    res.status(500).json({ message: 'Error uploading photo' });
+  }
+};
+
+// Approvers view an extra site photo of someone in their scope.
+export const getSitePhoto = async (req: Request, res: Response) => {
+  try {
+    const { id, photoId } = req.params;
+    if (!OBJECT_ID.test(id) || !REQUEST_ID.test(photoId)) return res.status(404).json({ message: 'Photo not found' });
+    const attendance = await Attendance.findById(id).select('employee sitePhotos').lean();
+    if (!attendance || !inScope(await scopeOf(req), attendance.employee)) {
+      return res.status(404).json({ message: 'Photo not found' });
+    }
+    const stored = (attendance.sitePhotos || []).find(p => p.photoId === photoId)?.path;
+    if (!stored || !STORED_PHOTO.test(stored)) return res.status(404).json({ message: 'Photo not found' });
+    res.sendFile(stored, { root: UPLOAD_ROOT, headers: { 'Cache-Control': 'private, no-store' } }, error => {
+      if (error && !res.headersSent) res.status(404).json({ message: 'Photo not found' });
+    });
+  } catch (error) {
+    logger.error('Attendance site photo read error', { message: (error as Error)?.message });
+    res.status(500).json({ message: 'Error reading photo' });
   }
 };
 
@@ -847,6 +963,10 @@ export const approveAttendance = async (req: Request, res: Response) => {
     // The approver is always the authenticated caller. Level>=80 users without an Employee record
     // pass requireManagerPermission, so approvedBy stays empty for them rather than blocking approval.
     const approver = await Employee.findOne({ user: req.user._id }).select('_id').lean();
+    // A day a reviewer marked or corrected for someone is decided by another reviewer.
+    if (approver && attendance.requestedBy && String(attendance.requestedBy) === String(approver._id)) {
+      return res.status(403).json({ message: 'You marked or corrected this attendance, so another reviewer must decide it' });
+    }
 
     attendance.approvalStatus = action === 'approve' ? 'approved' : 'rejected';
     attendance.approvedBy = approver?._id;
@@ -960,44 +1080,238 @@ export const syncCardData = async (req: Request, res: Response) => {
 
 export const markAttendance = requestAttendance; // Alias for backward compatibility
 
+const ATTENDANCE_STATUSES = ['present', 'absent', 'late', 'half-day'] as const;
+type AttendanceStatus = typeof ATTENDANCE_STATUSES[number];
+// How far back a reviewer may mark a day for someone.
+const MAX_TEAM_MARK_DAYS = 31;
+
+const isAttendanceStatus = (value: unknown): value is AttendanceStatus =>
+  ATTENDANCE_STATUSES.includes(value as AttendanceStatus);
+
+// Why a reviewer marked or corrected someone's day: required, 5-500 characters.
+const parseReason = (raw: unknown): string | null => {
+  const reason = typeof raw === 'string' ? raw.trim() : '';
+  return reason.length >= 5 && reason.length <= 500 ? reason : null;
+};
+
+const parseOptionalTime = (raw: unknown): Parsed<Date> => {
+  if (raw === undefined || raw === null || raw === '') return { ok: true };
+  const at = typeof raw === 'string' ? new Date(raw) : null;
+  return at && !isNaN(at.getTime()) ? { ok: true, value: at } : { ok: false, message: 'checkIn and checkOut must be ISO date strings' };
+};
+
+// Times a reviewer enters for a day: the check-in on that day, the check-out after it within
+// 24 hours, neither in the future. Returns the problem, or null.
+const shiftProblem = (day: Date, checkIn: Date, checkOut?: Date): string | null => {
+  const latest = Date.now() + CLOCK_SKEW_MS;
+  if (dayKey(checkIn) !== dayKey(day)) return 'checkIn must be on the attendance day';
+  if (checkIn.getTime() > latest || (checkOut && checkOut.getTime() > latest)) return 'Times cannot be in the future';
+  if (checkOut && (checkOut <= checkIn || checkOut.getTime() - checkIn.getTime() > DAY_MS)) {
+    return 'checkOut must be after checkIn and within 24 hours of it';
+  }
+  return null;
+};
+
+// The person, and the reviewers above whoever marked or corrected their day (the person's reviewers
+// and the marker's own), hear of it; the marker does not. A failed notification never fails the request.
+const notifyTeamMark = async (attendance: IAttendance, viewer: Viewer, markerName: string, action: 'marked' | 'corrected') => {
+  try {
+    const employeeId = String((attendance.employee as any)?._id ?? attendance.employee);
+    const [memberUser, memberReviewers, markerReviewers] = await Promise.all([
+      userIdForEmployee(employeeId),
+      reviewerUserIdsFor(employeeId),
+      viewer.employee ? reviewerUserIdsFor(String(viewer.employee._id)) : Promise.resolve([] as string[])
+    ]);
+    const who = attendance.employee as any;
+    const name = [who?.firstName, who?.lastName].filter(Boolean).join(' ') || 'A team member';
+    const day = dayKey(attendance.date);
+    const metadata = { kind: 'attendance', id: String(attendance._id) };
+    await notifyUsers([...memberReviewers, ...markerReviewers].filter(id => id !== viewer.userId && id !== memberUser), {
+      type: 'info',
+      title: `Attendance ${action} for review`,
+      message: `${markerName || 'A reviewer'} ${action} ${name}'s attendance for ${day}: ${attendance.notes ?? ''}`.trim(),
+      metadata: { ...metadata, review: true }
+    });
+    if (memberUser && memberUser !== viewer.userId) {
+      await notifyUsers([memberUser], {
+        type: 'info',
+        title: `Attendance ${action}`,
+        message: `Your attendance for ${day} was ${action} by ${markerName || 'your reviewer'} and is waiting for approval.`,
+        metadata
+      });
+    }
+  } catch (error) {
+    logger.warn('Team attendance notification not sent', { message: (error as Error)?.message });
+  }
+};
+
+// Reviewers correct a day of someone in their scope. Administrators edit directly. Anyone else gives a
+// reason and the corrected day goes back to approval by another reviewer, never the one who changed it.
 export const updateAttendance = async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
-    const { status, checkIn, checkOut, notes, project } = req.body;
+    const { status, checkIn, checkOut, notes, project } = req.body ?? {};
 
+    const viewer = await loadViewer(String(req.user._id));
     const attendance = OBJECT_ID.test(id) ? await Attendance.findById(id) : null;
-    if (!attendance || !inScope(await scopeOf(req), attendance.employee)) {
+    if (!attendance || !inScope(await scopeFor(viewer), attendance.employee)) {
       return res.status(404).json({ success: false, message: 'Attendance record not found' });
     }
 
-    // Update fields if provided
-    if (status) attendance.status = status;
-    if (checkIn) attendance.checkIn = new Date(checkIn);
-    if (checkOut) attendance.checkOut = new Date(checkOut);
-    if (notes !== undefined) attendance.notes = notes;
-    if (project !== undefined) {
-      if (project && !mongoose.Types.ObjectId.isValid(project)) {
-        return res.status(400).json({ success: false, message: 'Invalid project id' });
+    const direct = await isAdmin(req.user);
+    const reason = parseReason(req.body?.reason);
+    if (!direct) {
+      if (!viewer.employee) {
+        return res.status(403).json({ success: false, message: 'Your account needs an employee record to correct attendance' });
       }
-      attendance.project = project || undefined;
+      if (String(attendance.employee) === String(viewer.employee._id)) {
+        return res.status(403).json({ success: false, message: 'Your own attendance is corrected by your reviewer. Send a request instead.' });
+      }
+      if (!reason) {
+        return res.status(400).json({ success: false, message: 'Give a reason of 5 to 500 characters' });
+      }
     }
-    
-    // Recalculate total hours if both times are present
-    if (attendance.checkOut && attendance.checkIn) {
-      const totalMilliseconds = attendance.checkOut.getTime() - attendance.checkIn.getTime();
-      const totalHours = totalMilliseconds / (1000 * 60 * 60);
-      const breakTimeHours = attendance.breakTime / 60;
-      attendance.totalHours = Math.max(0, totalHours - breakTimeHours);
+    if (status !== undefined && !isAttendanceStatus(status)) {
+      return res.status(400).json({ success: false, message: `status must be one of ${ATTENDANCE_STATUSES.join(', ')}` });
     }
-    
+    if (project !== undefined && project !== null && project !== '' && (typeof project !== 'string' || !OBJECT_ID.test(project))) {
+      return res.status(400).json({ success: false, message: 'Invalid project id' });
+    }
+    if (notes !== undefined && typeof notes !== 'string') {
+      return res.status(400).json({ success: false, message: 'notes must be a string' });
+    }
+    const inTime = parseOptionalTime(checkIn);
+    const outTime = parseOptionalTime(checkOut);
+    if (inTime.ok === false || outTime.ok === false) {
+      return res.status(400).json({ success: false, message: 'checkIn and checkOut must be ISO date strings' });
+    }
+    const nextIn = inTime.value ?? attendance.checkIn;
+    const nextOut = outTime.value ?? attendance.checkOut;
+    const problem = (inTime.value || outTime.value) ? shiftProblem(attendance.date, nextIn, nextOut) : null;
+    if (problem) {
+      return res.status(400).json({ success: false, message: problem });
+    }
+
+    if (status) attendance.status = status;
+    attendance.checkIn = nextIn;
+    if (nextOut) attendance.checkOut = nextOut;
+    if (project !== undefined) attendance.project = project || undefined;
+    if (attendance.checkOut) {
+      const workedHours = (attendance.checkOut.getTime() - attendance.checkIn.getTime()) / (1000 * 60 * 60);
+      attendance.totalHours = Math.max(0, workedHours - (attendance.breakTime || 0) / 60);
+    }
+    if (direct) {
+      if (notes !== undefined) attendance.notes = notes.slice(0, 500);
+    } else {
+      attendance.notes = reason ?? undefined;
+      attendance.isManualEntry = true;
+      attendance.approvalStatus = 'pending';
+      attendance.requestedBy = viewer.employee!._id as any;
+      attendance.approvedBy = undefined;
+      attendance.approvedDate = undefined;
+      attendance.rejectionReason = undefined;
+    }
+
     await attendance.save();
     await attendance.populate('employee', 'firstName lastName employeeId');
-    
-    void emitAttendance('attendance:updated', attendance.employee, attendance);
+
+    void emitAttendance('attendance:updated', attendance.employee, broadcastPayload(attendance), !direct);
+    if (!direct) await notifyTeamMark(attendance, viewer, String((req.user as any).name ?? ''), 'corrected');
     res.json({ success: true, data: attendance });
   } catch (error) {
-    logger.error('Error updating attendance', { message: error.message });
+    logger.error('Error updating attendance', { message: (error as Error)?.message });
     res.status(400).json({ success: false, message: 'Error updating attendance' });
+  }
+};
+
+// Reviewers mark a day for someone in their scope who cannot mark it themselves (no smartphone, a
+// dead phone). It needs a reason, is recorded as requested by the reviewer and waits for approval
+// by another reviewer.
+export const markForTeamMember = async (req: Request, res: Response) => {
+  try {
+    const { employee, date, checkIn, checkOut, status, project } = req.body ?? {};
+    const viewer = await loadViewer(String(req.user._id));
+    if (!viewer.employee) {
+      return res.status(403).json({ success: false, message: 'Your account needs an employee record to mark attendance for others' });
+    }
+    if (typeof employee !== 'string' || !OBJECT_ID.test(employee)) {
+      return res.status(400).json({ success: false, message: 'Invalid employee id' });
+    }
+    if (employee === String(viewer.employee._id) || !inScope(await scopeFor(viewer), employee)) {
+      return res.status(403).json({ success: false, message: 'You can mark attendance only for people in your team' });
+    }
+    const reason = parseReason(req.body?.reason);
+    if (!reason) {
+      return res.status(400).json({ success: false, message: 'Give a reason of 5 to 500 characters' });
+    }
+    if (status !== undefined && !isAttendanceStatus(status)) {
+      return res.status(400).json({ success: false, message: `status must be one of ${ATTENDANCE_STATUSES.join(', ')}` });
+    }
+    if (project !== undefined && project !== null && project !== '' && (typeof project !== 'string' || !OBJECT_ID.test(project))) {
+      return res.status(400).json({ success: false, message: 'Invalid project id' });
+    }
+    const day = parseZonedDay(date);
+    const today = startOfZonedDay();
+    if (!day || day > today || day < addZonedDays(today, -MAX_TEAM_MARK_DAYS)) {
+      return res.status(400).json({ success: false, message: `date must be today or one of the last ${MAX_TEAM_MARK_DAYS} days` });
+    }
+    const inTime = parseOptionalTime(checkIn);
+    const outTime = parseOptionalTime(checkOut);
+    if (inTime.ok === false || outTime.ok === false || !inTime.value) {
+      return res.status(400).json({ success: false, message: 'checkIn is required; checkIn and checkOut must be ISO date strings' });
+    }
+    const problem = shiftProblem(day, inTime.value, outTime.value);
+    if (problem) {
+      return res.status(400).json({ success: false, message: problem });
+    }
+    if (!(await Employee.exists({ _id: employee, status: 'active' }))) {
+      return res.status(404).json({ success: false, message: 'Employee not found' });
+    }
+    const existing = await Attendance.findOne({ employee, date: day }).select('_id').lean();
+    if (existing) {
+      return res.status(409).json({ success: false, message: 'This day is already marked; correct it instead', id: String(existing._id) });
+    }
+
+    const totalHours = outTime.value ? Math.max(0, (outTime.value.getTime() - inTime.value.getTime()) / (1000 * 60 * 60)) : 0;
+    const computedStatus = status
+      ?? (outTime.value && isHalfDay(await resolveRulesForEmployee(employee), totalHours)
+        ? 'half-day'
+        : await arrivalStatusFor(employee, inTime.value));
+    const attendance = new Attendance({
+      employee,
+      project: project || undefined,
+      date: day,
+      checkIn: inTime.value,
+      checkOut: outTime.value,
+      status: computedStatus,
+      notes: reason,
+      totalHours,
+      breakTime: 0,
+      isManualEntry: true,
+      approvalStatus: 'pending',
+      requestedBy: viewer.employee._id,
+      entrySource: 'manual'
+    });
+    try {
+      await attendance.save();
+    } catch (error) {
+      if (isDuplicateKey(error)) {
+        return res.status(409).json({ success: false, message: 'This day is already marked; correct it instead' });
+      }
+      throw error;
+    }
+    await attendance.populate('employee', 'firstName lastName employeeId');
+
+    void emitAttendance('attendance:requested', attendance.employee, broadcastPayload(attendance), true);
+    await notifyTeamMark(attendance, viewer, String((req.user as any).name ?? ''), 'marked');
+    logger.info('Attendance marked for a team member', {
+      attendanceId: String(attendance._id),
+      markedBy: String(viewer.employee._id)
+    });
+    res.status(201).json({ success: true, message: 'Attendance marked and sent for approval', data: attendance });
+  } catch (error) {
+    logger.error('Error marking attendance for a team member', { message: (error as Error)?.message });
+    res.status(500).json({ success: false, message: 'Error marking attendance' });
   }
 };
 

@@ -16,6 +16,7 @@ import {
 } from '../services/hierarchyService';
 import { addZonedDays, startOfZonedDay, zonedTimeToUtc } from '../utils/timezoneHelper';
 import { dayKey } from '../modules/organization/workSchedule/scheduleService';
+import { awayOn } from '../modules/hr/leave/availability';
 import { logger } from '../utils/logger';
 
 // Team leaders and management: timesheet and site reports for their scope.
@@ -103,10 +104,14 @@ export const getManagementDashboard = async (req: Request, res: Response) => {
     const users = await scopeUserIds(scope);
     const usersFilter = users === 'all' ? {} : { $in: users };
 
-    const [activeEmployees, todayRecords, monthRecords, pendingAttendance, pendingLeave, pendingMaterials, activeIncidents] =
+    const [active, todayRecords, monthRecords, pendingAttendance, pendingLeave, pendingMaterials, activeIncidents] =
       await Promise.all([
-        Employee.countDocuments({ status: 'active', ...(scope.all ? {} : { _id: { $in: scope.employeeIds } }) }),
-        Attendance.find({ date: { $gte: today, $lt: addZonedDays(today, 1) }, ...scopeFilter(scope) }).select('status approvalStatus').lean(),
+        Employee.find({ status: 'active', ...(scope.all ? {} : { _id: { $in: scope.employeeIds } }) })
+          .select('_id workSchedule department departments')
+          .lean(),
+        Attendance.find({ date: { $gte: today, $lt: addZonedDays(today, 1) }, ...scopeFilter(scope) })
+          .select('employee status approvalStatus')
+          .lean(),
         Attendance.find({ date: { $gte: monthStart, $lt: addZonedDays(today, 1) }, ...scopeFilter(scope) })
           .select('date status approvalStatus totalHours')
           .lean(),
@@ -119,6 +124,13 @@ export const getManagementDashboard = async (req: Request, res: Response) => {
 
     const counted = (r: { approvalStatus?: string }) => r.approvalStatus !== 'rejected';
     const presentToday = todayRecords.filter(counted);
+    // People on approved leave, a public holiday or their weekly off are away, not missing.
+    const presentIds = new Set(presentToday.map(r => String(r.employee)));
+    const notPresent = active.filter(e => !presentIds.has(String(e._id)));
+    const away = [...(await awayOn(notPresent, dayKey(today))).values()];
+    const onLeave = away.filter(a => a.kind === 'leave').length;
+    const off = away.length - onLeave;
+    const activeEmployees = active.length;
     const monthCounted = monthRecords.filter(counted);
     const byDay = new Map<string, number>();
     for (let d = new Date(monthStart); d <= today; d = addZonedDays(d, 1)) byDay.set(dayKey(d), 0);
@@ -135,7 +147,9 @@ export const getManagementDashboard = async (req: Request, res: Response) => {
           activeEmployees,
           present: presentToday.length,
           late: presentToday.filter(r => r.status === 'late').length,
-          notIn: Math.max(0, activeEmployees - presentToday.length)
+          notIn: notPresent.length - away.length,
+          onLeave,
+          off
         },
         month: {
           start: monthStart,

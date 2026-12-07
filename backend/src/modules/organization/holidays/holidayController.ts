@@ -1,6 +1,8 @@
 import { Request, Response } from 'express';
 import mongoose from 'mongoose';
 import Holiday from './Holiday';
+import Employee from '../../hr/employees/Employee';
+import { isWeeklyOff, resolveRulesForEmployee } from '../workSchedule/scheduleService';
 import { logger } from '../../../utils/logger';
 
 const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
@@ -47,6 +49,40 @@ export const listHolidays = async (req: Request, res: Response) => {
   } catch (error: any) {
     logger.error('List holidays error', { message: error.message });
     res.status(500).json({ success: false, message: 'Error fetching holidays' });
+  }
+};
+
+// The caller's month for the field app's calendar and reminders: every holiday in ?year&month and
+// the weekly offs of the timings that apply to them (their own shift, their department's, or the
+// organisation's).
+export const getMyCalendar = async (req: Request, res: Response) => {
+  try {
+    const year = Number(req.query.year);
+    const month = Number(req.query.month);
+    if (!Number.isInteger(year) || year < 1970 || year > 2200 || !Number.isInteger(month) || month < 1 || month > 12) {
+      return res.status(400).json({ success: false, message: 'year and month (1-12) are required' });
+    }
+    const prefix = `${year}-${String(month).padStart(2, '0')}`;
+    const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
+    const days = Array.from({ length: daysInMonth }, (_, i) => `${prefix}-${String(i + 1).padStart(2, '0')}`);
+
+    const employee = await Employee.findOne({ user: req.user._id }).select('_id').lean();
+    const [rules, holidays] = await Promise.all([
+      resolveRulesForEmployee(employee?._id),
+      Holiday.find({ date: { $gte: days[0], $lte: days[days.length - 1] } }).select('date name type').sort({ date: 1 }).lean()
+    ]);
+    res.json({
+      success: true,
+      data: {
+        year,
+        month,
+        holidays: holidays.map(h => ({ date: h.date, name: h.name, type: h.type })),
+        weeklyOffs: days.filter(day => isWeeklyOff(rules, day))
+      }
+    });
+  } catch (error: any) {
+    logger.error('My calendar error', { message: error.message });
+    res.status(500).json({ success: false, message: 'Error fetching calendar' });
   }
 };
 

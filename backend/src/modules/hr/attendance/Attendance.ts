@@ -30,6 +30,8 @@ export interface IAttendance extends Document {
   // Stamped photos sent with the check-in / check-out, relative to the private uploads root.
   checkInPhoto?: string;
   checkOutPhoto?: string;
+  // Extra site photos taken after a check-in/out, each uploaded once under its own id
+  sitePhotos?: { photoId: string; path: string; kind: 'checkin' | 'checkout'; uploadedAt: Date }[];
   breakTime: number;
   totalHours: number;
   status: 'present' | 'absent' | 'late' | 'half-day';
@@ -76,6 +78,16 @@ const attendanceSchema = new Schema<IAttendance>({
   checkOutRequestId: { type: String, maxlength: 64 },
   checkInPhoto: { type: String, maxlength: 200 },
   checkOutPhoto: { type: String, maxlength: 200 },
+  sitePhotos: {
+    type: [{
+      _id: false,
+      photoId: { type: String, required: true, maxlength: 64 },
+      path: { type: String, required: true, maxlength: 200 },
+      kind: { type: String, enum: ['checkin', 'checkout'], required: true },
+      uploadedAt: { type: Date, default: Date.now }
+    }],
+    default: undefined
+  },
   breakTime: { type: Number, default: 0 },
   totalHours: { type: Number, default: 0 },
   status: { 

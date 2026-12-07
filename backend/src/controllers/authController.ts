@@ -1077,8 +1077,10 @@ export const changePassword = async (req: Request, res: Response) => {
 
     const isMatch = await user.comparePassword(currentPassword);
     if (!isMatch) {
-      return res.status(401).json({
+      // 400, not 401: the session is valid, and clients sign the user out on a 401.
+      return res.status(400).json({
         success: false,
+        code: 'WRONG_PASSWORD',
         message: 'Current password is incorrect'
       });
     }

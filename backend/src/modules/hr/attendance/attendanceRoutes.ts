@@ -10,11 +10,14 @@ import {
   checkOut,
   receiveAttendancePhoto,
   uploadAttendancePhoto,
+  uploadSitePhoto,
+  getSitePhoto,
   getAttendancePhoto,
   getAttendanceStats,
   getTodayStats,
   requestAttendance,
   approveAttendance,
+  markForTeamMember,
   syncCardData,
   updateAttendance,
   deleteAttendance
@@ -49,6 +52,8 @@ router.get('/pending', requireManagerPermission('attendance.edit'), getPendingAt
 router.get('/team-today', requireManagerPermission('attendance.edit'), getTeamToday);
 // Check-in / check-out photo (kind = checkin | checkout) of someone in the approver's scope
 router.get('/:id/photo/:kind', requireManagerPermission('attendance.edit'), getAttendancePhoto);
+// Extra site photo of someone in the approver's scope
+router.get('/:id/site-photos/:photoId', requireManagerPermission('attendance.edit'), getSitePhoto);
 router.get('/:id', requirePermission('attendance.view'), getAttendanceById);
 
 // Mark/Request attendance - employees can request attendance (needs approval)
@@ -59,14 +64,20 @@ router.post('/checkout', requireAttendancePermission('attendance.mark', true), c
 // Stamped photo (multipart field 'photo', JPEG/PNG/WebP up to 5 MB) for the caller's own check-in or
 // check-out, matched by the Idempotency-Key header that mark was sent with
 router.post('/photo', requireAttendancePermission('attendance.mark', true), photoUploadLimiter, receiveAttendancePhoto, uploadAttendancePhoto);
+// More site photos for the caller's own check-in/out (Idempotency-Key = the mark, X-Photo-Id = the photo)
+router.post('/site-photos', requireAttendancePermission('attendance.mark', true), photoUploadLimiter, receiveAttendancePhoto, uploadSitePhoto);
 
 // Approve attendance requests - only managers
 router.put('/:id/approve', requireManagerPermission('attendance.edit'), approveAttendance);
+// Reviewers mark a day for someone in their team (body: employee, date, checkIn, checkOut?, status?,
+// reason); it waits for approval by another reviewer
+router.post('/team-mark', requireManagerPermission('attendance.edit'), markForTeamMember);
 
 // Card reader integration: creates auto-approved records, so only accounts granted attendance.card_sync
 router.post('/card-sync', requirePermission('attendance.card_sync'), syncCardData);
 
-// Edit attendance - only managers can edit any attendance records
+// Correct a team member's day (body: status?, checkIn?, checkOut?, reason); administrators edit directly,
+// other reviewers' corrections go back to approval
 router.put('/:id', requireManagerPermission('attendance.edit'), updateAttendance);
 router.delete('/:id', requireManagerPermission('attendance.edit'), deleteAttendance);
 

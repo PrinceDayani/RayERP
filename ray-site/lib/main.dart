@@ -12,6 +12,7 @@ import 'screens/login_screen.dart';
 import 'services/account_service.dart';
 import 'services/api_client.dart';
 import 'services/attendance_service.dart';
+import 'services/camera_recovery.dart';
 import 'services/leave_service.dart';
 import 'services/location_service.dart';
 import 'services/notification_service.dart';
@@ -22,6 +23,7 @@ import 'services/session.dart';
 import 'services/settings.dart';
 import 'services/site_requests_service.dart';
 import 'services/team_service.dart';
+import 'services/timesheet_service.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -38,7 +40,12 @@ Future<void> main() async {
   final session = Session();
   final settings = Settings();
   final reminders = ReminderService();
-  await Future.wait([session.restore(), settings.load(), reminders.init()]);
+  final cameraRecovery = CameraRecovery();
+  await Future.wait([
+    session.restore().then((_) => settings.load(accountId: session.user?.id)),
+    _guarded('reminders', reminders.init),
+    cameraRecovery.init(),
+  ]);
   // Also covers a sign-out whose clean-up was cut short by the app closing.
   if (!session.isSignedIn) unawaited(deleteSessionFiles());
   final api = ApiClient(session);
@@ -57,9 +64,20 @@ Future<void> main() async {
       location: LocationService(),
       offlineQueue: OfflineQueue(),
       reminders: reminders,
+      cameraRecovery: cameraRecovery,
+      timesheets: TimesheetService(api),
       child: const RaySiteApp(),
     ),
   );
+}
+
+/// Startup steps whose failure must not keep the app on the splash screen.
+Future<void> _guarded(String what, Future<void> Function() step) async {
+  try {
+    await step();
+  } on Object catch (error) {
+    if (kDebugMode) debugPrint('Startup step "$what" failed: $error');
+  }
 }
 
 class RaySiteApp extends StatelessWidget {
@@ -114,9 +132,15 @@ class _AuthGateState extends State<_AuthGate> {
   }
 
   void _onSessionChanged() {
+    final scope = AppScope.of(context);
     if (!_session.isSignedIn) {
       Navigator.of(context).popUntil((route) => route.isFirst);
       unawaited(deleteSessionFiles());
+      // The next person on this phone must not get this person's reminders or settings
+      unawaited(scope.reminders.cancelAll());
+      unawaited(scope.settings.useAccount(null));
+    } else {
+      unawaited(scope.settings.useAccount(_session.user!.id));
     }
     setState(() {});
   }

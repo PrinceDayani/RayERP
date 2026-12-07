@@ -547,6 +547,10 @@ export const initializePermissions = async () => {
     { name: 'resources.manage', description: 'Allocate resources and edit skills', category: 'Project Management' },
     { name: 'workflows.manage', description: 'Manage workflow templates and all workflow instances', category: 'Project Management' },
 
+    // Timesheets
+    { name: 'timesheets.approve', description: 'Approve or reject any timesheet', category: 'Timesheets' },
+    { name: 'timesheets.view_all', description: 'View project timesheet reports for every project', category: 'Timesheets' },
+
     // Contracts & Billing
     { name: 'measurements.record', description: 'Record measurement book entries', category: 'Contracts & Billing' },
     { name: 'measurements.verify', description: 'Verify or reject measurement book entries', category: 'Contracts & Billing' },

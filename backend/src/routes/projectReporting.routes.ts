@@ -13,8 +13,12 @@ import {
   deleteDailyReport,
   getReportingStatus,
   resolveBlocker,
-  getUnresolvedBlockers
+  getUnresolvedBlockers,
+  getReportTemplate,
+  uploadReportPhoto,
+  getReportPhoto
 } from '../controllers/dailyReportController';
+import { receiveFile, uploadLimiter } from '../modules/quality/shared/uploads';
 
 // Financial Entry controllers
 import {
@@ -69,6 +73,29 @@ router.get(
   '/:projectId/reports/my',
   requirePermission('projects.view'),
   getMyReports
+);
+
+// The project's report template (custom fields and requirements) for anyone on the project
+router.get(
+  '/:projectId/report-template',
+  requirePermission('projects.view'),
+  getReportTemplate
+);
+
+// Reporter attaches a stamped photo to their own report (multipart field 'file', JPEG/PNG/WebP up to 5 MB, at most 5) with an optional Idempotency-Key
+router.post(
+  '/:projectId/reports/:reportId/photos',
+  requirePermission('projects.view'),
+  uploadLimiter,
+  receiveFile,
+  uploadReportPhoto
+);
+
+// A report photo, for its reporter or anyone with access to the project
+router.get(
+  '/:projectId/reports/:reportId/photos/:photoId',
+  requirePermission('projects.view'),
+  getReportPhoto
 );
 
 // Get reporting compliance status

@@ -9,7 +9,11 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { projectTemplateAPI } from '@/lib/api/projectTemplateAPI';
+import { projectsAPI, type MinimalUser } from '@/lib/api/projectsAPI';
 import { toast } from '@/hooks/use-toast';
+
+// Without a chosen manager the API makes the creator the project's manager.
+const CREATOR = 'creator';
 
 interface ProjectTemplateDialogProps {
   open: boolean;
@@ -20,16 +24,19 @@ interface ProjectTemplateDialogProps {
 export default function ProjectTemplateDialog({ open, onClose, onSuccess }: ProjectTemplateDialogProps) {
   const [templates, setTemplates] = useState<any[]>([]);
   const [selectedTemplate, setSelectedTemplate] = useState('');
+  const [users, setUsers] = useState<MinimalUser[]>([]);
   const [formData, setFormData] = useState({
     name: '',
     startDate: '',
-    manager: '',
-    team: [],
-    members: []
+    managerId: CREATOR
   });
 
   useEffect(() => {
-    if (open) loadTemplates();
+    if (!open) return;
+    loadTemplates();
+    projectsAPI.getUsersMinimal()
+      .then(list => setUsers(Array.isArray(list) ? list : []))
+      .catch(() => toast({ title: 'Error loading users', variant: 'destructive' }));
   }, [open]);
 
   const loadTemplates = async () => {
@@ -44,7 +51,12 @@ export default function ProjectTemplateDialog({ open, onClose, onSuccess }: Proj
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      await projectTemplateAPI.createProjectFromTemplate(selectedTemplate, formData);
+      // Project.managers are User ids.
+      await projectTemplateAPI.createProjectFromTemplate(selectedTemplate, {
+        name: formData.name,
+        startDate: formData.startDate,
+        ...(formData.managerId !== CREATOR ? { managers: [formData.managerId] } : {})
+      });
       toast({ title: 'Project created from template' });
       onSuccess();
       onClose();
@@ -82,8 +94,18 @@ export default function ProjectTemplateDialog({ open, onClose, onSuccess }: Proj
             <Input type="date" value={formData.startDate} onChange={e => setFormData({...formData, startDate: e.target.value})} required />
           </div>
           <div>
-            <Label>Manager ID</Label>
-            <Input value={formData.manager} onChange={e => setFormData({...formData, manager: e.target.value})} required />
+            <Label>Manager</Label>
+            <Select value={formData.managerId} onValueChange={managerId => setFormData({ ...formData, managerId })}>
+              <SelectTrigger>
+                <SelectValue placeholder="Select manager" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={CREATOR}>Me (creator)</SelectItem>
+                {users.map(u => (
+                  <SelectItem key={u._id} value={u._id}>{u.name}{u.email ? ` (${u.email})` : ''}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
           <div className="flex gap-2">
             <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>

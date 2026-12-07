@@ -1,8 +1,10 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart' show DateFormat;
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../app_scope.dart';
 import '../config/theme.dart';
@@ -21,6 +23,7 @@ import 'apply_leave_screen.dart';
 import 'daily_report_screen.dart';
 import 'incidents_screen.dart';
 import 'material_requests_screen.dart';
+import 'request_screen.dart';
 import 'stamped_photo_screen.dart';
 
 class TodayScreen extends StatefulWidget {
@@ -34,10 +37,26 @@ class TodayScreen extends StatefulWidget {
 }
 
 class _TodayScreenState extends State<TodayScreen> {
+  static const _cameraPurpose = 'attendance';
+
+  /// Longest shift a check-out may close: a night shift's check-in stays open past midnight.
+  static const _maxShift = Duration(hours: 16);
+
+  /// Extra site photos per check-in/out (the server keeps at most 10 a day).
+  static const _maxSitePhotos = 5;
+
   late final AppScope _scope = AppScope.of(context);
   MyAttendance? _data;
   Object? _error;
   bool _loading = true;
+
+  /// The open check-in/out as last seen from the server, kept on the phone so that an offline
+  /// restart still shows it and still offers check-out.
+  ({DateTime checkIn, DateTime? checkOut, DateTime savedAt})? _cached;
+
+  /// Project the next check-in is booked to; null books it as office attendance.
+  ({String id, String name, String code})? _project;
+  List<({String id, String name, String code})>? _projects;
 
   /// Non-null while a check-in/out is running; shown in the blocking progress overlay.
   String? _step;
@@ -52,6 +71,9 @@ class _TodayScreenState extends State<TodayScreen> {
     _scope.siteRequests.revision.addListener(_loadAnnouncement);
     _load();
     _loadAnnouncement();
+    _restoreCached();
+    _loadProjects();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _recoverInterruptedMark());
   }
 
   Announcement? _announcement;
@@ -116,11 +138,132 @@ class _TodayScreenState extends State<TodayScreen> {
       );
       if (!mounted) return;
       setState(() => _data = data);
+      unawaited(_saveCached(data));
       await _reconcileReminders();
-    } on Exception catch (e) {
+    } on Object catch (e) {
+      // Object, not Exception: a reply the models cannot read must stop the spinner too
       if (mounted) setState(() => _error = e);
     } finally {
       if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  String get _userKey => _scope.session.user!.id;
+
+  /// Today's record, or a shift still open from before midnight.
+  AttendanceRecord? _openRecord(MyAttendance data) {
+    final today = data.todayRecord;
+    if (today != null) return today;
+    final since = DateTime.now().subtract(_maxShift);
+    for (final record in data.records) {
+      if (!record.isCheckedOut && record.checkIn.isAfter(since)) return record;
+    }
+    return null;
+  }
+
+  Future<void> _restoreCached() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString('ray_site.today.$_userKey');
+    if (raw == null) return;
+    try {
+      final json = jsonDecode(raw) as Map<String, dynamic>;
+      final checkIn = DateTime.parse(json['checkIn'] as String).toLocal();
+      final checkOut = json['checkOut'] == null ? null : DateTime.parse(json['checkOut'] as String).toLocal();
+      final savedAt = DateTime.parse(json['savedAt'] as String).toLocal();
+      final now = DateTime.now();
+      final current = DateUtils.isSameDay(checkIn, now) || (checkOut == null && now.difference(checkIn) < _maxShift);
+      if (current && mounted) setState(() => _cached = (checkIn: checkIn, checkOut: checkOut, savedAt: savedAt));
+    } on Object {
+      await prefs.remove('ray_site.today.$_userKey');
+    }
+  }
+
+  Future<void> _saveCached(MyAttendance data) async {
+    final prefs = await SharedPreferences.getInstance();
+    final record = _openRecord(data);
+    if (record == null) {
+      await prefs.remove('ray_site.today.$_userKey');
+      return;
+    }
+    await prefs.setString(
+      'ray_site.today.$_userKey',
+      jsonEncode({
+        'checkIn': record.checkIn.toUtc().toIso8601String(),
+        'checkOut': record.checkOut?.toUtc().toIso8601String(),
+        'savedAt': DateTime.now().toUtc().toIso8601String(),
+      }),
+    );
+  }
+
+  Future<void> _loadProjects() async {
+    try {
+      final projects = await _scope.attendance.projects();
+      final prefs = await SharedPreferences.getInstance();
+      final lastId = prefs.getString('ray_site.last_project.$_userKey');
+      ({String id, String name, String code})? remembered;
+      for (final project in projects) {
+        if (project.id == lastId) remembered = project;
+      }
+      if (!mounted) return;
+      setState(() {
+        _projects = projects;
+        _project = remembered ?? (projects.length == 1 ? projects.first : null);
+      });
+    } on Object {
+      // A project is optional on a check-in; the chooser tries again when opened.
+    }
+  }
+
+  Future<void> _chooseProject() async {
+    final l10n = context.l10n;
+    if (_projects == null) {
+      await _loadProjects();
+      if (!mounted) return;
+      if (_projects == null) {
+        AppScope.showMessage(l10n.projectsUnavailable);
+        return;
+      }
+    }
+    final projects = _projects!;
+    // '' picks office attendance; null means the sheet was dismissed.
+    final picked = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (context) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            ListTile(title: Text(l10n.chooseProject, style: Theme.of(context).textTheme.titleMedium)),
+            ListTile(
+              leading: const Icon(Icons.business_outlined),
+              title: Text(l10n.officeNoProject),
+              selected: _project == null,
+              onTap: () => Navigator.pop(context, ''),
+            ),
+            for (final project in projects)
+              ListTile(
+                leading: const Icon(Icons.apartment_outlined),
+                title: Text(project.name),
+                subtitle: project.code.isEmpty ? null : Text(project.code),
+                selected: _project?.id == project.id,
+                onTap: () => Navigator.pop(context, project.id),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (picked == null || !mounted) return;
+    ({String id, String name, String code})? chosen;
+    for (final project in projects) {
+      if (project.id == picked) chosen = project;
+    }
+    setState(() => _project = chosen);
+    final prefs = await SharedPreferences.getInstance();
+    if (chosen == null) {
+      await prefs.remove('ray_site.last_project.$_userKey');
+    } else {
+      await prefs.setString('ray_site.last_project.$_userKey', chosen.id);
     }
   }
 
@@ -134,12 +277,19 @@ class _TodayScreenState extends State<TodayScreen> {
     return null;
   }
 
-  DateTime? get _checkInTime => _data?.todayRecord?.checkIn ?? _queued(MarkKind.checkIn)?.capturedAt;
+  AttendanceRecord? get _record => _data == null ? null : _openRecord(_data!);
 
-  bool get _checkedOut => _data?.todayRecord?.isCheckedOut == true || _queued(MarkKind.checkOut) != null;
+  DateTime? get _checkInTime =>
+      _record?.checkIn ?? (_data == null ? _cached?.checkIn : null) ?? _queued(MarkKind.checkIn)?.capturedAt;
+
+  bool get _checkedOut =>
+      _record?.isCheckedOut == true ||
+      (_data == null && _cached?.checkOut != null) ||
+      _queued(MarkKind.checkOut) != null;
 
   /// Keeps scheduled reminders in line with today's state; safe to run repeatedly.
   Future<void> _reconcileReminders() async {
+    if (!mounted) return;
     final l10n = context.l10n;
     final settings = _scope.settings;
     final reminders = _scope.reminders;
@@ -173,27 +323,9 @@ class _TodayScreenState extends State<TodayScreen> {
     final camera = await _pickCamera();
     if (camera == null || !mounted) return;
     final l10n = context.l10n;
-    final user = _scope.session.user!;
-
-    _setStep(l10n.stepGps);
-    try {
+    await _run(() async {
+      _setStep(l10n.stepGps);
       final location = await _scope.location.capture();
-
-      _setStep(l10n.stepCamera);
-      final shot = await ImagePicker().pickImage(
-        source: ImageSource.camera,
-        preferredCameraDevice: camera,
-        maxWidth: 1600,
-        maxHeight: 1600,
-        imageQuality: 90,
-        requestFullMetadata: false,
-      );
-      if (shot == null) {
-        AppScope.showMessage(l10n.photoRequired);
-        return;
-      }
-
-      _setStep(kind == MarkKind.checkIn ? l10n.stepCheckingIn : l10n.stepCheckingOut);
       // One key for this mark and its photo, reused by every retry, so a mark the server saved
       // before the reply was lost is not sent twice.
       final mark = QueuedMark(
@@ -201,65 +333,248 @@ class _TodayScreenState extends State<TodayScreen> {
         kind: kind,
         capturedAt: DateTime.now(),
         location: location,
+        projectId: kind == MarkKind.checkIn ? _project?.id : null,
       );
-      DateTime at;
-      var offline = false;
-      try {
-        final record = await _scope.attendance.mark(kind, location, requestId: mark.id);
-        at = kind == MarkKind.checkIn ? record.checkIn : record.checkOut!;
-      } on Exception catch (e) {
-        if (!isTransientFailure(e)) rethrow;
-        await _scope.offlineQueue.add(mark);
-        at = mark.capturedAt;
-        offline = true;
-        AppScope.showMessage(l10n.savedOffline);
-      }
+      // If Android closes the app while the camera is open, the next launch finishes this mark.
+      await _scope.cameraRecovery.remember(_cameraPurpose, {'mark': mark.toJson(), 'camera': camera.name});
+      await _photoAndFinish(mark, camera);
+    });
+  }
 
-      if (kind == MarkKind.checkIn && _scope.settings.checkoutReminder) {
-        await _scope.reminders.requestPermission();
-      }
-      await _reconcileReminders();
-
-      _setStep(l10n.stepStamping);
-      final details = GeoStampDetails(
-        kind: kind == MarkKind.checkIn ? StampKind.checkIn : StampKind.checkOut,
-        personName: user.name,
-        at: at,
-        location: location,
-        offline: offline,
-      );
-      final original = await shot.readAsBytes();
-      final photo = await GeoStamp.renderToFile(original, details);
-      // A smaller copy goes to the ERP with this mark. It goes through the queue so it survives a
-      // lost connection or an app restart; the WhatsApp share stays an extra.
-      await _scope.offlineQueue.addPhoto(
-        mark,
-        await GeoStamp.render(original, details, maxDimension: GeoStamp.uploadMaxDimension),
-      );
-      unawaited(widget.onSyncRequested());
-
-      if (!mounted) return;
-      setState(() => _step = null);
-      await Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (_) => StampedPhotoScreen(
-            photo: photo,
-            details: details,
-            title: kind == MarkKind.checkIn ? l10n.checkedInTitle : l10n.checkedOutTitle,
-            prompt: l10n.sharePromptAttendance,
-          ),
-        ),
-      );
+  /// Runs a check-in/out step under the progress overlay with the screen's error handling.
+  Future<void> _run(Future<void> Function() body) async {
+    final l10n = context.l10n;
+    try {
+      await body();
     } on LocationFailure catch (e) {
       if (mounted) {
         setState(() => _step = null);
         await _showLocationProblem(e);
       }
-    } on Exception catch (e) {
+    } on Object catch (e) {
       AppScope.showMessage(describeError(l10n, e));
     } finally {
       if (mounted) setState(() => _step = null);
     }
+  }
+
+  Future<void> _photoAndFinish(QueuedMark mark, CameraDevice camera) async {
+    final l10n = context.l10n;
+    _setStep(l10n.stepCamera);
+    final shot = await ImagePicker().pickImage(
+      source: ImageSource.camera,
+      preferredCameraDevice: camera,
+      maxWidth: 1600,
+      maxHeight: 1600,
+      imageQuality: 90,
+      requestFullMetadata: false,
+    );
+    if (shot == null) {
+      await _scope.cameraRecovery.forget();
+      AppScope.showMessage(l10n.photoRequired);
+      return;
+    }
+    await _finishMark(mark, shot);
+  }
+
+  /// Sends [mark] (or queues it), then stamps [shot] and queues the photo to upload with the mark.
+  Future<void> _finishMark(QueuedMark mark, XFile shot) async {
+    final l10n = context.l10n;
+    final user = _scope.session.user!;
+    final kind = mark.kind;
+    _sitePhotosAdded = 0;
+    _setStep(kind == MarkKind.checkIn ? l10n.stepCheckingIn : l10n.stepCheckingOut);
+
+    DateTime at;
+    var offline = false;
+    Future<void> queue() async {
+      await _scope.offlineQueue.add(mark);
+      at = mark.capturedAt;
+      offline = true;
+      AppScope.showMessage(l10n.savedOffline);
+    }
+
+    // Marks already waiting go first, so a check-out never reaches the server before its check-in.
+    if (_scope.offlineQueue.unsentMarks.isNotEmpty) {
+      at = mark.capturedAt;
+      await queue();
+    } else {
+      try {
+        final record = await _scope.attendance.mark(kind, mark.location, requestId: mark.id, projectId: mark.projectId);
+        at = kind == MarkKind.checkIn ? record.checkIn : record.checkOut!;
+      } on Object catch (e) {
+        if (!isTransientFailure(e)) {
+          // Refused (e.g. already checked in): nothing left to finish after a restart.
+          await _scope.cameraRecovery.forget();
+          rethrow;
+        }
+        at = mark.capturedAt;
+        await queue();
+      }
+    }
+    // The mark is on the server or in the queue now, so a restart can no longer lose it.
+    await _scope.cameraRecovery.forget();
+
+    if (kind == MarkKind.checkIn && _scope.settings.checkoutReminder) {
+      await _scope.reminders.requestPermission();
+    }
+    await _reconcileReminders();
+
+    _setStep(l10n.stepStamping);
+    final details = GeoStampDetails(
+      kind: kind == MarkKind.checkIn ? StampKind.checkIn : StampKind.checkOut,
+      personName: user.name,
+      at: at,
+      location: mark.location,
+      offline: offline,
+    );
+    final original = await shot.readAsBytes();
+    final photo = await GeoStamp.renderToFile(original, details);
+    // A smaller copy goes to the ERP with this mark. It goes through the queue so it survives a
+    // lost connection or an app restart; the WhatsApp share stays an extra.
+    await _scope.offlineQueue.addPhoto(
+      mark,
+      await GeoStamp.renderForUpload(original, details),
+      extension: 'jpg',
+    );
+    unawaited(widget.onSyncRequested());
+
+    if (!mounted) return;
+    setState(() => _step = null);
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => StampedPhotoScreen(
+          photo: photo,
+          details: details,
+          title: kind == MarkKind.checkIn ? l10n.checkedInTitle : l10n.checkedOutTitle,
+          prompt: l10n.sharePromptAttendance,
+          onAddMore: () => _addSitePhoto(mark, details),
+        ),
+      ),
+    );
+  }
+
+  /// Extra site photos taken after a check-in/out, stamped like the first one and queued to upload
+  /// with that mark.
+  int _sitePhotosAdded = 0;
+
+  Future<void> _addSitePhoto(QueuedMark mark, GeoStampDetails firstPhoto) async {
+    final l10n = context.l10n;
+    if (_sitePhotosAdded >= _maxSitePhotos) {
+      AppScope.showMessage(l10n.sitePhotoLimit(_maxSitePhotos));
+      return;
+    }
+    try {
+      final shot = await ImagePicker().pickImage(
+        source: ImageSource.camera,
+        maxWidth: 1600,
+        maxHeight: 1600,
+        imageQuality: 90,
+        requestFullMetadata: false,
+      );
+      if (shot == null) return;
+      final details = GeoStampDetails(
+        kind: firstPhoto.kind,
+        personName: firstPhoto.personName,
+        at: DateTime.now(),
+        location: firstPhoto.location,
+        offline: firstPhoto.offline,
+      );
+      final bytes = await GeoStamp.renderForUpload(await shot.readAsBytes(), details);
+      await _scope.offlineQueue.addExtraPhoto(mark, bytes);
+      _sitePhotosAdded++;
+      unawaited(widget.onSyncRequested());
+      AppScope.showMessage(l10n.extraPhotosAdded(_sitePhotosAdded));
+    } on Object catch (e) {
+      AppScope.showMessage(describeError(l10n, e));
+    }
+  }
+
+  /// Finishes a check-in/out that Android interrupted by closing the app while the camera was open.
+  Future<void> _recoverInterruptedMark() async {
+    final recovered = _scope.cameraRecovery.claim(_cameraPurpose);
+    if (recovered == null || !mounted) return;
+    final l10n = context.l10n;
+    final QueuedMark mark;
+    final CameraDevice camera;
+    try {
+      mark = QueuedMark.fromJson(recovered.context['mark'] as Map<String, dynamic>);
+      camera = CameraDevice.values.byName(recovered.context['camera'] as String);
+    } on Object {
+      await _scope.cameraRecovery.forget();
+      return;
+    }
+    final photo = recovered.photo;
+    if (photo != null) {
+      AppScope.showMessage(l10n.recoverFinishing);
+      await _run(() => _finishMark(mark, photo));
+      return;
+    }
+    if (DateTime.now().difference(mark.capturedAt) > const Duration(minutes: 15)) {
+      await _scope.cameraRecovery.forget();
+      AppScope.showMessage(l10n.recoverDiscarded);
+      return;
+    }
+    final time = formatTime(mark.capturedAt);
+    if (!mounted) return;
+    final retake = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        icon: const Icon(Icons.photo_camera_outlined),
+        title: Text(l10n.recoverTitle),
+        content: Text(mark.kind == MarkKind.checkIn ? l10n.recoverCheckInBody(time) : l10n.recoverCheckOutBody(time)),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: Text(l10n.markDiscard)),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(l10n.markTakePhoto)),
+        ],
+      ),
+    );
+    if (retake != true) {
+      await _scope.cameraRecovery.forget();
+      return;
+    }
+    await _run(() => _photoAndFinish(mark, camera));
+  }
+
+  /// Opens a manual request prefilled from marks the server refused; they leave the queue once sent.
+  Future<void> _sendRefusedAsRequest(DateTime day, List<QueuedMark> marks) async {
+    final l10n = context.l10n;
+    QueuedMark? checkIn;
+    QueuedMark? checkOut;
+    for (final mark in marks) {
+      if (mark.kind == MarkKind.checkIn) checkIn ??= mark;
+      if (mark.kind == MarkKind.checkOut) checkOut ??= mark;
+    }
+    final sent = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => RequestScreen(
+          day: day,
+          checkIn: checkIn?.capturedAt,
+          checkOut: checkOut?.capturedAt,
+          notes: l10n.refusedRequestNote,
+          projectId: checkIn?.projectId,
+        ),
+      ),
+    );
+    if (sent != true) return;
+    await _scope.offlineQueue.dismiss(marks.map((m) => m.id));
+    AppScope.showMessage(l10n.requestSent);
+  }
+
+  Future<void> _discardRefused(List<QueuedMark> marks) async {
+    final l10n = context.l10n;
+    final discard = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(l10n.discardMarksTitle),
+        content: Text(l10n.discardMarksBody),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: Text(l10n.cancel)),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(l10n.markDiscard)),
+        ],
+      ),
+    );
+    if (discard == true) await _scope.offlineQueue.dismiss(marks.map((m) => m.id));
   }
 
   Future<CameraDevice?> _pickCamera() {
@@ -291,20 +606,35 @@ class _TodayScreenState extends State<TodayScreen> {
 
   Future<void> _showLocationProblem(LocationFailure failure) async {
     final l10n = context.l10n;
-    final openSettings = await showDialog<bool>(
+    // Indoors or underground GPS may never get precise enough; a check-in can still go to the
+    // approver as a manual request instead.
+    final weakSignal = failure.problem == LocationProblem.noFix || failure.problem == LocationProblem.tooCoarse;
+    final offerRequest = weakSignal && _checkInTime == null;
+    final choice = await showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
         icon: const Icon(Icons.location_off_outlined),
         title: Text(l10n.locationNeeded),
         content: Text(locationMessage(l10n, failure)),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: Text(l10n.close)),
+          TextButton(onPressed: () => Navigator.pop(context), child: Text(l10n.close)),
+          if (offerRequest)
+            TextButton(onPressed: () => Navigator.pop(context, 'request'), child: Text(l10n.locSendRequestInstead)),
           if (failure.fix != LocationFix.none)
-            FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(l10n.openSettings)),
+            FilledButton(onPressed: () => Navigator.pop(context, 'settings'), child: Text(l10n.openSettings)),
         ],
       ),
     );
-    if (openSettings == true) await _scope.location.openFix(failure.fix);
+    if (choice == 'settings') await _scope.location.openFix(failure.fix);
+    if (choice == 'request' && mounted) {
+      final now = DateTime.now();
+      final sent = await Navigator.of(context).push<bool>(
+        MaterialPageRoute(
+          builder: (_) => RequestScreen(day: now, checkIn: now, notes: l10n.locRequestNote, projectId: _project?.id),
+        ),
+      );
+      if (sent == true) AppScope.showMessage(l10n.requestSent);
+    }
   }
 
   String _greeting(AppLocalizations l10n, String name) {
@@ -345,15 +675,22 @@ class _TodayScreenState extends State<TodayScreen> {
                 ),
                 const SizedBox(height: 12),
               ],
+              if (_scope.offlineQueue.needsAction.isNotEmpty) ...[
+                _refusedCard(theme, l10n, _scope.offlineQueue.needsAction.toList()),
+                const SizedBox(height: 12),
+              ],
               Card(child: Padding(padding: const EdgeInsets.all(16), child: _statusBody(theme, l10n))),
               SectionHeader(l10n.quickActions),
-              GridView.count(
-                crossAxisCount: 4,
+              GridView(
                 shrinkWrap: true,
                 physics: const NeverScrollableScrollPhysics(),
-                mainAxisSpacing: 8,
-                crossAxisSpacing: 8,
-                childAspectRatio: 0.82,
+                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                  // Four across only where the labels fit; tiles grow with the phone's text size.
+                  crossAxisCount: MediaQuery.sizeOf(context).width >= 520 ? 4 : 2,
+                  mainAxisSpacing: 8,
+                  crossAxisSpacing: 8,
+                  mainAxisExtent: 84 + 40 * MediaQuery.textScalerOf(context).scale(1),
+                ),
                 children: [
                   QuickAction(
                     icon: Icons.assignment_outlined,
@@ -414,7 +751,9 @@ class _TodayScreenState extends State<TodayScreen> {
 
   Widget _statusBody(ThemeData theme, AppLocalizations l10n) {
     final error = _error;
-    final offlineNow = _data == null && error != null && isNetworkError(error);
+    // Without a usable reply (no network, a server error, a Wi-Fi login page) the buttons still
+    // work: marks are queued and synced later.
+    final offlineNow = _data == null && error != null && isTransientFailure(error);
     if (_data == null && error != null && !offlineNow) {
       return ErrorRetry(message: describeError(l10n, error), onRetry: _load);
     }
@@ -422,10 +761,11 @@ class _TodayScreenState extends State<TodayScreen> {
       return const Padding(padding: EdgeInsets.all(32), child: Center(child: CircularProgressIndicator()));
     }
 
-    final record = _data?.todayRecord;
+    final record = _record;
+    final cached = _data == null ? _cached : null;
     final checkIn = _checkInTime;
+    final muted = theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant);
     final children = <Widget>[
-      // Without a connection the buttons still work: marks are queued and synced later.
       if (offlineNow)
         Padding(
           padding: const EdgeInsets.only(bottom: 12),
@@ -437,6 +777,11 @@ class _TodayScreenState extends State<TodayScreen> {
             ],
           ),
         ),
+      if (cached != null)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: Text(l10n.todayFromPhone(formatTime(cached.savedAt)), style: muted),
+        ),
     ];
 
     if (checkIn == null) {
@@ -444,15 +789,29 @@ class _TodayScreenState extends State<TodayScreen> {
         Icon(Icons.login, size: 40, color: theme.colorScheme.primary),
         const SizedBox(height: 8),
         Text(l10n.notCheckedIn, style: theme.textTheme.titleMedium, textAlign: TextAlign.center),
-        const SizedBox(height: 16),
+        const SizedBox(height: 12),
+        OutlinedButton.icon(
+          onPressed: _chooseProject,
+          icon: Icon(_project == null ? Icons.business_outlined : Icons.apartment_outlined),
+          label: Text(
+            _project == null ? l10n.officeNoProject : l10n.projectNamed(_project!.name),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+        const SizedBox(height: 12),
         PrimaryButton(icon: Icons.login, label: l10n.checkIn, onPressed: () => _mark(MarkKind.checkIn)),
       ]);
       return Column(children: children);
     }
 
+    final fromYesterday = DateUtils.dateOnly(checkIn).isBefore(DateUtils.dateOnly(DateTime.now()));
+    final confirmed = record != null || cached != null;
     final title = _checkedOut
-        ? (record?.isCheckedOut == true ? l10n.doneForToday : l10n.doneForTodayOffline)
-        : (record != null ? l10n.checkedInAt(formatTime(checkIn)) : l10n.checkedInOfflineAt(formatTime(checkIn)));
+        ? (confirmed && _queued(MarkKind.checkOut) == null ? l10n.doneForToday : l10n.doneForTodayOffline)
+        : fromYesterday
+            ? l10n.checkedInYesterdayAt(formatTime(checkIn))
+            : (confirmed ? l10n.checkedInAt(formatTime(checkIn)) : l10n.checkedInOfflineAt(formatTime(checkIn)));
     children.addAll([
       Text(title, style: theme.textTheme.titleMedium),
       if (record != null) ...[const SizedBox(height: 12), RecordDetails(record: record)],
@@ -464,5 +823,62 @@ class _TodayScreenState extends State<TodayScreen> {
         const Padding(padding: EdgeInsets.only(top: 12), child: LinearProgressIndicator()),
     ]);
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: children);
+  }
+
+  /// Marks the server refused, by day, each with the way out: a manual request or discarding it.
+  Widget _refusedCard(ThemeData theme, AppLocalizations l10n, List<QueuedMark> marks) {
+    final byDay = <DateTime, List<QueuedMark>>{};
+    for (final mark in marks) {
+      byDay.putIfAbsent(DateUtils.dateOnly(mark.capturedAt), () => []).add(mark);
+    }
+    final onContainer = theme.colorScheme.onErrorContainer;
+    final when = DateFormat.MMMEd().add_jm();
+    return Card(
+      color: theme.colorScheme.errorContainer,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.report_problem_outlined, color: onContainer),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(l10n.refusedTitle, style: theme.textTheme.titleSmall?.copyWith(color: onContainer)),
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Text(l10n.refusedHint, style: theme.textTheme.bodySmall?.copyWith(color: onContainer)),
+            for (final day in byDay.entries) ...[
+              Divider(height: 24, color: onContainer.withValues(alpha: 0.2)),
+              for (final mark in day.value)
+                Text(
+                  mark.kind == MarkKind.checkIn
+                      ? l10n.refusedCheckIn(when.format(mark.capturedAt))
+                      : l10n.refusedCheckOut(when.format(mark.capturedAt)),
+                  style: theme.textTheme.bodyMedium?.copyWith(color: onContainer, fontWeight: FontWeight.w600),
+                ),
+              const SizedBox(height: 4),
+              Text(day.value.first.refusedReason ?? '', style: theme.textTheme.bodySmall?.copyWith(color: onContainer)),
+              const SizedBox(height: 8),
+              Wrap(
+                alignment: WrapAlignment.end,
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  TextButton(onPressed: () => _discardRefused(day.value), child: Text(l10n.markDiscard)),
+                  FilledButton.tonal(
+                    onPressed: () => _sendRefusedAsRequest(day.key, day.value),
+                    child: Text(l10n.sendAsRequest),
+                  ),
+                ],
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
   }
 }

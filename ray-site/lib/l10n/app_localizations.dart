@@ -553,7 +553,7 @@ abstract class AppLocalizations {
   /// No description provided for @sharePrompt.
   ///
   /// In en, this message translates to:
-  /// **'Send this photo to your site WhatsApp group. It is not uploaded anywhere else.'**
+  /// **'Send this photo to your site WhatsApp group.'**
   String get sharePrompt;
 
   /// No description provided for @shareToWhatsApp.
@@ -1303,7 +1303,7 @@ abstract class AppLocalizations {
   /// No description provided for @passwordTooShort.
   ///
   /// In en, this message translates to:
-  /// **'At least 6 characters'**
+  /// **'At least 8 characters'**
   String get passwordTooShort;
 
   /// No description provided for @passwordsDontMatch.
@@ -1351,7 +1351,7 @@ abstract class AppLocalizations {
   /// No description provided for @checkinReminderHint.
   ///
   /// In en, this message translates to:
-  /// **'At {time}, unless you\'ve already checked in'**
+  /// **'At {time} on working days, unless you\'ve already checked in'**
   String checkinReminderHint(String time);
 
   /// No description provided for @notificationsDenied.
@@ -1873,7 +1873,7 @@ abstract class AppLocalizations {
   /// No description provided for @photoSharedNotUploaded.
   ///
   /// In en, this message translates to:
-  /// **'Stamped and shared by you on WhatsApp; never uploaded'**
+  /// **'Stamped with when and where it was taken, and uploaded with the report'**
   String get photoSharedNotUploaded;
 
   /// No description provided for @sendSafetyReport.
@@ -2211,6 +2211,1650 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Could not verify the phone number. Try again or use the email code.'**
   String get smsFailed;
+
+  /// No description provided for @tsTabHours.
+  ///
+  /// In en, this message translates to:
+  /// **'Hours'**
+  String get tsTabHours;
+
+  /// No description provided for @tsTabApprovals.
+  ///
+  /// In en, this message translates to:
+  /// **'Timesheets'**
+  String get tsTabApprovals;
+
+  /// No description provided for @tsTabTeam.
+  ///
+  /// In en, this message translates to:
+  /// **'Work hours'**
+  String get tsTabTeam;
+
+  /// No description provided for @tsPreviousWeek.
+  ///
+  /// In en, this message translates to:
+  /// **'Previous week'**
+  String get tsPreviousWeek;
+
+  /// No description provided for @tsNextWeek.
+  ///
+  /// In en, this message translates to:
+  /// **'Next week'**
+  String get tsNextWeek;
+
+  /// No description provided for @tsThisWeek.
+  ///
+  /// In en, this message translates to:
+  /// **'This week'**
+  String get tsThisWeek;
+
+  /// No description provided for @tsStatusDraft.
+  ///
+  /// In en, this message translates to:
+  /// **'Draft'**
+  String get tsStatusDraft;
+
+  /// No description provided for @tsStatusSubmitted.
+  ///
+  /// In en, this message translates to:
+  /// **'Submitted'**
+  String get tsStatusSubmitted;
+
+  /// No description provided for @tsWeekTotal.
+  ///
+  /// In en, this message translates to:
+  /// **'Week total'**
+  String get tsWeekTotal;
+
+  /// No description provided for @tsAttended.
+  ///
+  /// In en, this message translates to:
+  /// **'Attended {hours}'**
+  String tsAttended(String hours);
+
+  /// No description provided for @tsNoAttendance.
+  ///
+  /// In en, this message translates to:
+  /// **'No attendance hours'**
+  String get tsNoAttendance;
+
+  /// No description provided for @tsOverAttended.
+  ///
+  /// In en, this message translates to:
+  /// **'Logged more than the {attended} attended. Check this day\'s hours.'**
+  String tsOverAttended(String attended);
+
+  /// No description provided for @tsLoggedWithoutAttendance.
+  ///
+  /// In en, this message translates to:
+  /// **'Hours logged on a day without attendance hours (no check-in or no check-out). Check this day\'s hours.'**
+  String get tsLoggedWithoutAttendance;
+
+  /// No description provided for @tsNoHours.
+  ///
+  /// In en, this message translates to:
+  /// **'No hours logged'**
+  String get tsNoHours;
+
+  /// No description provided for @tsTapDayToLog.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap a day to log your hours.'**
+  String get tsTapDayToLog;
+
+  /// No description provided for @tsSubmitWeek.
+  ///
+  /// In en, this message translates to:
+  /// **'Submit week'**
+  String get tsSubmitWeek;
+
+  /// No description provided for @tsSubmitTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Submit this week?'**
+  String get tsSubmitTitle;
+
+  /// No description provided for @tsSubmitBody.
+  ///
+  /// In en, this message translates to:
+  /// **'{hours} for {week} will go to your team leader for approval. You can\'t change them unless you recall the week before it is reviewed.'**
+  String tsSubmitBody(String hours, String week);
+
+  /// No description provided for @tsSubmit.
+  ///
+  /// In en, this message translates to:
+  /// **'Submit'**
+  String get tsSubmit;
+
+  /// No description provided for @tsSubmitted.
+  ///
+  /// In en, this message translates to:
+  /// **'Week sent to your team leader.'**
+  String get tsSubmitted;
+
+  /// No description provided for @tsRecallWeek.
+  ///
+  /// In en, this message translates to:
+  /// **'Recall week'**
+  String get tsRecallWeek;
+
+  /// No description provided for @tsRecalled.
+  ///
+  /// In en, this message translates to:
+  /// **'Week recalled. You can change it now.'**
+  String get tsRecalled;
+
+  /// No description provided for @tsLockedSubmitted.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for your team leader. Recall the week to change it.'**
+  String get tsLockedSubmitted;
+
+  /// No description provided for @tsLockedApproved.
+  ///
+  /// In en, this message translates to:
+  /// **'Approved. This week can no longer be changed.'**
+  String get tsLockedApproved;
+
+  /// No description provided for @tsLocked.
+  ///
+  /// In en, this message translates to:
+  /// **'This week can\'t be changed.'**
+  String get tsLocked;
+
+  /// No description provided for @tsSubmittedAt.
+  ///
+  /// In en, this message translates to:
+  /// **'Submitted {time}'**
+  String tsSubmittedAt(String time);
+
+  /// No description provided for @tsAddProject.
+  ///
+  /// In en, this message translates to:
+  /// **'Add project'**
+  String get tsAddProject;
+
+  /// No description provided for @tsNoEntries.
+  ///
+  /// In en, this message translates to:
+  /// **'No hours logged for this day. Add a project to start.'**
+  String get tsNoEntries;
+
+  /// No description provided for @tsTask.
+  ///
+  /// In en, this message translates to:
+  /// **'Task (optional)'**
+  String get tsTask;
+
+  /// No description provided for @tsNoTask.
+  ///
+  /// In en, this message translates to:
+  /// **'No specific task'**
+  String get tsNoTask;
+
+  /// No description provided for @tsChooseTask.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a task'**
+  String get tsChooseTask;
+
+  /// No description provided for @tsDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'What did you work on? (optional)'**
+  String get tsDescription;
+
+  /// No description provided for @tsLessHours.
+  ///
+  /// In en, this message translates to:
+  /// **'Half an hour less'**
+  String get tsLessHours;
+
+  /// No description provided for @tsMoreHours.
+  ///
+  /// In en, this message translates to:
+  /// **'Half an hour more'**
+  String get tsMoreHours;
+
+  /// No description provided for @tsDayTotal.
+  ///
+  /// In en, this message translates to:
+  /// **'Day total'**
+  String get tsDayTotal;
+
+  /// No description provided for @tsDayOver24.
+  ///
+  /// In en, this message translates to:
+  /// **'A day can\'t have more than 24 hours.'**
+  String get tsDayOver24;
+
+  /// No description provided for @tsSaveHours.
+  ///
+  /// In en, this message translates to:
+  /// **'Save hours'**
+  String get tsSaveHours;
+
+  /// No description provided for @tsSaved.
+  ///
+  /// In en, this message translates to:
+  /// **'Hours saved.'**
+  String get tsSaved;
+
+  /// No description provided for @tsDiscardTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Discard changes?'**
+  String get tsDiscardTitle;
+
+  /// No description provided for @tsDiscardBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Your changes to this day haven\'t been saved.'**
+  String get tsDiscardBody;
+
+  /// No description provided for @tsDiscard.
+  ///
+  /// In en, this message translates to:
+  /// **'Discard'**
+  String get tsDiscard;
+
+  /// No description provided for @tsKeepEditing.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep editing'**
+  String get tsKeepEditing;
+
+  /// No description provided for @tsConnectToSave.
+  ///
+  /// In en, this message translates to:
+  /// **'No connection. Connect to the internet to save.'**
+  String get tsConnectToSave;
+
+  /// No description provided for @tsErrWeekLocked.
+  ///
+  /// In en, this message translates to:
+  /// **'This week has been submitted or approved, so it can\'t be changed.'**
+  String get tsErrWeekLocked;
+
+  /// No description provided for @tsErrProjectNotAllowed.
+  ///
+  /// In en, this message translates to:
+  /// **'You can\'t log hours to this project. Ask your manager to add you to it.'**
+  String get tsErrProjectNotAllowed;
+
+  /// No description provided for @tsErrNoEmployee.
+  ///
+  /// In en, this message translates to:
+  /// **'Your account isn\'t linked to an employee record. Ask HR to link it.'**
+  String get tsErrNoEmployee;
+
+  /// No description provided for @tsChooseProject.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose project'**
+  String get tsChooseProject;
+
+  /// No description provided for @tsSearchProjects.
+  ///
+  /// In en, this message translates to:
+  /// **'Search projects'**
+  String get tsSearchProjects;
+
+  /// No description provided for @tsSearchHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Type 2 or more letters to search'**
+  String get tsSearchHint;
+
+  /// No description provided for @tsNoProjectsHint.
+  ///
+  /// In en, this message translates to:
+  /// **'You\'re not on any project team yet. Ask your project manager to add you to the project team.'**
+  String get tsNoProjectsHint;
+
+  /// No description provided for @tsErrWeekNotSubmitted.
+  ///
+  /// In en, this message translates to:
+  /// **'This week is no longer waiting for approval. Pull down to refresh.'**
+  String get tsErrWeekNotSubmitted;
+
+  /// No description provided for @tsNoProjectsFound.
+  ///
+  /// In en, this message translates to:
+  /// **'No projects found for {query}.'**
+  String tsNoProjectsFound(String query);
+
+  /// No description provided for @tsNothingSubmitted.
+  ///
+  /// In en, this message translates to:
+  /// **'No timesheets waiting. Submitted weeks appear here.'**
+  String get tsNothingSubmitted;
+
+  /// No description provided for @tsNoTeamWeeks.
+  ///
+  /// In en, this message translates to:
+  /// **'No timesheets for this week yet.'**
+  String get tsNoTeamWeeks;
+
+  /// No description provided for @tsRejectTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Reject timesheet'**
+  String get tsRejectTitle;
+
+  /// No description provided for @tsReasonTooShort.
+  ///
+  /// In en, this message translates to:
+  /// **'Give a reason of at least 3 characters'**
+  String get tsReasonTooShort;
+
+  /// No description provided for @tsApproved.
+  ///
+  /// In en, this message translates to:
+  /// **'Timesheet approved.'**
+  String get tsApproved;
+
+  /// No description provided for @tsRejected.
+  ///
+  /// In en, this message translates to:
+  /// **'Timesheet rejected.'**
+  String get tsRejected;
+
+  /// No description provided for @tsHoursWorked.
+  ///
+  /// In en, this message translates to:
+  /// **'Hours worked'**
+  String get tsHoursWorked;
+
+  /// No description provided for @tsAbsentHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Absent counts past days, except Sundays, with no attendance or approved leave.'**
+  String get tsAbsentHint;
+
+  /// No description provided for @errSessionExpired.
+  ///
+  /// In en, this message translates to:
+  /// **'Your session has expired. Please sign in again.'**
+  String get errSessionExpired;
+
+  /// No description provided for @errNotAllowed.
+  ///
+  /// In en, this message translates to:
+  /// **'You don\'t have permission to do this.'**
+  String get errNotAllowed;
+
+  /// No description provided for @errTooManyRequests.
+  ///
+  /// In en, this message translates to:
+  /// **'Too many attempts. Please wait a minute and try again.'**
+  String get errTooManyRequests;
+
+  /// No description provided for @errServer.
+  ///
+  /// In en, this message translates to:
+  /// **'The server had a problem. Please try again in a few minutes.'**
+  String get errServer;
+
+  /// No description provided for @errUnexpectedReply.
+  ///
+  /// In en, this message translates to:
+  /// **'The app could not read the server\'s reply. Please try again, or update the app.'**
+  String get errUnexpectedReply;
+
+  /// No description provided for @syncRequestedCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 day reached the server after 24 hours and was sent as an attendance request.} other{{count} days reached the server after 24 hours and were sent as attendance requests.}}'**
+  String syncRequestedCount(int count);
+
+  /// No description provided for @syncNeedsActionCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 check-in was not accepted. See the Today screen.} other{{count} check-ins were not accepted. See the Today screen.}}'**
+  String syncNeedsActionCount(int count);
+
+  /// No description provided for @refusedTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Not accepted by the server'**
+  String get refusedTitle;
+
+  /// No description provided for @refusedHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Send them as an attendance request for your approver, or discard them.'**
+  String get refusedHint;
+
+  /// No description provided for @refusedCheckIn.
+  ///
+  /// In en, this message translates to:
+  /// **'Check-in · {when}'**
+  String refusedCheckIn(String when);
+
+  /// No description provided for @refusedCheckOut.
+  ///
+  /// In en, this message translates to:
+  /// **'Check-out · {when}'**
+  String refusedCheckOut(String when);
+
+  /// No description provided for @refusedRequestNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Marked in the Ray Site app; the server did not accept the mark.'**
+  String get refusedRequestNote;
+
+  /// No description provided for @sendAsRequest.
+  ///
+  /// In en, this message translates to:
+  /// **'Send as request'**
+  String get sendAsRequest;
+
+  /// No description provided for @markDiscard.
+  ///
+  /// In en, this message translates to:
+  /// **'Discard'**
+  String get markDiscard;
+
+  /// No description provided for @discardMarksTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Discard these marks?'**
+  String get discardMarksTitle;
+
+  /// No description provided for @discardMarksBody.
+  ///
+  /// In en, this message translates to:
+  /// **'They will be removed from this phone and not sent.'**
+  String get discardMarksBody;
+
+  /// No description provided for @recoverFinishing.
+  ///
+  /// In en, this message translates to:
+  /// **'Finishing the check-in that was interrupted…'**
+  String get recoverFinishing;
+
+  /// No description provided for @recoverTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Unfinished attendance'**
+  String get recoverTitle;
+
+  /// No description provided for @recoverCheckInBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Your check-in at {time} stopped before the photo was saved. Take the photo now to finish it.'**
+  String recoverCheckInBody(String time);
+
+  /// No description provided for @recoverCheckOutBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Your check-out at {time} stopped before the photo was saved. Take the photo now to finish it.'**
+  String recoverCheckOutBody(String time);
+
+  /// No description provided for @recoverDiscarded.
+  ///
+  /// In en, this message translates to:
+  /// **'An unfinished check-in from earlier was discarded. Please mark again.'**
+  String get recoverDiscarded;
+
+  /// No description provided for @markTakePhoto.
+  ///
+  /// In en, this message translates to:
+  /// **'Take photo'**
+  String get markTakePhoto;
+
+  /// No description provided for @todayFromPhone.
+  ///
+  /// In en, this message translates to:
+  /// **'Shown from this phone (saved {time}). It updates when the server is reachable.'**
+  String todayFromPhone(String time);
+
+  /// No description provided for @checkedInYesterdayAt.
+  ///
+  /// In en, this message translates to:
+  /// **'Checked in yesterday at {time}'**
+  String checkedInYesterdayAt(String time);
+
+  /// No description provided for @officeNoProject.
+  ///
+  /// In en, this message translates to:
+  /// **'Office (no project)'**
+  String get officeNoProject;
+
+  /// No description provided for @projectNamed.
+  ///
+  /// In en, this message translates to:
+  /// **'Project: {name}'**
+  String projectNamed(String name);
+
+  /// No description provided for @chooseProject.
+  ///
+  /// In en, this message translates to:
+  /// **'Book this check-in to'**
+  String get chooseProject;
+
+  /// No description provided for @projectsUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Projects could not be loaded. Check your connection and try again.'**
+  String get projectsUnavailable;
+
+  /// No description provided for @locSendRequestInstead.
+  ///
+  /// In en, this message translates to:
+  /// **'Send request instead'**
+  String get locSendRequestInstead;
+
+  /// No description provided for @locRequestNote.
+  ///
+  /// In en, this message translates to:
+  /// **'GPS could not get a precise fix where I am working, so I am sending this as a request.'**
+  String get locRequestNote;
+
+  /// No description provided for @sitePhotoLimit.
+  ///
+  /// In en, this message translates to:
+  /// **'You can add up to {count} more photos.'**
+  String sitePhotoLimit(int count);
+
+  /// No description provided for @sitePhotos.
+  ///
+  /// In en, this message translates to:
+  /// **'Site photos'**
+  String get sitePhotos;
+
+  /// No description provided for @extraPhotosAdded.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 more photo added; it uploads with your attendance.} other{{count} more photos added; they upload with your attendance.}}'**
+  String extraPhotosAdded(int count);
+
+  /// No description provided for @addMorePhotos.
+  ///
+  /// In en, this message translates to:
+  /// **'Add more photos'**
+  String get addMorePhotos;
+
+  /// No description provided for @photosSwipe.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} photos - swipe to see each'**
+  String photosSwipe(int count);
+
+  /// No description provided for @editReportTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit daily report'**
+  String get editReportTitle;
+
+  /// No description provided for @myReports.
+  ///
+  /// In en, this message translates to:
+  /// **'My reports'**
+  String get myReports;
+
+  /// No description provided for @myReportsEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'You have not sent any daily reports yet.'**
+  String get myReportsEmpty;
+
+  /// No description provided for @reportExistsForDay.
+  ///
+  /// In en, this message translates to:
+  /// **'You already sent a report for this project on this day.'**
+  String get reportExistsForDay;
+
+  /// No description provided for @reportExistsAcknowledged.
+  ///
+  /// In en, this message translates to:
+  /// **'Your report for this day was acknowledged and can no longer be changed.'**
+  String get reportExistsAcknowledged;
+
+  /// No description provided for @editIt.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit it'**
+  String get editIt;
+
+  /// No description provided for @viewIt.
+  ///
+  /// In en, this message translates to:
+  /// **'View'**
+  String get viewIt;
+
+  /// No description provided for @openExistingReportTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Report already sent'**
+  String get openExistingReportTitle;
+
+  /// No description provided for @openExistingReportBody.
+  ///
+  /// In en, this message translates to:
+  /// **'There is already a report for this project on this day. Open it to edit? What you typed here is replaced by that report; your new photos stay.'**
+  String get openExistingReportBody;
+
+  /// No description provided for @openReport.
+  ///
+  /// In en, this message translates to:
+  /// **'Open report'**
+  String get openReport;
+
+  /// No description provided for @editingReport.
+  ///
+  /// In en, this message translates to:
+  /// **'You are editing the report you sent.'**
+  String get editingReport;
+
+  /// No description provided for @saveChanges.
+  ///
+  /// In en, this message translates to:
+  /// **'Save changes'**
+  String get saveChanges;
+
+  /// No description provided for @reportUpdated.
+  ///
+  /// In en, this message translates to:
+  /// **'Report updated.'**
+  String get reportUpdated;
+
+  /// No description provided for @sectionWeather.
+  ///
+  /// In en, this message translates to:
+  /// **'Weather'**
+  String get sectionWeather;
+
+  /// No description provided for @weatherClear.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear'**
+  String get weatherClear;
+
+  /// No description provided for @weatherCloudy.
+  ///
+  /// In en, this message translates to:
+  /// **'Cloudy'**
+  String get weatherCloudy;
+
+  /// No description provided for @weatherRain.
+  ///
+  /// In en, this message translates to:
+  /// **'Rain'**
+  String get weatherRain;
+
+  /// No description provided for @weatherHeavyRain.
+  ///
+  /// In en, this message translates to:
+  /// **'Heavy rain'**
+  String get weatherHeavyRain;
+
+  /// No description provided for @weatherRemarks.
+  ///
+  /// In en, this message translates to:
+  /// **'Weather remarks'**
+  String get weatherRemarks;
+
+  /// No description provided for @sectionManpower.
+  ///
+  /// In en, this message translates to:
+  /// **'Manpower'**
+  String get sectionManpower;
+
+  /// No description provided for @addTrade.
+  ///
+  /// In en, this message translates to:
+  /// **'Add trade'**
+  String get addTrade;
+
+  /// No description provided for @trade.
+  ///
+  /// In en, this message translates to:
+  /// **'Trade'**
+  String get trade;
+
+  /// No description provided for @tradeMason.
+  ///
+  /// In en, this message translates to:
+  /// **'Mason'**
+  String get tradeMason;
+
+  /// No description provided for @tradeCarpenter.
+  ///
+  /// In en, this message translates to:
+  /// **'Carpenter'**
+  String get tradeCarpenter;
+
+  /// No description provided for @tradeBarBender.
+  ///
+  /// In en, this message translates to:
+  /// **'Bar bender'**
+  String get tradeBarBender;
+
+  /// No description provided for @tradeHelper.
+  ///
+  /// In en, this message translates to:
+  /// **'Helper'**
+  String get tradeHelper;
+
+  /// No description provided for @tradeOperator.
+  ///
+  /// In en, this message translates to:
+  /// **'Operator'**
+  String get tradeOperator;
+
+  /// No description provided for @tradeSupervisor.
+  ///
+  /// In en, this message translates to:
+  /// **'Supervisor'**
+  String get tradeSupervisor;
+
+  /// No description provided for @tradeEngineer.
+  ///
+  /// In en, this message translates to:
+  /// **'Engineer'**
+  String get tradeEngineer;
+
+  /// No description provided for @ownCount.
+  ///
+  /// In en, this message translates to:
+  /// **'Own staff'**
+  String get ownCount;
+
+  /// No description provided for @subcontractorCount.
+  ///
+  /// In en, this message translates to:
+  /// **'Subcontractor'**
+  String get subcontractorCount;
+
+  /// No description provided for @workersCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 worker} other{{count} workers}}'**
+  String workersCount(int count);
+
+  /// No description provided for @invalidCount.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a whole number'**
+  String get invalidCount;
+
+  /// No description provided for @sectionEquipment.
+  ///
+  /// In en, this message translates to:
+  /// **'Equipment'**
+  String get sectionEquipment;
+
+  /// No description provided for @addEquipment.
+  ///
+  /// In en, this message translates to:
+  /// **'Add equipment'**
+  String get addEquipment;
+
+  /// No description provided for @equipmentName.
+  ///
+  /// In en, this message translates to:
+  /// **'Machine or equipment'**
+  String get equipmentName;
+
+  /// No description provided for @workingHours.
+  ///
+  /// In en, this message translates to:
+  /// **'Working hours'**
+  String get workingHours;
+
+  /// No description provided for @idleHours.
+  ///
+  /// In en, this message translates to:
+  /// **'Idle hours'**
+  String get idleHours;
+
+  /// No description provided for @equipmentHoursTooMany.
+  ///
+  /// In en, this message translates to:
+  /// **'Working and idle hours add up to more than 24.'**
+  String get equipmentHoursTooMany;
+
+  /// No description provided for @sectionMaterialsReceived.
+  ///
+  /// In en, this message translates to:
+  /// **'Materials received'**
+  String get sectionMaterialsReceived;
+
+  /// No description provided for @sectionMaterialsConsumed.
+  ///
+  /// In en, this message translates to:
+  /// **'Materials consumed'**
+  String get sectionMaterialsConsumed;
+
+  /// No description provided for @addMaterial.
+  ///
+  /// In en, this message translates to:
+  /// **'Add material'**
+  String get addMaterial;
+
+  /// No description provided for @sectionHindrances.
+  ///
+  /// In en, this message translates to:
+  /// **'Hindrances'**
+  String get sectionHindrances;
+
+  /// No description provided for @addHindrance.
+  ///
+  /// In en, this message translates to:
+  /// **'Add hindrance'**
+  String get addHindrance;
+
+  /// No description provided for @hindranceDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'What stopped work'**
+  String get hindranceDescription;
+
+  /// No description provided for @fromTime.
+  ///
+  /// In en, this message translates to:
+  /// **'From'**
+  String get fromTime;
+
+  /// No description provided for @toTime.
+  ///
+  /// In en, this message translates to:
+  /// **'To'**
+  String get toTime;
+
+  /// No description provided for @cause.
+  ///
+  /// In en, this message translates to:
+  /// **'Cause'**
+  String get cause;
+
+  /// No description provided for @causeClient.
+  ///
+  /// In en, this message translates to:
+  /// **'Client'**
+  String get causeClient;
+
+  /// No description provided for @causeWeather.
+  ///
+  /// In en, this message translates to:
+  /// **'Weather'**
+  String get causeWeather;
+
+  /// No description provided for @causeMaterial.
+  ///
+  /// In en, this message translates to:
+  /// **'Material'**
+  String get causeMaterial;
+
+  /// No description provided for @causeLabour.
+  ///
+  /// In en, this message translates to:
+  /// **'Labour'**
+  String get causeLabour;
+
+  /// No description provided for @causeEquipment.
+  ///
+  /// In en, this message translates to:
+  /// **'Equipment'**
+  String get causeEquipment;
+
+  /// No description provided for @causeDesign.
+  ///
+  /// In en, this message translates to:
+  /// **'Design / drawings'**
+  String get causeDesign;
+
+  /// No description provided for @hindranceTimesInvalid.
+  ///
+  /// In en, this message translates to:
+  /// **'Hindrance {number}: set both times; \"To\" must be after \"From\".'**
+  String hindranceTimesInvalid(int number);
+
+  /// No description provided for @sectionSafety.
+  ///
+  /// In en, this message translates to:
+  /// **'Safety observations'**
+  String get sectionSafety;
+
+  /// No description provided for @safetyObservationsHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Unsafe acts or conditions seen, toolbox talk held'**
+  String get safetyObservationsHint;
+
+  /// No description provided for @sectionTemplate.
+  ///
+  /// In en, this message translates to:
+  /// **'Project report form'**
+  String get sectionTemplate;
+
+  /// No description provided for @templateLoadFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not load this project\'s report form.'**
+  String get templateLoadFailed;
+
+  /// No description provided for @templateNeedsCategories.
+  ///
+  /// In en, this message translates to:
+  /// **'This project needs work entered under: {categories}'**
+  String templateNeedsCategories(String categories);
+
+  /// No description provided for @templateNeedsBlockers.
+  ///
+  /// In en, this message translates to:
+  /// **'This project needs at least one blocker entry.'**
+  String get templateNeedsBlockers;
+
+  /// No description provided for @templateNeedsNextSteps.
+  ///
+  /// In en, this message translates to:
+  /// **'This project needs at least one next step.'**
+  String get templateNeedsNextSteps;
+
+  /// No description provided for @templateNeedsFinancials.
+  ///
+  /// In en, this message translates to:
+  /// **'This project needs payments or invoices reported.'**
+  String get templateNeedsFinancials;
+
+  /// No description provided for @templateNeedsPhoto.
+  ///
+  /// In en, this message translates to:
+  /// **'{field}: add a site photo below.'**
+  String templateNeedsPhoto(String field);
+
+  /// No description provided for @sectionFinancials.
+  ///
+  /// In en, this message translates to:
+  /// **'Payments and invoices'**
+  String get sectionFinancials;
+
+  /// No description provided for @paymentsProcessed.
+  ///
+  /// In en, this message translates to:
+  /// **'Payments processed'**
+  String get paymentsProcessed;
+
+  /// No description provided for @invoicesReceived.
+  ///
+  /// In en, this message translates to:
+  /// **'Invoices received'**
+  String get invoicesReceived;
+
+  /// No description provided for @vendor.
+  ///
+  /// In en, this message translates to:
+  /// **'Vendor'**
+  String get vendor;
+
+  /// No description provided for @paymentReference.
+  ///
+  /// In en, this message translates to:
+  /// **'Payment reference'**
+  String get paymentReference;
+
+  /// No description provided for @invalidNumber.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a number'**
+  String get invalidNumber;
+
+  /// No description provided for @photoFieldHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Attach it under Site photos below.'**
+  String get photoFieldHint;
+
+  /// No description provided for @pickDate.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick a date'**
+  String get pickDate;
+
+  /// No description provided for @pickBoqItem.
+  ///
+  /// In en, this message translates to:
+  /// **'Link to BOQ item'**
+  String get pickBoqItem;
+
+  /// No description provided for @searchBoq.
+  ///
+  /// In en, this message translates to:
+  /// **'Search BOQ items'**
+  String get searchBoq;
+
+  /// No description provided for @unlinkBoq.
+  ///
+  /// In en, this message translates to:
+  /// **'Not linked to BOQ'**
+  String get unlinkBoq;
+
+  /// No description provided for @quantityDone.
+  ///
+  /// In en, this message translates to:
+  /// **'Quantity done'**
+  String get quantityDone;
+
+  /// No description provided for @quantityDoneHint.
+  ///
+  /// In en, this message translates to:
+  /// **'e.g. 20 m³ of PCC'**
+  String get quantityDoneHint;
+
+  /// No description provided for @sectionNotes.
+  ///
+  /// In en, this message translates to:
+  /// **'Next steps and notes'**
+  String get sectionNotes;
+
+  /// No description provided for @photosAlreadyAttached.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} already on the report'**
+  String photosAlreadyAttached(int count);
+
+  /// No description provided for @photosLimit.
+  ///
+  /// In en, this message translates to:
+  /// **'Up to {max} photos'**
+  String photosLimit(int max);
+
+  /// No description provided for @photoNoLocation.
+  ///
+  /// In en, this message translates to:
+  /// **'Location unavailable'**
+  String get photoNoLocation;
+
+  /// No description provided for @photoSavedWithoutLocation.
+  ///
+  /// In en, this message translates to:
+  /// **'No GPS fix: the photo is kept and stamped \"location unavailable\".'**
+  String get photoSavedWithoutLocation;
+
+  /// No description provided for @photosRetryHint.
+  ///
+  /// In en, this message translates to:
+  /// **'They upload by themselves when the connection allows.'**
+  String get photosRetryHint;
+
+  /// No description provided for @photoNotUploaded.
+  ///
+  /// In en, this message translates to:
+  /// **'Photo not uploaded'**
+  String get photoNotUploaded;
+
+  /// No description provided for @dismiss.
+  ///
+  /// In en, this message translates to:
+  /// **'Dismiss'**
+  String get dismiss;
+
+  /// No description provided for @reportSavedPhotosUploading.
+  ///
+  /// In en, this message translates to:
+  /// **'Report saved. Photos are uploading.'**
+  String get reportSavedPhotosUploading;
+
+  /// No description provided for @safetyReportSentPhotosUploading.
+  ///
+  /// In en, this message translates to:
+  /// **'Safety report sent. Photos are uploading.'**
+  String get safetyReportSentPhotosUploading;
+
+  /// No description provided for @photosUploadFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Some photos could not be uploaded yet. Retry from the report list.'**
+  String get photosUploadFailed;
+
+  /// No description provided for @sharePromptReport.
+  ///
+  /// In en, this message translates to:
+  /// **'Your photos are saved with the report in RayERP. You can also share them to your site WhatsApp group.'**
+  String get sharePromptReport;
+
+  /// No description provided for @unsentFormTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep this form?'**
+  String get unsentFormTitle;
+
+  /// No description provided for @unsentFormBody.
+  ///
+  /// In en, this message translates to:
+  /// **'It has not been sent. Keep it as a draft to finish later, or discard it.'**
+  String get unsentFormBody;
+
+  /// No description provided for @keepDraft.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep draft'**
+  String get keepDraft;
+
+  /// No description provided for @discardDraft.
+  ///
+  /// In en, this message translates to:
+  /// **'Discard'**
+  String get discardDraft;
+
+  /// No description provided for @draftRestored.
+  ///
+  /// In en, this message translates to:
+  /// **'Your unsent draft was restored.'**
+  String get draftRestored;
+
+  /// No description provided for @reportDetailTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Daily report'**
+  String get reportDetailTitle;
+
+  /// No description provided for @editReport.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit report'**
+  String get editReport;
+
+  /// No description provided for @wordSubmitted.
+  ///
+  /// In en, this message translates to:
+  /// **'Submitted'**
+  String get wordSubmitted;
+
+  /// No description provided for @wordDraft.
+  ///
+  /// In en, this message translates to:
+  /// **'Draft'**
+  String get wordDraft;
+
+  /// No description provided for @wordInvestigating.
+  ///
+  /// In en, this message translates to:
+  /// **'Under investigation'**
+  String get wordInvestigating;
+
+  /// No description provided for @wordClosed.
+  ///
+  /// In en, this message translates to:
+  /// **'Closed'**
+  String get wordClosed;
+
+  /// No description provided for @wordReceived.
+  ///
+  /// In en, this message translates to:
+  /// **'Received'**
+  String get wordReceived;
+
+  /// No description provided for @photoTakenAt.
+  ///
+  /// In en, this message translates to:
+  /// **'Taken {time}'**
+  String photoTakenAt(String time);
+
+  /// No description provided for @incidentPhotoCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 photo} other{{count} photos}}'**
+  String incidentPhotoCount(int count);
+
+  /// No description provided for @cancelRequest.
+  ///
+  /// In en, this message translates to:
+  /// **'Cancel request'**
+  String get cancelRequest;
+
+  /// No description provided for @cancelRequestConfirm.
+  ///
+  /// In en, this message translates to:
+  /// **'Withdraw this request? Management will no longer see it.'**
+  String get cancelRequestConfirm;
+
+  /// No description provided for @keepIt.
+  ///
+  /// In en, this message translates to:
+  /// **'No, keep it'**
+  String get keepIt;
+
+  /// No description provided for @requestCancelled.
+  ///
+  /// In en, this message translates to:
+  /// **'Request cancelled.'**
+  String get requestCancelled;
+
+  /// No description provided for @markReceived.
+  ///
+  /// In en, this message translates to:
+  /// **'Mark received'**
+  String get markReceived;
+
+  /// No description provided for @receivedNoteLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Note (optional): what arrived, any shortfall'**
+  String get receivedNoteLabel;
+
+  /// No description provided for @materialsMarkedReceived.
+  ///
+  /// In en, this message translates to:
+  /// **'Marked as received.'**
+  String get materialsMarkedReceived;
+
+  /// No description provided for @receivedNoteLine.
+  ///
+  /// In en, this message translates to:
+  /// **'On receipt: {note}'**
+  String receivedNoteLine(String note);
+
+  /// No description provided for @fixHighlighted.
+  ///
+  /// In en, this message translates to:
+  /// **'Fix the fields marked in red.'**
+  String get fixHighlighted;
+
+  /// No description provided for @leaveBalanceTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Leave balance'**
+  String get leaveBalanceTitle;
+
+  /// No description provided for @leaveBalanceLeft.
+  ///
+  /// In en, this message translates to:
+  /// **'{left} of {total} left'**
+  String leaveBalanceLeft(String left, String total);
+
+  /// No description provided for @leaveBalanceDetail.
+  ///
+  /// In en, this message translates to:
+  /// **'Used {used}  |  Waiting {pending}'**
+  String leaveBalanceDetail(String used, String pending);
+
+  /// No description provided for @leaveDaysFraction.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} days'**
+  String leaveDaysFraction(String count);
+
+  /// No description provided for @halfDay.
+  ///
+  /// In en, this message translates to:
+  /// **'Half day'**
+  String get halfDay;
+
+  /// No description provided for @halfDayFirst.
+  ///
+  /// In en, this message translates to:
+  /// **'First half'**
+  String get halfDayFirst;
+
+  /// No description provided for @halfDaySecond.
+  ///
+  /// In en, this message translates to:
+  /// **'Second half'**
+  String get halfDaySecond;
+
+  /// No description provided for @halfDayFirstLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Half day (first half)'**
+  String get halfDayFirstLabel;
+
+  /// No description provided for @halfDaySecondLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Half day (second half)'**
+  String get halfDaySecondLabel;
+
+  /// No description provided for @leaveCounting.
+  ///
+  /// In en, this message translates to:
+  /// **'Counting leave days...'**
+  String get leaveCounting;
+
+  /// No description provided for @leaveCharged.
+  ///
+  /// In en, this message translates to:
+  /// **'Leave days: {days}'**
+  String leaveCharged(String days);
+
+  /// No description provided for @leaveWeeklyOffsFree.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 weekly off is not counted} other{{count} weekly offs are not counted}}'**
+  String leaveWeeklyOffsFree(int count);
+
+  /// No description provided for @leaveHolidaysFree.
+  ///
+  /// In en, this message translates to:
+  /// **'Holidays not counted: {names}'**
+  String leaveHolidaysFree(String names);
+
+  /// No description provided for @leaveAllDaysCount.
+  ///
+  /// In en, this message translates to:
+  /// **'Weekly offs and holidays count as leave days.'**
+  String get leaveAllDaysCount;
+
+  /// No description provided for @leaveOnlyDaysOff.
+  ///
+  /// In en, this message translates to:
+  /// **'These dates are all weekly offs or holidays. Choose working days.'**
+  String get leaveOnlyDaysOff;
+
+  /// No description provided for @leaveOverBalance.
+  ///
+  /// In en, this message translates to:
+  /// **'This is more than the {left} days left of this leave. Your manager decides.'**
+  String leaveOverBalance(String left);
+
+  /// No description provided for @leaveCountFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t count the days now. They are counted when you send.'**
+  String get leaveCountFailed;
+
+  /// No description provided for @cancelLeave.
+  ///
+  /// In en, this message translates to:
+  /// **'Cancel leave'**
+  String get cancelLeave;
+
+  /// No description provided for @cancelLeaveTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Cancel this leave?'**
+  String get cancelLeaveTitle;
+
+  /// No description provided for @cancelLeaveBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Your manager will be told. You can apply again later.'**
+  String get cancelLeaveBody;
+
+  /// No description provided for @keepLeave.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep leave'**
+  String get keepLeave;
+
+  /// No description provided for @leaveCancelled.
+  ///
+  /// In en, this message translates to:
+  /// **'Leave cancelled.'**
+  String get leaveCancelled;
+
+  /// No description provided for @reasonOptional.
+  ///
+  /// In en, this message translates to:
+  /// **'Reason (optional)'**
+  String get reasonOptional;
+
+  /// No description provided for @selectForBulk.
+  ///
+  /// In en, this message translates to:
+  /// **'Select'**
+  String get selectForBulk;
+
+  /// No description provided for @selectAll.
+  ///
+  /// In en, this message translates to:
+  /// **'Select all'**
+  String get selectAll;
+
+  /// No description provided for @clearSelection.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear'**
+  String get clearSelection;
+
+  /// No description provided for @selectedCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} selected'**
+  String selectedCount(int count);
+
+  /// No description provided for @approveSelected.
+  ///
+  /// In en, this message translates to:
+  /// **'Approve ({count})'**
+  String approveSelected(int count);
+
+  /// No description provided for @rejectSelected.
+  ///
+  /// In en, this message translates to:
+  /// **'Reject ({count})'**
+  String rejectSelected(int count);
+
+  /// No description provided for @rejectSelectedTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{Reject 1 request} other{Reject {count} requests}}'**
+  String rejectSelectedTitle(int count);
+
+  /// No description provided for @bulkDecided.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 request decided.} other{{count} requests decided.}}'**
+  String bulkDecided(int count);
+
+  /// No description provided for @bulkPartlyDecided.
+  ///
+  /// In en, this message translates to:
+  /// **'{done} decided, {failed} not. {reason}'**
+  String bulkPartlyDecided(int done, int failed, String reason);
+
+  /// No description provided for @noAttendanceToReview.
+  ///
+  /// In en, this message translates to:
+  /// **'No check-ins waiting. New check-ins and attendance requests appear here.'**
+  String get noAttendanceToReview;
+
+  /// No description provided for @noLeaveToReview.
+  ///
+  /// In en, this message translates to:
+  /// **'No leave requests waiting.'**
+  String get noLeaveToReview;
+
+  /// No description provided for @noMaterialsToReview.
+  ///
+  /// In en, this message translates to:
+  /// **'No material requests waiting.'**
+  String get noMaterialsToReview;
+
+  /// No description provided for @noIncidentsToReview.
+  ///
+  /// In en, this message translates to:
+  /// **'No open safety reports.'**
+  String get noIncidentsToReview;
+
+  /// No description provided for @teamOnLeave.
+  ///
+  /// In en, this message translates to:
+  /// **'On leave'**
+  String get teamOnLeave;
+
+  /// No description provided for @teamOff.
+  ///
+  /// In en, this message translates to:
+  /// **'Off today'**
+  String get teamOff;
+
+  /// No description provided for @teamWeeklyOff.
+  ///
+  /// In en, this message translates to:
+  /// **'Weekly off'**
+  String get teamWeeklyOff;
+
+  /// No description provided for @teamHoliday.
+  ///
+  /// In en, this message translates to:
+  /// **'Holiday: {name}'**
+  String teamHoliday(String name);
+
+  /// No description provided for @markAttendance.
+  ///
+  /// In en, this message translates to:
+  /// **'Mark attendance'**
+  String get markAttendance;
+
+  /// No description provided for @correctAttendance.
+  ///
+  /// In en, this message translates to:
+  /// **'Correct'**
+  String get correctAttendance;
+
+  /// No description provided for @markAttendanceFor.
+  ///
+  /// In en, this message translates to:
+  /// **'Mark attendance for {name}'**
+  String markAttendanceFor(String name);
+
+  /// No description provided for @correctAttendanceFor.
+  ///
+  /// In en, this message translates to:
+  /// **'Correct attendance for {name}'**
+  String correctAttendanceFor(String name);
+
+  /// No description provided for @teamMarkIntro.
+  ///
+  /// In en, this message translates to:
+  /// **'For someone who can\'t mark it from their own phone. Another manager approves it.'**
+  String get teamMarkIntro;
+
+  /// No description provided for @teamMarkReasonHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Why you are marking it, e.g. phone not working'**
+  String get teamMarkReasonHint;
+
+  /// No description provided for @teamCorrectReasonHint.
+  ///
+  /// In en, this message translates to:
+  /// **'What was wrong, e.g. forgot to check out'**
+  String get teamCorrectReasonHint;
+
+  /// No description provided for @teamMarkSent.
+  ///
+  /// In en, this message translates to:
+  /// **'Saved. It goes to another manager for approval.'**
+  String get teamMarkSent;
+
+  /// No description provided for @legendHoliday.
+  ///
+  /// In en, this message translates to:
+  /// **'Holiday'**
+  String get legendHoliday;
+
+  /// No description provided for @legendWeeklyOff.
+  ///
+  /// In en, this message translates to:
+  /// **'Weekly off'**
+  String get legendWeeklyOff;
+
+  /// No description provided for @channelReminders.
+  ///
+  /// In en, this message translates to:
+  /// **'Attendance reminders'**
+  String get channelReminders;
+
+  /// No description provided for @channelRemindersDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Check-in and check-out reminders'**
+  String get channelRemindersDescription;
+
+  /// No description provided for @channelAlerts.
+  ///
+  /// In en, this message translates to:
+  /// **'Approvals and updates'**
+  String get channelAlerts;
+
+  /// No description provided for @channelAlertsDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'New approvals, leave decisions and announcements'**
+  String get channelAlertsDescription;
+
+  /// No description provided for @removeAnnouncementTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove this announcement?'**
+  String get removeAnnouncementTitle;
+
+  /// No description provided for @removeAnnouncementBody.
+  ///
+  /// In en, this message translates to:
+  /// **'It is removed for everyone it was sent to.'**
+  String get removeAnnouncementBody;
+
+  /// No description provided for @announcementRemoved.
+  ///
+  /// In en, this message translates to:
+  /// **'Announcement removed.'**
+  String get announcementRemoved;
+
+  /// No description provided for @audienceMyTeam.
+  ///
+  /// In en, this message translates to:
+  /// **'My team'**
+  String get audienceMyTeam;
+
+  /// No description provided for @announcementsHintTeamLeader.
+  ///
+  /// In en, this message translates to:
+  /// **'Notices, and announcements to your team'**
+  String get announcementsHintTeamLeader;
+
+  /// No description provided for @roleRoot.
+  ///
+  /// In en, this message translates to:
+  /// **'Root (full access)'**
+  String get roleRoot;
+
+  /// No description provided for @roleAdmin.
+  ///
+  /// In en, this message translates to:
+  /// **'Administrator'**
+  String get roleAdmin;
+
+  /// No description provided for @roleManager.
+  ///
+  /// In en, this message translates to:
+  /// **'Manager'**
+  String get roleManager;
+
+  /// No description provided for @roleEmployee.
+  ///
+  /// In en, this message translates to:
+  /// **'Employee'**
+  String get roleEmployee;
+
+  /// No description provided for @rolePending.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for approval'**
+  String get rolePending;
+
+  /// No description provided for @currentPasswordWrong.
+  ///
+  /// In en, this message translates to:
+  /// **'The current password is wrong.'**
+  String get currentPasswordWrong;
+
+  /// No description provided for @noEmployeeTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Account not linked to an employee'**
+  String get noEmployeeTitle;
+
+  /// No description provided for @noEmployeeBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Attendance, leave and team tabs need an employee record. Ask HR to link your account.'**
+  String get noEmployeeBody;
 }
 
 class _AppLocalizationsDelegate

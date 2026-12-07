@@ -145,7 +145,7 @@ void main() {
 
       final first = await queue.sync(attendance);
       expect(first.synced, 0);
-      expect(first.rejected, isEmpty);
+      expect(first.needsAction, 0);
       expect(queue.items.single.attempts, 1);
       expect(queue.retryAt, isNotNull);
 
@@ -156,7 +156,7 @@ void main() {
       expect(keys, ['aaaaaaaaaaaaaaaa', 'aaaaaaaaaaaaaaaa']);
     });
 
-    test('drops an entry the server refuses and reports why, then carries on', () async {
+    test('keeps an entry the server refuses for the user, with the reason, and carries on', () async {
       final (queue, attendance) = await setup((request) async => request.headers['Idempotency-Key'] == 'refusedrefused00'
           ? http.Response(jsonEncode({'message': 'Already checked out today'}), 400)
           : http.Response(saved, 200));
@@ -164,9 +164,57 @@ void main() {
       await queue.add(mark('acceptedaccepted'));
 
       final outcome = await queue.sync(attendance);
-      expect(outcome.rejected, ['Already checked out today']);
+      expect(outcome.needsAction, 1);
       expect(outcome.synced, 1);
+      expect(queue.unsentMarks, isEmpty, reason: 'a refused mark is no longer sent automatically');
+      expect(queue.needsAction.single.refusedReason, 'Already checked out today');
+      expect(queue.retryAt, isNull);
+
+      await queue.dismiss([queue.needsAction.single.id]);
       expect(queue.items, isEmpty);
+    });
+
+    test('sends a day that reached the server after 24 hours as a manual request', () async {
+      final calls = <String>[];
+      Map<String, dynamic>? requestBody;
+      final (queue, attendance) = await setup((request) async {
+        calls.add(request.url.path);
+        if (request.url.path.endsWith('/attendance/request')) {
+          requestBody = jsonDecode((request as http.Request).body) as Map<String, dynamic>;
+          return http.Response(jsonEncode({'success': true}), 201);
+        }
+        return http.Response(
+          jsonEncode({'message': 'Entries older than 24 hours must be sent as a manual attendance request', 'code': 'CAPTURED_TOO_OLD'}),
+          400,
+        );
+      });
+      final checkIn = mark('oldcheckinoldchk');
+      await queue.add(checkIn);
+      await queue.add(QueuedMark(
+        id: 'oldcheckoutoldch',
+        kind: MarkKind.checkOut,
+        capturedAt: checkIn.capturedAt.add(const Duration(hours: 1)),
+        location: checkIn.location,
+      ));
+
+      final outcome = await queue.sync(attendance);
+      expect(outcome.requested, 1);
+      expect(queue.items, isEmpty, reason: 'both marks of the day went out in one request');
+      expect(calls.where((p) => p.endsWith('/attendance/request')), hasLength(1));
+      expect(requestBody!['checkOut'], isNotNull);
+    });
+
+    test('a photo that keeps failing does not hold back a later check-in', () async {
+      final (queue, attendance) = await setup((request) async => request.url.path.endsWith('/photo')
+          ? http.Response('<html>Bad gateway</html>', 502)
+          : http.Response(saved, 200));
+      await queue.addPhoto(mark('onlinemarkonline'), Uint8List.fromList([1, 2, 3]));
+      await queue.add(mark('laterlaterlater0'));
+
+      final outcome = await queue.sync(attendance);
+      expect(outcome.synced, 1);
+      expect(queue.unsentMarks, isEmpty);
+      expect(queue.photosOnly.single.attempts, 1);
     });
 
     test('uploads the photo after its mark with the same key, then deletes the local copy', () async {
@@ -178,7 +226,7 @@ void main() {
       final queued = mark('photophotophoto0');
       await queue.add(queued);
       await queue.addPhoto(queued, Uint8List.fromList([0x89, 0x50, 0x4e, 0x47]));
-      final photo = File('${photoRoot.path}/attendance_photos/photophotophoto0.png');
+      final photo = File('${photoRoot.path}/attendance_photos/photophotophoto0.jpg');
       expect(photo.existsSync(), isTrue);
       expect(queue.unsentMarks, hasLength(1));
 

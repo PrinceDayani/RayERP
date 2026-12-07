@@ -8,14 +8,14 @@ import mongoose, { Schema } from 'mongoose';
 import { logger } from '../../../utils/logger';
 import { badRequest, HttpError, notFound } from './http';
 
-// Photos and reports for quality and safety records. Files live under the private uploads root
+// Photos and reports for quality, safety and daily site report records. Files live under the private uploads root
 // (the persistent volume in production), never under the statically served public/uploads, and are
 // read back only through authenticated download endpoints that check access to the owning record.
 
 export const UPLOAD_ROOT = path.join(process.cwd(), 'uploads');
 export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 
-export type UploadArea = 'quality' | 'safety';
+export type UploadArea = 'quality' | 'safety' | 'daily-reports';
 
 export interface IStoredFile {
   _id: mongoose.Types.ObjectId;
@@ -63,7 +63,7 @@ const FILE_TYPES: FileType[] = [
 
 const IMAGE_EXTS = ['jpg', 'png', 'webp'] as const;
 
-const STORED_PATH = /^(quality|safety)\/[a-z-]+\/[a-f\d]{24}-[a-f\d]{16}\.(jpg|png|webp|pdf)$/;
+const STORED_PATH = /^(quality|safety|daily-reports)\/[a-z-]+\/[a-f\d]{24}-[a-f\d]{16}\.(jpg|png|webp|pdf)$/;
 
 const upload = multer({
   storage: multer.memoryStorage(),

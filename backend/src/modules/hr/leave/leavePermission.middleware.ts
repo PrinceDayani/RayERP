@@ -2,6 +2,7 @@ import { Request, Response, NextFunction } from 'express';
 import Employee from '../employees/Employee';
 import { logger } from '../../../utils/logger';
 import { hasPermission, isAdmin } from '../../../utils/effectivePermissions';
+import { isApprover, loadViewer } from '../../../services/hierarchyService';
 
 export const requireLeavePermission = (permission: string, allowSelfOnly = false) => {
   return async (req: Request, res: Response, next: NextFunction) => {
@@ -47,32 +48,14 @@ export const requireLeavePermission = (permission: string, allowSelfOnly = false
   };
 };
 
+// Reviewers only, by the hierarchy service's approver rule (the same one the app shows Team and
+// Approvals by); [permission] is reported back when access is refused.
 export const requireLeaveManagerPermission = (permission: string) => {
   return async (req: Request, res: Response, next: NextFunction) => {
     try {
       if (!req.user) return res.status(401).json({ message: 'Authentication required' });
 
-      if (await isAdmin(req.user)) return next();
-
-      const employee = await Employee.findOne({ user: req.user._id });
-      if (!employee) {
-        return res.status(403).json({ message: 'Employee record not found' });
-      }
-
-      // The org tier decides once HR has set it: management and team leaders review leave.
-      if (employee.tier) {
-        if (employee.tier === 'management' || employee.tier === 'team_leader') return next();
-        return res.status(403).json({ message: 'Manager-level permission required', required: permission });
-      }
-
-      // Check if user is a manager
-      const isManager = employee.position &&
-        (employee.position.toLowerCase().includes('manager') || 
-         employee.position.toLowerCase().includes('supervisor') ||
-         employee.position.toLowerCase().includes('lead') ||
-         employee.position.toLowerCase().includes('head'));
-
-      if (!isManager && !(await hasPermission(req.user, permission))) {
+      if (!(await isApprover(await loadViewer(String(req.user._id))))) {
         return res.status(403).json({
           message: 'Manager-level permission required',
           required: permission

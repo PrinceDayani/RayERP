@@ -13,10 +13,13 @@ class ApiException implements Exception {
   final int statusCode;
   final String message;
 
+  /// The server's machine-readable reason (e.g. CAPTURED_TOO_OLD), when it sends one.
+  final String? code;
+
   /// How long the server asked the client to wait (Retry-After), e.g. on 429 or 503.
   final Duration? retryAfter;
 
-  const ApiException(this.statusCode, this.message, {this.retryAfter});
+  const ApiException(this.statusCode, this.message, {this.code, this.retryAfter});
 
   @override
   String toString() => message;
@@ -54,6 +57,7 @@ class ApiClient {
         // No JSON content type: the multipart request sets its own.
         ..headers.addAll({
           'Accept': 'application/json',
+          'User-Agent': userAgent,
           'x-fingerprint': DeviceFingerprint.generate(),
           'Authorization': 'Bearer ${_session.token ?? ''}',
           ...?headers,
@@ -206,9 +210,14 @@ class ApiClient {
     return query == null ? uri : uri.replace(queryParameters: query);
   }
 
+  /// Fixed, because the server ends a session when its User-Agent changes, and the default one
+  /// names the Dart version: every SDK update would otherwise sign everyone out.
+  static const userAgent = 'RaySite (Android; Flutter)';
+
   Map<String, String> _baseHeaders() => {
         'Content-Type': 'application/json',
         'Accept': 'application/json',
+        'User-Agent': userAgent,
         'x-fingerprint': DeviceFingerprint.generate(),
       };
 
@@ -225,7 +234,9 @@ class ApiClient {
     final seconds = int.tryParse(res.headers['retry-after'] ?? '');
     final retryAfter = seconds == null || seconds < 0 ? null : Duration(seconds: seconds);
     try {
-      return ApiException(res.statusCode, _messageOf(_decode(res), res.statusCode), retryAfter: retryAfter);
+      final data = _decode(res);
+      final code = data is Map && data['code'] is String ? data['code'] as String : null;
+      return ApiException(res.statusCode, _messageOf(data, res.statusCode), code: code, retryAfter: retryAfter);
     } on ApiException catch (notJson) {
       return ApiException(notJson.statusCode, notJson.message, retryAfter: retryAfter);
     }
@@ -233,6 +244,8 @@ class ApiClient {
 
   static String _messageOf(dynamic data, int statusCode) {
     if (data is Map && data['message'] is String) return data['message'] as String;
+    // Some limiters answer with { error } only
+    if (data is Map && data['error'] is String) return data['error'] as String;
     return 'Request failed ($statusCode).';
   }
 }

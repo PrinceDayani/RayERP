@@ -4,9 +4,16 @@ import 'package:intl/intl.dart' show DateFormat;
 import '../app_scope.dart';
 import '../config/theme.dart';
 import '../l10n/l10n.dart';
+import '../models/role.dart';
 import '../models/site_records.dart';
 import '../utils/errors.dart';
 import '../widgets/ui.dart';
+import 'announcements_screen.dart';
+import 'approvals_screen.dart';
+import 'history_screen.dart';
+import 'incidents_screen.dart';
+import 'leave_screen.dart';
+import 'material_requests_screen.dart';
 
 class NotificationsScreen extends StatefulWidget {
   const NotificationsScreen({super.key});
@@ -17,22 +24,30 @@ class NotificationsScreen extends StatefulWidget {
 
 class _NotificationsScreenState extends State<NotificationsScreen> {
   late final AppScope _scope = AppScope.of(context);
-  List<AppNotification>? _items;
-  Object? _error;
+
+  /// Bumped after marking read, so the list reloads.
+  final _changed = ValueNotifier(0);
+  MyRole? _role;
 
   @override
   void initState() {
     super.initState();
-    _load();
+    _loadRole();
   }
 
-  Future<void> _load() async {
-    setState(() => _error = null);
+  @override
+  void dispose() {
+    _changed.dispose();
+    super.dispose();
+  }
+
+  /// Decides whether review notifications open Approvals; without it they open the person's own screens.
+  Future<void> _loadRole() async {
     try {
-      final items = await _scope.notifications.list();
-      if (mounted) setState(() => _items = items);
-    } on Exception catch (e) {
-      if (mounted) setState(() => _error = e);
+      final role = await _scope.team.myRole();
+      if (mounted) setState(() => _role = role);
+    } on Exception {
+      return;
     }
   }
 
@@ -40,20 +55,44 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     final l10n = context.l10n;
     try {
       await _scope.notifications.markAllRead();
-      await _load();
+      _changed.value++;
     } on Exception catch (e) {
       AppScope.showMessage(describeError(l10n, e));
     }
   }
 
   Future<void> _open(AppNotification item) async {
-    if (item.read) return;
-    try {
-      await _scope.notifications.markRead(item.id);
-      await _load();
-    } on Exception {
-      // Marking read is cosmetic; the list still shows the item.
+    final destination = _destination(item);
+    if (!item.read) {
+      try {
+        await _scope.notifications.markRead(item.id);
+        _changed.value++;
+      } on Exception {
+        // Marking read is cosmetic; the item still opens.
+      }
     }
+    if (destination != null && mounted) {
+      await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => destination));
+    }
+  }
+
+  /// The screen a notification is about, from its `metadata.kind`; null when there is none to open.
+  Widget? _destination(AppNotification item) {
+    final l10n = context.l10n;
+    final reviewing = item.forReview && (_role?.isApprover ?? false);
+    Widget titled(String title, Widget body) => Scaffold(appBar: AppBar(title: Text(title)), body: body);
+    return switch (item.kind) {
+      'leave' when reviewing =>
+        titled(l10n.tabApprovals, const ApprovalsScreen(initialTab: ApprovalsScreen.leaveTab)),
+      'leave' => titled(l10n.myLeave, const LeaveScreen()),
+      'attendance' when reviewing =>
+        titled(l10n.tabApprovals, const ApprovalsScreen(initialTab: ApprovalsScreen.attendanceTab)),
+      'attendance' => titled(l10n.tabHistory, const HistoryScreen()),
+      'incident' => const IncidentsScreen(),
+      'material' => const MaterialRequestsScreen(),
+      'announcement' => const AnnouncementsScreen(),
+      _ => null,
+    };
   }
 
   IconData _icon(String type) => switch (type) {
@@ -74,56 +113,47 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final theme = Theme.of(context);
-    final items = _items;
+    final when = DateFormat.MMMd().add_jm();
     return Scaffold(
       appBar: AppBar(
         title: Text(l10n.notifications),
         actions: [
-          if (items != null && items.any((n) => !n.read))
-            TextButton(onPressed: _markAll, child: Text(l10n.markAllRead)),
+          ValueListenableBuilder<int>(
+            valueListenable: _scope.notifications.unread,
+            builder: (context, unread, _) =>
+                unread > 0 ? TextButton(onPressed: _markAll, child: Text(l10n.markAllRead)) : const SizedBox.shrink(),
+          ),
         ],
       ),
-      body: RefreshIndicator(
-        onRefresh: _load,
-        child: ListView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.all(16),
-          children: [
-            if (items == null && _error != null)
-              Padding(padding: const EdgeInsets.all(24), child: Text(describeError(l10n, _error!)))
-            else if (items == null)
-              const Padding(padding: EdgeInsets.all(48), child: Center(child: CircularProgressIndicator()))
-            else if (items.isEmpty)
-              EmptyState(icon: Icons.notifications_none, message: l10n.noNotifications)
-            else
-              for (final n in items)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 10),
-                  child: Card(
-                    color: n.read ? Colors.white : AppTheme.brand.withValues(alpha: 0.04),
-                    child: ListTile(
-                      onTap: () => _open(n),
-                      leading: Icon(_icon(n.type), color: _color(n.type)),
-                      title: Text(
-                        n.title,
-                        style: TextStyle(fontWeight: n.read ? FontWeight.w500 : FontWeight.w700),
-                      ),
-                      subtitle: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          if (n.message.isNotEmpty) Text(n.message),
-                          const SizedBox(height: 4),
-                          Text(
-                            DateFormat.MMMd().add_jm().format(n.createdAt),
-                            style: theme.textTheme.labelSmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
-                          ),
-                        ],
-                      ),
-                      trailing: n.read ? null : const CircleAvatar(radius: 4, backgroundColor: AppTheme.brand),
-                    ),
-                  ),
+      body: PagedList<AppNotification>(
+        load: (page) => _scope.notifications.list(page: page),
+        refreshOn: _changed,
+        emptyIcon: Icons.notifications_none,
+        emptyText: l10n.noNotifications,
+        itemBuilder: (context, n) => Card(
+          color: n.read ? Colors.white : AppTheme.brand.withValues(alpha: 0.04),
+          child: ListTile(
+            onTap: () => _open(n),
+            leading: Icon(_icon(n.type), color: _color(n.type)),
+            title: Text(
+              n.title,
+              style: TextStyle(fontWeight: n.read ? FontWeight.w500 : FontWeight.w700),
+            ),
+            subtitle: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (n.message.isNotEmpty) Text(n.message),
+                const SizedBox(height: 4),
+                Text(
+                  when.format(n.createdAt),
+                  style: theme.textTheme.labelSmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
                 ),
-          ],
+              ],
+            ),
+            trailing: n.read
+                ? (_destination(n) == null ? null : const Icon(Icons.chevron_right))
+                : const CircleAvatar(radius: 4, backgroundColor: AppTheme.brand),
+          ),
         ),
       ),
     );

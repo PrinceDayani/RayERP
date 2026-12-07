@@ -52,6 +52,17 @@ class MoreScreen extends StatelessWidget {
             onTap: () => _open(context, const ProfileScreen()),
           ),
         ),
+        // Without an Employee record (and not a reviewer) only this tab is shown; say why.
+        if (!role.hasEmployee && !role.isApprover)
+          Card(
+            color: theme.colorScheme.secondaryContainer,
+            child: ListTile(
+              contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              leading: Icon(Icons.link_off, color: theme.colorScheme.onSecondaryContainer),
+              title: Text(l10n.noEmployeeTitle, style: theme.textTheme.titleSmall),
+              subtitle: Text(l10n.noEmployeeBody),
+            ),
+          ),
         SectionHeader(l10n.sectionSite),
         Card(
           child: Column(
@@ -73,7 +84,11 @@ class MoreScreen extends StatelessWidget {
               _Item(
                 icon: Icons.campaign_outlined,
                 title: l10n.announcements,
-                subtitle: role.isManagement ? l10n.announcementsHintManagement : l10n.announcementsHint,
+                subtitle: role.isManagement
+                    ? l10n.announcementsHintManagement
+                    : role.tier == 'team_leader'
+                        ? l10n.announcementsHintTeamLeader
+                        : l10n.announcementsHint,
                 onTap: () => _open(context, const AnnouncementsScreen()),
               ),
               if (role.isApprover && role.hasEmployee) ...[

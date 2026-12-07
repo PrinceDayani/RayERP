@@ -1,6 +1,10 @@
 import nodemailer from 'nodemailer';
 import { logger } from './logger';
 
+// User-entered values (titles, names, reasons) are escaped before they go into email HTML.
+const esc = (value: unknown): string =>
+  String(value ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]!));
+
 const transporter = nodemailer.createTransport({
   host: process.env.SMTP_HOST || 'smtp.gmail.com',
   port: Number(process.env.SMTP_PORT) || 587,
@@ -22,13 +26,13 @@ export const sendApprovalRequestEmail = async (
     subject: `Approval Required: ${approval.title}`,
     html: `
       <h2>Approval Request</h2>
-      <p>Dear ${approverName},</p>
+      <p>Dear ${esc(approverName)},</p>
       <p>A new approval request requires your attention:</p>
       <ul>
-        <li><strong>Title:</strong> ${approval.title}</li>
+        <li><strong>Title:</strong> ${esc(approval.title)}</li>
         <li><strong>Amount:</strong> ₹${approval.amount.toLocaleString()}</li>
-        <li><strong>Type:</strong> ${approval.entityType}</li>
-        <li><strong>Priority:</strong> ${approval.priority}</li>
+        <li><strong>Type:</strong> ${esc(approval.entityType)}</li>
+        <li><strong>Priority:</strong> ${esc(approval.priority)}</li>
       </ul>
       <p><a href="${process.env.FRONTEND_URL}/dashboard/finance/approvals">View Approval</a></p>
     `
@@ -53,10 +57,10 @@ export const sendApprovalApprovedEmail = async (
     subject: `Approved: ${approval.title}`,
     html: `
       <h2>Approval Approved</h2>
-      <p>Dear ${requesterName},</p>
+      <p>Dear ${esc(requesterName)},</p>
       <p>Your approval request has been approved:</p>
       <ul>
-        <li><strong>Title:</strong> ${approval.title}</li>
+        <li><strong>Title:</strong> ${esc(approval.title)}</li>
         <li><strong>Amount:</strong> ₹${approval.amount.toLocaleString()}</li>
       </ul>
     `
@@ -81,11 +85,11 @@ export const sendApprovalRejectedEmail = async (
     subject: `Rejected: ${approval.title}`,
     html: `
       <h2>Approval Rejected</h2>
-      <p>Dear ${requesterName},</p>
+      <p>Dear ${esc(requesterName)},</p>
       <p>Your approval request has been rejected:</p>
       <ul>
-        <li><strong>Title:</strong> ${approval.title}</li>
-        <li><strong>Reason:</strong> ${reason}</li>
+        <li><strong>Title:</strong> ${esc(approval.title)}</li>
+        <li><strong>Reason:</strong> ${esc(reason)}</li>
       </ul>
     `
   };

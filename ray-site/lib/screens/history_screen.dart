@@ -5,6 +5,7 @@ import '../config/theme.dart';
 import '../l10n/l10n.dart';
 import '../models/attendance_record.dart';
 import '../models/leave.dart';
+import '../models/timesheet.dart';
 import '../services/api_client.dart';
 import '../services/attendance_service.dart';
 import '../services/month_report.dart';
@@ -204,6 +205,18 @@ class _HistoryScreenState extends State<HistoryScreen> {
                 IconButton(tooltip: l10n.exportMonth, onPressed: _export, icon: const Icon(Icons.ios_share)),
               ],
             ),
+            if (data != null) ...[
+              const SizedBox(height: 4),
+              _MonthCounts(
+                counts: MonthAttendanceCounts.from(
+                  month: _month,
+                  records: data.records,
+                  leaves: _approvedLeaves,
+                  today: data.today,
+                ),
+              ),
+              const SizedBox(height: 8),
+            ],
             const SizedBox(height: 4),
             SegmentedButton<bool>(
               segments: [
@@ -301,6 +314,74 @@ class _HistoryScreenState extends State<HistoryScreen> {
               ],
             ] else if (!_calendar && error != null)
               ErrorRetry(message: describeError(l10n, error), onRetry: () => _load(_month)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Month at a glance: hours worked and days present (half days included), half, leave, absent.
+class _MonthCounts extends StatelessWidget {
+  const _MonthCounts({required this.counts});
+
+  final MonthAttendanceCounts counts;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final theme = Theme.of(context);
+    final tiles = <(String, String, Color?)>[
+      (l10n.tsHoursWorked, formatDecimalHours(counts.hours), null),
+      (l10n.statusPresent, '${counts.present}', AppTheme.present),
+      (l10n.statusHalfDay, '${counts.halfDays}', AppTheme.halfDay),
+      (l10n.legendLeave, '${counts.leave}', AppTheme.leave),
+      (l10n.statusAbsent, '${counts.absent}', AppTheme.absent),
+    ];
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final columns = constraints.maxWidth >= 440 ? tiles.length : 3;
+                final width = (constraints.maxWidth - (columns - 1) * 8) / columns;
+                return Wrap(
+                  spacing: 8,
+                  runSpacing: 12,
+                  children: [
+                    for (final (label, value, color) in tiles)
+                      SizedBox(
+                        width: width,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.centerLeft,
+                              child: Text(
+                                value,
+                                style: theme.textTheme.titleLarge?.copyWith(
+                                  color: color ?? theme.colorScheme.primary,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            ),
+                            Text(label, style: theme.textTheme.labelMedium, maxLines: 2, overflow: TextOverflow.ellipsis),
+                          ],
+                        ),
+                      ),
+                  ],
+                );
+              },
+            ),
+            const SizedBox(height: 8),
+            Text(
+              l10n.tsAbsentHint,
+              style: theme.textTheme.labelSmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+            ),
           ],
         ),
       ),

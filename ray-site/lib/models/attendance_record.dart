@@ -75,6 +75,9 @@ class AttendanceRecord {
   final bool hasCheckInPhoto;
   final bool hasCheckOutPhoto;
 
+  /// Ids of extra site photos added after the check-in/out, for approvers.
+  final List<String> sitePhotoIds;
+
   const AttendanceRecord({
     required this.id,
     required this.day,
@@ -92,6 +95,7 @@ class AttendanceRecord {
     this.employeeCode = '',
     this.hasCheckInPhoto = false,
     this.hasCheckOutPhoto = false,
+    this.sitePhotoIds = const [],
   });
 
   factory AttendanceRecord.fromJson(Map<String, dynamic> json) {
@@ -119,6 +123,10 @@ class AttendanceRecord {
       employeeCode: hasEmployee ? (employee['employeeId'] ?? '').toString() : '',
       hasCheckInPhoto: json['checkInPhoto'] is String,
       hasCheckOutPhoto: json['checkOutPhoto'] is String,
+      sitePhotoIds: [
+        for (final photo in (json['sitePhotos'] as List? ?? const []))
+          if (photo is Map && photo['photoId'] is String) photo['photoId'] as String,
+      ],
     );
   }
 

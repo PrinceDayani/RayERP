@@ -60,6 +60,7 @@ export interface ISafetyIncident extends Document {
   closedBy?: mongoose.Types.ObjectId;
   closedAt?: Date;
   closureNote?: string;
+  clientRequestId?: string;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -111,13 +112,16 @@ const safetyIncidentSchema = new Schema<ISafetyIncident>({
   resolutionNote: { type: String, trim: true, maxlength: 1000 },
   closedBy: { type: Schema.Types.ObjectId, ref: 'User' },
   closedAt: Date,
-  closureNote: { type: String, trim: true, maxlength: 1000 }
+  closureNote: { type: String, trim: true, maxlength: 1000 },
+  // Retry key the field app sends with a report, so a resend after a lost reply is not a second incident.
+  clientRequestId: { type: String, maxlength: 64 }
 }, { timestamps: true });
 
 safetyIncidentSchema.index({ reportedBy: 1, createdAt: -1 });
 safetyIncidentSchema.index({ status: 1, createdAt: -1 });
 safetyIncidentSchema.index({ project: 1, occurredAt: -1 });
 safetyIncidentSchema.index({ classification: 1, occurredAt: -1 });
+safetyIncidentSchema.index({ clientRequestId: 1 }, { unique: true, sparse: true });
 // Overdue investigation-action reminders.
 safetyIncidentSchema.index({ 'investigation.actions.status': 1, 'investigation.actions.dueDate': 1 });
 

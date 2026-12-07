@@ -3,7 +3,6 @@ import 'dart:math' show Random;
 import 'package:flutter/foundation.dart';
 
 import '../models/attendance_record.dart';
-import '../models/team_today.dart';
 import '../utils/dates.dart';
 import 'api_client.dart';
 
@@ -64,17 +63,20 @@ class AttendanceService {
       List.generate(16, (_) => _random.nextInt(256).toRadixString(16).padLeft(2, '0')).join();
 
   /// [capturedAt] marks an entry recorded without network; the server then uses that time.
+  /// [projectId] books a check-in's hours to that project's man-hours.
   Future<AttendanceRecord> mark(
     MarkKind kind,
     AttendanceLocation location, {
     required String requestId,
     DateTime? capturedAt,
+    String? projectId,
   }) async {
     final data = await _api.post(
       kind == MarkKind.checkIn ? '/attendance/checkin' : '/attendance/checkout',
       {
         'location': location.toRequestJson(),
         if (capturedAt != null) 'capturedAt': capturedAt.toUtc().toIso8601String(),
+        if (kind == MarkKind.checkIn && projectId != null) 'project': projectId,
       },
       headers: {'Idempotency-Key': requestId},
     ) as Map<String, dynamic>;
@@ -92,6 +94,19 @@ class AttendanceService {
     );
   }
 
+  /// One more site photo for the check-in/out sent with [markId]; [photoId] makes a retry a no-op.
+  Future<void> uploadSitePhoto(String filePath, {required String markId, required String photoId}) async {
+    await _api.postFile(
+      '/attendance/site-photos',
+      field: 'photo',
+      filePath: filePath,
+      headers: {'Idempotency-Key': markId, 'X-Photo-Id': photoId},
+    );
+  }
+
+  /// An extra site photo on a record, for approvers.
+  Future<Uint8List> sitePhoto(String recordId, String photoId) => _api.getBytes('/attendance/$recordId/site-photos/$photoId');
+
   /// The photo sent with a record's check-in or check-out, for approvers.
   Future<Uint8List> photo(String recordId, MarkKind kind) =>
       _api.getBytes('/attendance/$recordId/photo/${kind == MarkKind.checkIn ? 'checkin' : 'checkout'}');
@@ -102,6 +117,7 @@ class AttendanceService {
     DateTime? checkOut,
     required String status,
     required String notes,
+    String? projectId,
   }) async {
     await _api.post('/attendance/request', {
       'date': isoDay(day),
@@ -109,6 +125,7 @@ class AttendanceService {
       if (checkOut != null) 'checkOut': checkOut.toUtc().toIso8601String(),
       'status': status,
       'notes': notes,
+      'project': ?projectId,
     });
     revision.value++;
   }
@@ -126,20 +143,14 @@ class AttendanceService {
     );
   }
 
-  Future<TeamToday> teamToday() async {
-    final data = await _api.get('/attendance/team-today') as Map<String, dynamic>;
-    return TeamToday.fromJson(data['data'] as Map<String, dynamic>);
-  }
 
-  /// The approval queue is guarded by the backend's manager check; a 403 means "not a manager".
-  Future<bool> canApprove() async {
-    try {
-      await pending();
-      return true;
-    } on ApiException catch (e) {
-      if (e.statusCode == 403) return false;
-      rethrow;
-    }
+  /// Projects this person can book attendance to, their own first.
+  Future<List<({String id, String name, String code})>> projects() async {
+    final data = await _api.get('/timesheets/me/projects') as Map<String, dynamic>;
+    return [
+      for (final p in (data['data'] as List).cast<Map<String, dynamic>>())
+        (id: p['_id'] as String, name: (p['name'] as String?) ?? '', code: (p['code'] as String?) ?? ''),
+    ];
   }
 
   Future<void> decide(String id, {required bool approve, String? reason}) async {

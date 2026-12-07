@@ -22,12 +22,23 @@ bool isTransientFailure(Object error) {
   return status < 400 || status == 408 || status == 429 || status >= 500;
 }
 
+/// Localised text for an error. Statuses with a generic meaning get the app's own wording; other
+/// refusals keep the server's message, which carries the specific reason.
 String describeError(AppLocalizations l10n, Object error) {
-  if (error is ApiException) return error.message;
+  if (error is ApiException) {
+    final status = error.statusCode;
+    if (status == 401) return l10n.errSessionExpired;
+    if (status == 403) return l10n.errNotAllowed;
+    if (status == 429) return l10n.errTooManyRequests;
+    if (status >= 500) return l10n.errServer;
+    return error.message;
+  }
   if (error is FirebaseAuthException) return phoneAuthMessage(l10n, error);
   if (error is LocationFailure) return locationMessage(l10n, error);
   if (error is TimeoutException) return l10n.serverTimeout;
   if (error is SocketException || error is http.ClientException) return l10n.serverUnreachable;
+  // A reply the app could not read (a model cast failing) is the app's problem, not the user's input
+  if (error is TypeError || error is FormatException) return l10n.errUnexpectedReply;
   return l10n.somethingWentWrong('$error');
 }
 

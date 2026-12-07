@@ -1,14 +1,17 @@
 import 'package:flutter/material.dart';
 
+import '../app_scope.dart';
 import '../config/theme.dart';
 import '../l10n/l10n.dart';
 import '../models/attendance_record.dart';
 import '../models/leave.dart';
+import '../services/leave_service.dart' show WorkCalendar;
 
 /// One month: each day shows its status colour and hours worked. Approved days are filled,
 /// pending ones outlined, rejected ones greyed and struck through; approved leave is purple;
-/// Sundays are tinted, today has a ring, future days are dimmed, the selected day is raised.
-class MonthCalendar extends StatelessWidget {
+/// holidays and the person's weekly offs (from their timings) are tinted, today has a ring, future
+/// days are dimmed, the selected day is raised. Holidays and weekly offs load on their own.
+class MonthCalendar extends StatefulWidget {
   const MonthCalendar({
     super.key,
     required this.month,
@@ -34,10 +37,46 @@ class MonthCalendar extends StatelessWidget {
   static const _headerHeight = 28.0;
 
   @override
+  State<MonthCalendar> createState() => _MonthCalendarState();
+}
+
+class _MonthCalendarState extends State<MonthCalendar> {
+  WorkMonth? _work;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadWorkMonth();
+  }
+
+  @override
+  void didUpdateWidget(MonthCalendar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.month.year != widget.month.year || oldWidget.month.month != widget.month.month) {
+      _work = null;
+      _loadWorkMonth();
+    }
+  }
+
+  Future<void> _loadWorkMonth() async {
+    final month = widget.month;
+    try {
+      final work = await WorkCalendar.of(AppScope.of(context).api).month(month);
+      if (mounted && widget.month.year == month.year && widget.month.month == month.month) {
+        setState(() => _work = work);
+      }
+    } on Exception {
+      // Without the calendar the month still shows attendance and leave, with Sundays as days off.
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final month = widget.month;
+    final work = _work;
     final theme = Theme.of(context);
     final material = MaterialLocalizations.of(context);
-    final byDay = {for (final r in records) r.day: r};
+    final byDay = {for (final r in widget.records) r.day: r};
     final daysInMonth = DateUtils.getDaysInMonth(month.year, month.month);
     final firstWeekday = DateTime.utc(month.year, month.month, 1).weekday % 7; // Sunday = 0
     final leading = (firstWeekday - material.firstDayOfWeekIndex + 7) % 7;
@@ -47,7 +86,7 @@ class MonthCalendar extends StatelessWidget {
     return Column(
       children: [
         SizedBox(
-          height: _headerHeight,
+          height: MonthCalendar._headerHeight,
           child: Row(
             children: [
               for (var i = 0; i < 7; i++)
@@ -69,22 +108,24 @@ class MonthCalendar extends StatelessWidget {
           crossAxisCount: 7,
           shrinkWrap: true,
           physics: const NeverScrollableScrollPhysics(),
-          mainAxisSpacing: _gap,
-          crossAxisSpacing: _gap,
+          mainAxisSpacing: MonthCalendar._gap,
+          crossAxisSpacing: MonthCalendar._gap,
           children: [
             for (var i = 0; i < leading; i++) const SizedBox.shrink(),
             for (var d = 1; d <= daysInMonth; d++)
               Builder(builder: (context) {
                 final day = DateTime.utc(month.year, month.month, d);
+                final holiday = work?.holidays[day];
                 return _DayCell(
                   day: day,
                   record: byDay[day],
-                  onLeave: leaves.any((l) => l.covers(day)),
+                  onLeave: widget.leaves.any((l) => l.covers(day)),
                   isToday: day == today,
                   isFuture: day.isAfter(today),
-                  isSunday: day.weekday == DateTime.sunday,
-                  isSelected: day == selected,
-                  onTap: () => onDayTap(day),
+                  isWeeklyOff: work == null ? day.weekday == DateTime.sunday : work.weeklyOffs.contains(day),
+                  holiday: holiday?.name,
+                  isSelected: day == widget.selected,
+                  onTap: () => widget.onDayTap(day),
                 );
               }),
           ],
@@ -101,7 +142,8 @@ class _DayCell extends StatelessWidget {
     required this.onLeave,
     required this.isToday,
     required this.isFuture,
-    required this.isSunday,
+    required this.isWeeklyOff,
+    required this.holiday,
     required this.isSelected,
     required this.onTap,
   });
@@ -111,7 +153,10 @@ class _DayCell extends StatelessWidget {
   final bool onLeave;
   final bool isToday;
   final bool isFuture;
-  final bool isSunday;
+  final bool isWeeklyOff;
+
+  /// The holiday's name, if the day is one.
+  final String? holiday;
   final bool isSelected;
   final VoidCallback onTap;
 
@@ -139,16 +184,20 @@ class _DayCell extends StatelessWidget {
     } else if (onLeave) {
       fill = AppTheme.leave.withValues(alpha: 0.14);
       text = AppTheme.leave;
-    } else if (isSunday) {
-      fill = AppTheme.brand.withValues(alpha: 0.04);
+    } else if (holiday != null) {
+      fill = AppTheme.brand.withValues(alpha: 0.12);
+      text = AppTheme.brand;
+    } else if (isWeeklyOff) {
+      fill = AppTheme.line.withValues(alpha: 0.7);
     }
     if (isToday) border = Border.all(color: AppTheme.brand, width: 2);
     if (isSelected) border = Border.all(color: theme.colorScheme.onSurface, width: 2);
 
     final hours = r?.checkOut == null || rejected ? null : r!.totalHours;
-    return Semantics(
+    final cell = Semantics(
       button: true,
       selected: isSelected,
+      label: holiday,
       child: Material(
         color: fill ?? Colors.transparent,
         borderRadius: BorderRadius.circular(10),
@@ -160,24 +209,28 @@ class _DayCell extends StatelessWidget {
             decoration: BoxDecoration(borderRadius: BorderRadius.circular(10), border: border),
             child: Stack(
               children: [
+                // Large text sizes shrink to fit the fixed square cell instead of clipping.
                 Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        '${day.day}',
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          color: text,
-                          fontWeight: r != null || isToday ? FontWeight.w800 : FontWeight.w500,
-                          decoration: rejected ? TextDecoration.lineThrough : null,
-                        ),
-                      ),
-                      if (hours != null)
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
                         Text(
-                          '${hours.toStringAsFixed(hours == hours.roundToDouble() ? 0 : 1)}h',
-                          style: TextStyle(fontSize: 9, height: 1.1, color: text, fontWeight: FontWeight.w600),
+                          '${day.day}',
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            color: text,
+                            fontWeight: r != null || isToday ? FontWeight.w800 : FontWeight.w500,
+                            decoration: rejected ? TextDecoration.lineThrough : null,
+                          ),
                         ),
-                    ],
+                        if (hours != null)
+                          Text(
+                            '${hours.toStringAsFixed(hours == hours.roundToDouble() ? 0 : 1)}h',
+                            style: TextStyle(fontSize: 9, height: 1.1, color: text, fontWeight: FontWeight.w600),
+                          ),
+                      ],
+                    ),
                   ),
                 ),
                 if (r?.capturedOffline == true)
@@ -186,12 +239,21 @@ class _DayCell extends StatelessWidget {
                     top: 4,
                     child: Icon(Icons.cloud_off, size: 9, color: text.withValues(alpha: 0.9)),
                   ),
+                if (holiday != null)
+                  const Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 4,
+                    child: Center(child: CircleAvatar(radius: 2, backgroundColor: AppTheme.brand)),
+                  ),
               ],
             ),
           ),
         ),
       ),
     );
+    // Long-press shows the holiday's name.
+    return holiday == null ? cell : Tooltip(message: holiday!, child: cell);
   }
 }
 
@@ -210,6 +272,8 @@ class CalendarLegend extends StatelessWidget {
         _Swatch(fill: AppTheme.halfDay, label: l10n.statusHalfDay),
         _Swatch(fill: AppTheme.leave.withValues(alpha: 0.14), label: l10n.legendLeave, border: AppTheme.leave),
         _Swatch(fill: AppTheme.pending.withValues(alpha: 0.12), label: l10n.approvalPending, border: AppTheme.pending),
+        _Swatch(fill: AppTheme.brand.withValues(alpha: 0.12), label: l10n.legendHoliday),
+        _Swatch(fill: AppTheme.line.withValues(alpha: 0.7), label: l10n.legendWeeklyOff),
         _Swatch(fill: Colors.transparent, label: l10n.legendToday, border: AppTheme.brand),
       ],
     );
@@ -238,7 +302,7 @@ class _Swatch extends StatelessWidget {
           ),
         ),
         const SizedBox(width: 6),
-        Text(label, style: Theme.of(context).textTheme.labelSmall),
+        Flexible(child: Text(label, style: Theme.of(context).textTheme.labelSmall)),
       ],
     );
   }

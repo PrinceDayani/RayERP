@@ -176,7 +176,7 @@
   "checkedInTitle": "Checked in",
   "checkedOutTitle": "Checked out",
   "reportSubmittedTitle": "Report submitted",
-  "sharePrompt": "Send this photo to your site WhatsApp group. It is not uploaded anywhere else.",
+  "sharePrompt": "Send this photo to your site WhatsApp group.",
   "shareToWhatsApp": "Share to WhatsApp",
   "couldNotShare": "Could not open sharing: {error}",
   "@couldNotShare": {
@@ -374,7 +374,7 @@
   "currentPassword": "Current password",
   "newPassword": "New password",
   "confirmPassword": "Confirm new password",
-  "passwordTooShort": "At least 6 characters",
+  "passwordTooShort": "At least 8 characters",
   "passwordsDontMatch": "Passwords don't match",
   "passwordChanged": "Password changed.",
   "updatePassword": "Update password",
@@ -382,7 +382,7 @@
   "checkoutReminder": "Check-out reminder",
   "checkoutReminderHint": "If you're still checked in 9 hours after checking in",
   "checkinReminder": "Daily check-in reminder",
-  "checkinReminderHint": "At {time}, unless you've already checked in",
+  "checkinReminderHint": "At {time} on working days, unless you've already checked in",
   "@checkinReminderHint": {
     "placeholders": {
       "time": {
@@ -525,7 +525,7 @@
   "describeIssue": "Describe the issue",
   "describeIssueHint": "What, where exactly, and who is at risk",
   "addPhotoOptional": "Add a photo (optional)",
-  "photoSharedNotUploaded": "Stamped and shared by you on WhatsApp; never uploaded",
+  "photoSharedNotUploaded": "Stamped with when and where it was taken, and uploaded with the report",
   "sendSafetyReport": "Send safety report",
   "safetyReportSent": "Safety report sent",
   "tabAttendance": "Attendance",
@@ -619,5 +619,468 @@
   "smsWrongCode": "Wrong code. Check the SMS and try again.",
   "smsExpired": "The code has expired. Send a new one.",
   "smsTooMany": "Too many attempts. Try again later or use the email code.",
-  "smsFailed": "Could not verify the phone number. Try again or use the email code."
+  "smsFailed": "Could not verify the phone number. Try again or use the email code.",
+  "tsTabHours": "Hours",
+  "tsTabApprovals": "Timesheets",
+  "tsTabTeam": "Work hours",
+  "tsPreviousWeek": "Previous week",
+  "tsNextWeek": "Next week",
+  "tsThisWeek": "This week",
+  "tsStatusDraft": "Draft",
+  "tsStatusSubmitted": "Submitted",
+  "tsWeekTotal": "Week total",
+  "tsAttended": "Attended {hours}",
+  "@tsAttended": {
+    "placeholders": {
+      "hours": {
+        "type": "String"
+      }
+    }
+  },
+  "tsNoAttendance": "No attendance hours",
+  "tsOverAttended": "Logged more than the {attended} attended. Check this day's hours.",
+  "@tsOverAttended": {
+    "placeholders": {
+      "attended": {
+        "type": "String"
+      }
+    }
+  },
+  "tsLoggedWithoutAttendance": "Hours logged on a day without attendance hours (no check-in or no check-out). Check this day's hours.",
+  "tsNoHours": "No hours logged",
+  "tsTapDayToLog": "Tap a day to log your hours.",
+  "tsSubmitWeek": "Submit week",
+  "tsSubmitTitle": "Submit this week?",
+  "tsSubmitBody": "{hours} for {week} will go to your team leader for approval. You can't change them unless you recall the week before it is reviewed.",
+  "@tsSubmitBody": {
+    "placeholders": {
+      "hours": {
+        "type": "String"
+      },
+      "week": {
+        "type": "String"
+      }
+    }
+  },
+  "tsSubmit": "Submit",
+  "tsSubmitted": "Week sent to your team leader.",
+  "tsRecallWeek": "Recall week",
+  "tsRecalled": "Week recalled. You can change it now.",
+  "tsLockedSubmitted": "Waiting for your team leader. Recall the week to change it.",
+  "tsLockedApproved": "Approved. This week can no longer be changed.",
+  "tsLocked": "This week can't be changed.",
+  "tsSubmittedAt": "Submitted {time}",
+  "@tsSubmittedAt": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "tsAddProject": "Add project",
+  "tsNoEntries": "No hours logged for this day. Add a project to start.",
+  "tsTask": "Task (optional)",
+  "tsNoTask": "No specific task",
+  "tsChooseTask": "Choose a task",
+  "tsDescription": "What did you work on? (optional)",
+  "tsLessHours": "Half an hour less",
+  "tsMoreHours": "Half an hour more",
+  "tsDayTotal": "Day total",
+  "tsDayOver24": "A day can't have more than 24 hours.",
+  "tsSaveHours": "Save hours",
+  "tsSaved": "Hours saved.",
+  "tsDiscardTitle": "Discard changes?",
+  "tsDiscardBody": "Your changes to this day haven't been saved.",
+  "tsDiscard": "Discard",
+  "tsKeepEditing": "Keep editing",
+  "tsConnectToSave": "No connection. Connect to the internet to save.",
+  "tsErrWeekLocked": "This week has been submitted or approved, so it can't be changed.",
+  "tsErrProjectNotAllowed": "You can't log hours to this project. Ask your manager to add you to it.",
+  "tsErrNoEmployee": "Your account isn't linked to an employee record. Ask HR to link it.",
+  "tsChooseProject": "Choose project",
+  "tsSearchProjects": "Search projects",
+  "tsSearchHint": "Type 2 or more letters to search",
+  "tsNoProjectsHint": "You're not on any project team yet. Ask your project manager to add you to the project team.",
+  "tsErrWeekNotSubmitted": "This week is no longer waiting for approval. Pull down to refresh.",
+  "tsNoProjectsFound": "No projects found for {query}.",
+  "@tsNoProjectsFound": {
+    "placeholders": {
+      "query": {
+        "type": "String"
+      }
+    }
+  },
+  "tsNothingSubmitted": "No timesheets waiting. Submitted weeks appear here.",
+  "tsNoTeamWeeks": "No timesheets for this week yet.",
+  "tsRejectTitle": "Reject timesheet",
+  "tsReasonTooShort": "Give a reason of at least 3 characters",
+  "tsApproved": "Timesheet approved.",
+  "tsRejected": "Timesheet rejected.",
+  "tsHoursWorked": "Hours worked",
+  "tsAbsentHint": "Absent counts past days, except Sundays, with no attendance or approved leave.",
+  "errSessionExpired": "Your session has expired. Please sign in again.",
+  "errNotAllowed": "You don't have permission to do this.",
+  "errTooManyRequests": "Too many attempts. Please wait a minute and try again.",
+  "errServer": "The server had a problem. Please try again in a few minutes.",
+  "errUnexpectedReply": "The app could not read the server's reply. Please try again, or update the app.",
+  "syncRequestedCount": "{count, plural, =1{1 day reached the server after 24 hours and was sent as an attendance request.} other{{count} days reached the server after 24 hours and were sent as attendance requests.}}",
+  "@syncRequestedCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "syncNeedsActionCount": "{count, plural, =1{1 check-in was not accepted. See the Today screen.} other{{count} check-ins were not accepted. See the Today screen.}}",
+  "@syncNeedsActionCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "refusedTitle": "Not accepted by the server",
+  "refusedHint": "Send them as an attendance request for your approver, or discard them.",
+  "refusedCheckIn": "Check-in · {when}",
+  "@refusedCheckIn": {
+    "placeholders": {
+      "when": {
+        "type": "String"
+      }
+    }
+  },
+  "refusedCheckOut": "Check-out · {when}",
+  "@refusedCheckOut": {
+    "placeholders": {
+      "when": {
+        "type": "String"
+      }
+    }
+  },
+  "refusedRequestNote": "Marked in the Ray Site app; the server did not accept the mark.",
+  "sendAsRequest": "Send as request",
+  "markDiscard": "Discard",
+  "discardMarksTitle": "Discard these marks?",
+  "discardMarksBody": "They will be removed from this phone and not sent.",
+  "recoverFinishing": "Finishing the check-in that was interrupted…",
+  "recoverTitle": "Unfinished attendance",
+  "recoverCheckInBody": "Your check-in at {time} stopped before the photo was saved. Take the photo now to finish it.",
+  "@recoverCheckInBody": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "recoverCheckOutBody": "Your check-out at {time} stopped before the photo was saved. Take the photo now to finish it.",
+  "@recoverCheckOutBody": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "recoverDiscarded": "An unfinished check-in from earlier was discarded. Please mark again.",
+  "markTakePhoto": "Take photo",
+  "todayFromPhone": "Shown from this phone (saved {time}). It updates when the server is reachable.",
+  "@todayFromPhone": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "checkedInYesterdayAt": "Checked in yesterday at {time}",
+  "@checkedInYesterdayAt": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "officeNoProject": "Office (no project)",
+  "projectNamed": "Project: {name}",
+  "@projectNamed": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "chooseProject": "Book this check-in to",
+  "projectsUnavailable": "Projects could not be loaded. Check your connection and try again.",
+  "locSendRequestInstead": "Send request instead",
+  "locRequestNote": "GPS could not get a precise fix where I am working, so I am sending this as a request.",
+  "sitePhotoLimit": "You can add up to {count} more photos.",
+  "@sitePhotoLimit": {"placeholders": {"count": {"type": "int"}}},
+  "sitePhotos": "Site photos",
+  "extraPhotosAdded": "{count, plural, =1{1 more photo added; it uploads with your attendance.} other{{count} more photos added; they upload with your attendance.}}",
+  "@extraPhotosAdded": {"placeholders": {"count": {"type": "int"}}},
+  "addMorePhotos": "Add more photos",
+  "photosSwipe": "{count} photos - swipe to see each",
+  "@photosSwipe": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "editReportTitle": "Edit daily report",
+  "myReports": "My reports",
+  "myReportsEmpty": "You have not sent any daily reports yet.",
+  "reportExistsForDay": "You already sent a report for this project on this day.",
+  "reportExistsAcknowledged": "Your report for this day was acknowledged and can no longer be changed.",
+  "editIt": "Edit it",
+  "viewIt": "View",
+  "openExistingReportTitle": "Report already sent",
+  "openExistingReportBody": "There is already a report for this project on this day. Open it to edit? What you typed here is replaced by that report; your new photos stay.",
+  "openReport": "Open report",
+  "editingReport": "You are editing the report you sent.",
+  "saveChanges": "Save changes",
+  "reportUpdated": "Report updated.",
+  "sectionWeather": "Weather",
+  "weatherClear": "Clear",
+  "weatherCloudy": "Cloudy",
+  "weatherRain": "Rain",
+  "weatherHeavyRain": "Heavy rain",
+  "weatherRemarks": "Weather remarks",
+  "sectionManpower": "Manpower",
+  "addTrade": "Add trade",
+  "trade": "Trade",
+  "tradeMason": "Mason",
+  "tradeCarpenter": "Carpenter",
+  "tradeBarBender": "Bar bender",
+  "tradeHelper": "Helper",
+  "tradeOperator": "Operator",
+  "tradeSupervisor": "Supervisor",
+  "tradeEngineer": "Engineer",
+  "ownCount": "Own staff",
+  "subcontractorCount": "Subcontractor",
+  "workersCount": "{count, plural, =1{1 worker} other{{count} workers}}",
+  "@workersCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "invalidCount": "Enter a whole number",
+  "sectionEquipment": "Equipment",
+  "addEquipment": "Add equipment",
+  "equipmentName": "Machine or equipment",
+  "workingHours": "Working hours",
+  "idleHours": "Idle hours",
+  "equipmentHoursTooMany": "Working and idle hours add up to more than 24.",
+  "sectionMaterialsReceived": "Materials received",
+  "sectionMaterialsConsumed": "Materials consumed",
+  "addMaterial": "Add material",
+  "sectionHindrances": "Hindrances",
+  "addHindrance": "Add hindrance",
+  "hindranceDescription": "What stopped work",
+  "fromTime": "From",
+  "toTime": "To",
+  "cause": "Cause",
+  "causeClient": "Client",
+  "causeWeather": "Weather",
+  "causeMaterial": "Material",
+  "causeLabour": "Labour",
+  "causeEquipment": "Equipment",
+  "causeDesign": "Design / drawings",
+  "hindranceTimesInvalid": "Hindrance {number}: set both times; \"To\" must be after \"From\".",
+  "@hindranceTimesInvalid": {
+    "placeholders": {
+      "number": {
+        "type": "int"
+      }
+    }
+  },
+  "sectionSafety": "Safety observations",
+  "safetyObservationsHint": "Unsafe acts or conditions seen, toolbox talk held",
+  "sectionTemplate": "Project report form",
+  "templateLoadFailed": "Could not load this project's report form.",
+  "templateNeedsCategories": "This project needs work entered under: {categories}",
+  "@templateNeedsCategories": {
+    "placeholders": {
+      "categories": {
+        "type": "String"
+      }
+    }
+  },
+  "templateNeedsBlockers": "This project needs at least one blocker entry.",
+  "templateNeedsNextSteps": "This project needs at least one next step.",
+  "templateNeedsFinancials": "This project needs payments or invoices reported.",
+  "templateNeedsPhoto": "{field}: add a site photo below.",
+  "@templateNeedsPhoto": {
+    "placeholders": {
+      "field": {
+        "type": "String"
+      }
+    }
+  },
+  "sectionFinancials": "Payments and invoices",
+  "paymentsProcessed": "Payments processed",
+  "invoicesReceived": "Invoices received",
+  "vendor": "Vendor",
+  "paymentReference": "Payment reference",
+  "invalidNumber": "Enter a number",
+  "photoFieldHint": "Attach it under Site photos below.",
+  "pickDate": "Pick a date",
+  "pickBoqItem": "Link to BOQ item",
+  "searchBoq": "Search BOQ items",
+  "unlinkBoq": "Not linked to BOQ",
+  "quantityDone": "Quantity done",
+  "quantityDoneHint": "e.g. 20 m³ of PCC",
+  "sectionNotes": "Next steps and notes",
+  "photosAlreadyAttached": "{count} already on the report",
+  "@photosAlreadyAttached": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "photosLimit": "Up to {max} photos",
+  "@photosLimit": {
+    "placeholders": {
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "photoNoLocation": "Location unavailable",
+  "photoSavedWithoutLocation": "No GPS fix: the photo is kept and stamped \"location unavailable\".",
+  "photosRetryHint": "They upload by themselves when the connection allows.",
+  "photoNotUploaded": "Photo not uploaded",
+  "dismiss": "Dismiss",
+  "reportSavedPhotosUploading": "Report saved. Photos are uploading.",
+  "safetyReportSentPhotosUploading": "Safety report sent. Photos are uploading.",
+  "photosUploadFailed": "Some photos could not be uploaded yet. Retry from the report list.",
+  "sharePromptReport": "Your photos are saved with the report in RayERP. You can also share them to your site WhatsApp group.",
+  "unsentFormTitle": "Keep this form?",
+  "unsentFormBody": "It has not been sent. Keep it as a draft to finish later, or discard it.",
+  "keepDraft": "Keep draft",
+  "discardDraft": "Discard",
+  "draftRestored": "Your unsent draft was restored.",
+  "reportDetailTitle": "Daily report",
+  "editReport": "Edit report",
+  "wordSubmitted": "Submitted",
+  "wordDraft": "Draft",
+  "wordInvestigating": "Under investigation",
+  "wordClosed": "Closed",
+  "wordReceived": "Received",
+  "photoTakenAt": "Taken {time}",
+  "@photoTakenAt": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "incidentPhotoCount": "{count, plural, =1{1 photo} other{{count} photos}}",
+  "@incidentPhotoCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "cancelRequest": "Cancel request",
+  "cancelRequestConfirm": "Withdraw this request? Management will no longer see it.",
+  "keepIt": "No, keep it",
+  "requestCancelled": "Request cancelled.",
+  "markReceived": "Mark received",
+  "receivedNoteLabel": "Note (optional): what arrived, any shortfall",
+  "materialsMarkedReceived": "Marked as received.",
+  "receivedNoteLine": "On receipt: {note}",
+  "@receivedNoteLine": {
+    "placeholders": {
+      "note": {
+        "type": "String"
+      }
+    }
+  },
+  "fixHighlighted": "Fix the fields marked in red.",
+  "leaveBalanceTitle": "Leave balance",
+  "leaveBalanceLeft": "{left} of {total} left",
+  "@leaveBalanceLeft": {"placeholders": {"left": {"type": "String"}, "total": {"type": "String"}}},
+  "leaveBalanceDetail": "Used {used}  |  Waiting {pending}",
+  "@leaveBalanceDetail": {"placeholders": {"used": {"type": "String"}, "pending": {"type": "String"}}},
+  "leaveDaysFraction": "{count} days",
+  "@leaveDaysFraction": {"placeholders": {"count": {"type": "String"}}},
+  "halfDay": "Half day",
+  "halfDayFirst": "First half",
+  "halfDaySecond": "Second half",
+  "halfDayFirstLabel": "Half day (first half)",
+  "halfDaySecondLabel": "Half day (second half)",
+  "leaveCounting": "Counting leave days...",
+  "leaveCharged": "Leave days: {days}",
+  "@leaveCharged": {"placeholders": {"days": {"type": "String"}}},
+  "leaveWeeklyOffsFree": "{count, plural, =1{1 weekly off is not counted} other{{count} weekly offs are not counted}}",
+  "@leaveWeeklyOffsFree": {"placeholders": {"count": {"type": "int"}}},
+  "leaveHolidaysFree": "Holidays not counted: {names}",
+  "@leaveHolidaysFree": {"placeholders": {"names": {"type": "String"}}},
+  "leaveAllDaysCount": "Weekly offs and holidays count as leave days.",
+  "leaveOnlyDaysOff": "These dates are all weekly offs or holidays. Choose working days.",
+  "leaveOverBalance": "This is more than the {left} days left of this leave. Your manager decides.",
+  "@leaveOverBalance": {"placeholders": {"left": {"type": "String"}}},
+  "leaveCountFailed": "Couldn't count the days now. They are counted when you send.",
+  "cancelLeave": "Cancel leave",
+  "cancelLeaveTitle": "Cancel this leave?",
+  "cancelLeaveBody": "Your manager will be told. You can apply again later.",
+  "keepLeave": "Keep leave",
+  "leaveCancelled": "Leave cancelled.",
+  "reasonOptional": "Reason (optional)",
+  "selectForBulk": "Select",
+  "selectAll": "Select all",
+  "clearSelection": "Clear",
+  "selectedCount": "{count} selected",
+  "@selectedCount": {"placeholders": {"count": {"type": "int"}}},
+  "approveSelected": "Approve ({count})",
+  "@approveSelected": {"placeholders": {"count": {"type": "int"}}},
+  "rejectSelected": "Reject ({count})",
+  "@rejectSelected": {"placeholders": {"count": {"type": "int"}}},
+  "rejectSelectedTitle": "{count, plural, =1{Reject 1 request} other{Reject {count} requests}}",
+  "@rejectSelectedTitle": {"placeholders": {"count": {"type": "int"}}},
+  "bulkDecided": "{count, plural, =1{1 request decided.} other{{count} requests decided.}}",
+  "@bulkDecided": {"placeholders": {"count": {"type": "int"}}},
+  "bulkPartlyDecided": "{done} decided, {failed} not. {reason}",
+  "@bulkPartlyDecided": {"placeholders": {"done": {"type": "int"}, "failed": {"type": "int"}, "reason": {"type": "String"}}},
+  "noAttendanceToReview": "No check-ins waiting. New check-ins and attendance requests appear here.",
+  "noLeaveToReview": "No leave requests waiting.",
+  "noMaterialsToReview": "No material requests waiting.",
+  "noIncidentsToReview": "No open safety reports.",
+  "teamOnLeave": "On leave",
+  "teamOff": "Off today",
+  "teamWeeklyOff": "Weekly off",
+  "teamHoliday": "Holiday: {name}",
+  "@teamHoliday": {"placeholders": {"name": {"type": "String"}}},
+  "markAttendance": "Mark attendance",
+  "correctAttendance": "Correct",
+  "markAttendanceFor": "Mark attendance for {name}",
+  "@markAttendanceFor": {"placeholders": {"name": {"type": "String"}}},
+  "correctAttendanceFor": "Correct attendance for {name}",
+  "@correctAttendanceFor": {"placeholders": {"name": {"type": "String"}}},
+  "teamMarkIntro": "For someone who can't mark it from their own phone. Another manager approves it.",
+  "teamMarkReasonHint": "Why you are marking it, e.g. phone not working",
+  "teamCorrectReasonHint": "What was wrong, e.g. forgot to check out",
+  "teamMarkSent": "Saved. It goes to another manager for approval.",
+  "legendHoliday": "Holiday",
+  "legendWeeklyOff": "Weekly off",
+  "channelReminders": "Attendance reminders",
+  "channelRemindersDescription": "Check-in and check-out reminders",
+  "channelAlerts": "Approvals and updates",
+  "channelAlertsDescription": "New approvals, leave decisions and announcements",
+  "removeAnnouncementTitle": "Remove this announcement?",
+  "removeAnnouncementBody": "It is removed for everyone it was sent to.",
+  "announcementRemoved": "Announcement removed.",
+  "audienceMyTeam": "My team",
+  "announcementsHintTeamLeader": "Notices, and announcements to your team",
+  "roleRoot": "Root (full access)",
+  "roleAdmin": "Administrator",
+  "roleManager": "Manager",
+  "roleEmployee": "Employee",
+  "rolePending": "Waiting for approval",
+  "currentPasswordWrong": "The current password is wrong.",
+  "noEmployeeTitle": "Account not linked to an employee",
+  "noEmployeeBody": "Attendance, leave and team tabs need an employee record. Ask HR to link your account."
 }

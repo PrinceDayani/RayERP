@@ -173,7 +173,8 @@ class LocationService {
 
   Future<String?> _addressFor(double lat, double lng) async {
     try {
-      final placemarks = await _geocoding.placemarkFromCoordinates(lat, lng);
+      // The address is a nicety on the stamp; a weak data link must not hold up the mark
+      final placemarks = await _geocoding.placemarkFromCoordinates(lat, lng).timeout(const Duration(seconds: 4));
       if (placemarks.isEmpty) return null;
       final p = placemarks.first;
       return formatAddress([p.name, p.street, p.subLocality, p.locality, p.administrativeArea, p.postalCode]);

@@ -15,6 +15,7 @@ import { logger } from '../utils/logger';
 const PAGE_SIZE = 30;
 const MAX_ITEMS = 50;
 const OBJECT_ID = /^[a-f\d]{24}$/i;
+const REQUEST_ID = /^[A-Za-z0-9_-]{16,64}$/;
 const POPULATE = [
   { path: 'requestedBy', select: 'name email' },
   { path: 'project', select: 'name' },
@@ -45,8 +46,22 @@ const describeItems = (items: IMaterialItem[]) =>
   items.map(i => [i.quantity, i.unit, i.name].filter(Boolean).join(' ')).join(', ').slice(0, 280);
 
 // Create a request (any signed-in user); management decides, the requester's leader is informed.
+// A repeat with the same Idempotency-Key returns the request the first attempt created (200).
 export const createMaterialRequest = async (req: Request, res: Response) => {
   try {
+    const requestId = req.get('Idempotency-Key') ?? req.body.clientRequestId;
+    if (requestId !== undefined && (typeof requestId !== 'string' || !REQUEST_ID.test(requestId))) {
+      return res.status(400).json({ success: false, message: 'Idempotency-Key must be 16-64 letters, digits, dashes or underscores' });
+    }
+    const replay = async () => {
+      const earlier = requestId
+        ? await MaterialRequest.findOne({ requestedBy: req.user._id, clientRequestId: requestId }).populate(POPULATE)
+        : null;
+      if (earlier) res.json({ success: true, data: earlier });
+      return !!earlier;
+    };
+    if (await replay()) return;
+
     const { project, neededBy, priority, notes } = req.body;
     const items = parseItems(req.body.items);
     if (!items) {
@@ -66,14 +81,22 @@ export const createMaterialRequest = async (req: Request, res: Response) => {
       return res.status(400).json({ success: false, message: 'notes must be text' });
     }
 
-    const request = await MaterialRequest.create({
-      requestedBy: req.user._id,
-      project: project || undefined,
-      items,
-      neededBy: needed,
-      priority: priority ?? 'normal',
-      notes: typeof notes === 'string' && notes.trim() ? notes.trim() : undefined
-    });
+    let request;
+    try {
+      request = await MaterialRequest.create({
+        requestedBy: req.user._id,
+        project: project || undefined,
+        items,
+        neededBy: needed,
+        priority: priority ?? 'normal',
+        notes: typeof notes === 'string' && notes.trim() ? notes.trim() : undefined,
+        clientRequestId: requestId
+      });
+    } catch (error: any) {
+      // A concurrent copy of this request got there first.
+      if (error?.code === 11000 && error?.keyPattern?.clientRequestId && (await replay())) return;
+      throw error;
+    }
     await request.populate(POPULATE);
 
     const viewer = await loadViewer(String(req.user._id));
@@ -184,6 +207,59 @@ export const decideMaterialRequest = async (req: Request, res: Response) => {
     res.json({ success: true, data: request });
   } catch (error) {
     logger.error('Error deciding material request', { message: (error as any)?.message });
+    res.status(500).json({ success: false, message: 'Error updating material request' });
+  }
+};
+
+/** The caller's own request in one of [from], moved to [to] atomically; null when it is not theirs or not in [from]. */
+const moveOwnRequest = (req: Request, from: string[], to: Record<string, unknown>) =>
+  OBJECT_ID.test(req.params.id)
+    ? MaterialRequest.findOneAndUpdate(
+        { _id: req.params.id, requestedBy: req.user._id, status: { $in: from } },
+        { $set: to },
+        { new: true }
+      ).populate(POPULATE)
+    : Promise.resolve(null);
+
+const refusal = async (req: Request, res: Response, action: string) => {
+  const current = OBJECT_ID.test(req.params.id)
+    ? await MaterialRequest.findOne({ _id: req.params.id, requestedBy: req.user._id }).select('status').lean()
+    : null;
+  if (!current) return res.status(404).json({ success: false, message: 'Material request not found' });
+  return res.status(409).json({ success: false, message: `Cannot ${action} a request that is ${current.status}` });
+};
+
+// The requester withdraws their own request while management has not decided it yet.
+export const cancelMyMaterialRequest = async (req: Request, res: Response) => {
+  try {
+    const request = await moveOwnRequest(req, ['pending'], { status: 'cancelled', cancelledAt: new Date() });
+    if (!request) return refusal(req, res, 'cancel');
+    logger.info('Material request cancelled', { requestId: String(request._id), userId: String(req.user._id) });
+    res.json({ success: true, data: request });
+  } catch (error) {
+    logger.error('Error cancelling material request', { message: (error as any)?.message });
+    res.status(500).json({ success: false, message: 'Error updating material request' });
+  }
+};
+
+// The requester confirms the materials reached site, once the request was approved or fulfilled.
+export const markMaterialRequestReceived = async (req: Request, res: Response) => {
+  try {
+    const { note } = req.body;
+    if (note !== undefined && note !== null && typeof note !== 'string') {
+      return res.status(400).json({ success: false, message: 'note must be text' });
+    }
+    const receivedNote = typeof note === 'string' && note.trim() ? note.trim().slice(0, 500) : undefined;
+    const request = await moveOwnRequest(req, ['approved', 'fulfilled'], {
+      status: 'received',
+      receivedAt: new Date(),
+      ...(receivedNote ? { receivedNote } : {})
+    });
+    if (!request) return refusal(req, res, 'mark as received');
+    logger.info('Material request received', { requestId: String(request._id), userId: String(req.user._id) });
+    res.json({ success: true, data: request });
+  } catch (error) {
+    logger.error('Error marking material request received', { message: (error as any)?.message });
     res.status(500).json({ success: false, message: 'Error updating material request' });
   }
 };

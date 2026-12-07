@@ -22,43 +22,43 @@ export const projectPermissionsAPI = {
     return response.data.data;
   },
 
-  // Set permissions for an employee on a project
+  // Set a user's permissions on a project (userId is a User id)
   setProjectPermissions: async (
-    projectId: string, 
-    employeeId: string, 
+    projectId: string,
+    userId: string,
     permissions: string[]
   ): Promise<ProjectPermission> => {
     const response = await api.post(`/projects/${projectId}/permissions`, {
-      employeeId,
+      userId,
       permissions
     });
     return response.data.data;
   },
 
-  // Get permissions for a specific employee on a project
-  getEmployeeProjectPermissions: async (
-    projectId: string, 
-    employeeId: string
+  // Get a user's permissions on a project
+  getUserProjectPermissions: async (
+    projectId: string,
+    userId: string
   ): Promise<string[]> => {
-    const response = await api.get(`/projects/${projectId}/permissions/${employeeId}`);
+    const response = await api.get(`/projects/${projectId}/permissions/${userId}`);
     return response.data.data;
   },
 
-  // Remove permissions for an employee on a project
+  // Remove a user's permissions on a project
   removeProjectPermissions: async (
-    projectId: string, 
-    employeeId: string
+    projectId: string,
+    userId: string
   ): Promise<void> => {
-    await api.delete(`/projects/${projectId}/permissions/${employeeId}`);
+    await api.delete(`/projects/${projectId}/permissions/${userId}`);
   },
 
-  // Bulk set permissions for multiple employees
+  // Set permissions for several users, keyed by User id
   bulkSetPermissions: async (
     projectId: string,
-    permissions: { [employeeId: string]: string[] }
+    permissions: { [userId: string]: string[] }
   ): Promise<void> => {
-    const promises = Object.entries(permissions).map(([employeeId, perms]) =>
-      projectPermissionsAPI.setProjectPermissions(projectId, employeeId, perms)
+    const promises = Object.entries(permissions).map(([userId, perms]) =>
+      projectPermissionsAPI.setProjectPermissions(projectId, userId, perms)
     );
     await Promise.all(promises);
   }

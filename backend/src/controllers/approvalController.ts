@@ -6,6 +6,7 @@ import mongoose from 'mongoose';
 import { handleApprovalCompletion } from '../integrations/approvalCompletionHandler';
 import { getEffectivePermissions, hasPermission, isAdmin, isRoot } from '../utils/effectivePermissions';
 import { isSelfApproval } from '../middleware/financePermission.middleware';
+import { sendApprovalRequestEmail } from '../utils/approvalEmailService';
 
 // The permission that lets a user decide an approval request of each entity type.
 const APPROVAL_PERMISSIONS: Record<string, string> = {
@@ -404,10 +405,22 @@ export const sendReminder = async (req: Request, res: Response) => {
     if (!currentLevel) {
       return res.status(404).json({ success: false, message: 'Current level not found' });
     }
+    if (approval.status !== 'PENDING') {
+      return res.status(400).json({ success: false, message: 'Approval already processed' });
+    }
+    if (!process.env.SMTP_USER || !process.env.SMTP_PASS) {
+      return res.status(501).json({ success: false, code: 'EMAIL_NOT_CONFIGURED', message: 'Email is not configured on this server' });
+    }
 
-    // TODO: Send reminder email to approvers
-    
-    res.json({ success: true, message: 'Reminder sent successfully' });
+    const approvers = (currentLevel.approverIds as any[]).filter(a => a?.email);
+    if (approvers.length === 0) {
+      return res.status(400).json({ success: false, message: 'This level has no named approvers to remind' });
+    }
+    for (const approver of approvers) {
+      await sendApprovalRequestEmail(approver.email, approver.name, approval);
+    }
+
+    res.json({ success: true, message: `Reminder sent to ${approvers.length} approver(s)` });
   } catch (error: any) {
     logger.error('Send reminder error:', error);
     res.status(500).json({ success: false, message: error.message });

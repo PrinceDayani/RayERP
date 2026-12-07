@@ -1,7 +1,7 @@
 import { Request, Response } from 'express';
 import Announcement, { ANNOUNCEMENT_AUDIENCES } from '../models/Announcement';
 import Employee from '../modules/hr/employees/Employee';
-import { isManagement, loadViewer, notifyUsers } from '../services/hierarchyService';
+import { Viewer, isManagement, loadViewer, notifyUsers } from '../services/hierarchyService';
 import { logger } from '../utils/logger';
 
 const PAGE_SIZE = 30;
@@ -12,6 +12,14 @@ const POPULATE = [
 ];
 
 const pageOf = (req: Request) => Math.max(1, Number.parseInt(String(req.query.page ?? '1'), 10) || 1);
+
+// A team leader (not management) may announce to the people reporting to them, the same people a
+// team announcement for them reaches.
+const leadsOwnTeam = (viewer: Viewer): boolean => !isManagement(viewer) && viewer.employee?.tier === 'team_leader';
+
+// The author or Root / level 80+ may remove an announcement.
+const canDelete = (viewer: Viewer, createdBy: unknown): boolean =>
+  viewer.fullAccess || String((createdBy as { _id?: unknown } | null)?._id ?? createdBy) === viewer.userId;
 
 // Everyone sees `all` announcements; a team announcement reaches its leader and the people
 // reporting to that leader. Management sees every announcement.
@@ -34,9 +42,11 @@ export const getAnnouncements = async (req: Request, res: Response) => {
     ]);
     res.json({
       success: true,
-      data: announcements,
+      data: announcements.map(a => ({ ...a, canDelete: canDelete(viewer, a.createdBy) })),
       pagination: { page, limit: PAGE_SIZE, total },
-      canAnnounce: isManagement(viewer)
+      // canAnnounce: everyone or any team (management). canAnnounceToTeam: the caller's own team only.
+      canAnnounce: isManagement(viewer),
+      canAnnounceToTeam: leadsOwnTeam(viewer)
     });
   } catch (error) {
     logger.error('Error fetching announcements', { message: (error as any)?.message });
@@ -77,10 +87,18 @@ export const getAnnouncementTeams = async (req: Request, res: Response) => {
 export const createAnnouncement = async (req: Request, res: Response) => {
   try {
     const viewer = await loadViewer(String(req.user._id));
-    if (!isManagement(viewer)) {
-      return res.status(403).json({ success: false, message: 'Only management can make announcements' });
-    }
     const { title, body, audience, teamLeader } = req.body;
+    if (!isManagement(viewer)) {
+      const ownTeam = leadsOwnTeam(viewer) && audience === 'team' && teamLeader === viewer.userId;
+      if (!ownTeam) {
+        return res.status(403).json({
+          success: false,
+          message: leadsOwnTeam(viewer)
+            ? 'Team leaders can announce to their own team only'
+            : 'Only management and team leaders can make announcements'
+        });
+      }
+    }
     if (typeof title !== 'string' || title.trim().length < 3 || title.trim().length > 120) {
       return res.status(400).json({ success: false, message: 'title must be 3-120 characters' });
     }
@@ -129,7 +147,6 @@ export const createAnnouncement = async (req: Request, res: Response) => {
   }
 };
 
-// The author or Root / level 80+ may remove an announcement.
 export const deleteAnnouncement = async (req: Request, res: Response) => {
   try {
     const viewer = await loadViewer(String(req.user._id));
@@ -137,7 +154,7 @@ export const deleteAnnouncement = async (req: Request, res: Response) => {
     if (!announcement) {
       return res.status(404).json({ success: false, message: 'Announcement not found' });
     }
-    if (String(announcement.createdBy) !== viewer.userId && !viewer.fullAccess) {
+    if (!canDelete(viewer, announcement.createdBy)) {
       return res.status(403).json({ success: false, message: 'Only the author can remove this announcement' });
     }
     await announcement.deleteOne();

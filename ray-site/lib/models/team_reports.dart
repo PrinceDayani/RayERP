@@ -1,5 +1,6 @@
 import '../config/work_rules.dart';
 import '../utils/dates.dart';
+import 'attendance_record.dart';
 
 String _nameOf(dynamic ref) => ref is Map<String, dynamic> ? (ref['name'] ?? '').toString() : '';
 
@@ -104,6 +105,10 @@ class Dashboard {
   final int presentToday;
   final int lateToday;
   final int notInToday;
+
+  /// Not marked today because of approved leave, or a public holiday / weekly off.
+  final int onLeaveToday;
+  final int offToday;
   final double monthHours;
   final double monthOvertime;
   final int monthLateDays;
@@ -118,6 +123,8 @@ class Dashboard {
     required this.presentToday,
     required this.lateToday,
     required this.notInToday,
+    this.onLeaveToday = 0,
+    this.offToday = 0,
     required this.monthHours,
     required this.monthOvertime,
     required this.monthLateDays,
@@ -138,6 +145,8 @@ class Dashboard {
       presentToday: n(today, 'present'),
       lateToday: n(today, 'late'),
       notInToday: n(today, 'notIn'),
+      onLeaveToday: (today['onLeave'] as num?)?.toInt() ?? 0,
+      offToday: (today['off'] as num?)?.toInt() ?? 0,
       monthHours: (month['totalHours'] as num).toDouble(),
       monthOvertime: (month['overtimeHours'] as num).toDouble(),
       monthLateDays: n(month, 'lateDays'),
@@ -153,6 +162,75 @@ class Dashboard {
   }
 
   int get pendingTotal => pendingAttendance + pendingLeave + pendingMaterials + activeIncidents;
+}
+
+/// Someone in the reviewer's team, as listed on today's board.
+class CrewMember {
+  final String id;
+  final String name;
+  final String code;
+  final String position;
+
+  /// Set for people on approved leave.
+  final String? leaveType;
+  final String? halfDay;
+
+  /// Set for people off today: the holiday's name, or null for a weekly off.
+  final String? holiday;
+
+  const CrewMember({
+    required this.id,
+    required this.name,
+    required this.code,
+    required this.position,
+    this.leaveType,
+    this.halfDay,
+    this.holiday,
+  });
+
+  factory CrewMember.fromJson(Map<String, dynamic> json) => CrewMember(
+        id: json['_id'] as String,
+        name: '${json['firstName'] ?? ''} ${json['lastName'] ?? ''}'.trim(),
+        code: (json['employeeId'] ?? '').toString(),
+        position: (json['position'] ?? '').toString(),
+        leaveType: json['leaveType'] as String?,
+        halfDay: json['halfDay'] as String?,
+        holiday: json['holiday'] as String?,
+      );
+}
+
+/// Today for a reviewer: who marked, who is away (leave, holiday, weekly off), who is still expected.
+class TeamBoard {
+  final List<AttendanceRecord> records;
+  final List<CrewMember> missing;
+  final List<CrewMember> onLeave;
+  final List<CrewMember> off;
+  final int totalActive;
+
+  const TeamBoard({
+    required this.records,
+    required this.missing,
+    required this.onLeave,
+    required this.off,
+    required this.totalActive,
+  });
+
+  factory TeamBoard.fromJson(Map<String, dynamic> json) {
+    List<CrewMember> people(String key) =>
+        [for (final e in (json[key] as List? ?? const [])) CrewMember.fromJson(e as Map<String, dynamic>)];
+    return TeamBoard(
+      records: (json['records'] as List).map((e) => AttendanceRecord.fromJson(e as Map<String, dynamic>)).toList(),
+      missing: people('missing'),
+      onLeave: people('onLeave'),
+      off: people('off'),
+      totalActive: (json['totalActive'] as num).toInt(),
+    );
+  }
+
+  int get lateCount => records.where((r) => r.status == 'late').length;
+
+  /// People expected at work today: everyone active except those away.
+  int get expected => totalActive - onLeave.length - off.length;
 }
 
 class SiteReport {

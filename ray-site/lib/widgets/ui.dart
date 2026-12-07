@@ -185,6 +185,11 @@ String statusWord(AppLocalizations l10n, String status) => switch (status) {
       'acknowledged' => l10n.wordAcknowledged,
       'resolved' => l10n.wordResolved,
       'cancelled' => l10n.leaveStatusCancelled,
+      'investigating' => l10n.wordInvestigating,
+      'closed' => l10n.wordClosed,
+      'received' => l10n.wordReceived,
+      'submitted' => l10n.wordSubmitted,
+      'draft' => l10n.wordDraft,
       _ => status,
     };
 

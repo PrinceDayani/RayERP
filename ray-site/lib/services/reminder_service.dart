@@ -1,28 +1,37 @@
+import 'package:flutter/widgets.dart' show Locale;
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_timezone/flutter_timezone.dart';
+import 'package:intl/intl.dart' show Intl;
 import 'package:timezone/data/latest_all.dart' as tz_data;
 import 'package:timezone/timezone.dart' as tz;
 
 import '../config/work_rules.dart';
+import '../l10n/app_localizations.dart';
 
 /// Local notifications only: nothing is sent to a server. Site staff have no fixed hours, so the
-/// check-out reminder follows each person's own check-in, and the daily check-in reminder is opt-in.
+/// check-out reminder follows each person's own check-in, and the check-in reminder is opt-in and
+/// stays quiet on their days off.
+///
+/// Reminders and alerts (new approvals, decisions, announcements) use separate Android channels, so
+/// people can silence one without the other. The small icon is the launcher icon: the app has no
+/// monochrome notification icon yet, so Android shows it as a plain silhouette.
 class ReminderService {
-  static const _checkInId = 1;
+  /// The daily repeating check-in reminder of earlier builds; cancelled whenever reminders change.
+  static const _legacyCheckInId = 1;
   static const _checkOutId = 2;
+
+  /// One-off check-in reminders for the coming [_checkInDays] days use ids from here.
+  static const _checkInBaseId = 10;
+  static const _checkInDays = 14;
+
+  static const _remindersChannel = 'attendance_reminders';
+  static const _alertsChannel = 'ray_alerts';
 
   final FlutterLocalNotificationsPlugin _plugin = FlutterLocalNotificationsPlugin();
 
-  static const _details = NotificationDetails(
-    android: AndroidNotificationDetails(
-      'attendance_reminders',
-      'Attendance reminders',
-      channelDescription: 'Check-in and check-out reminders',
-      importance: Importance.high,
-      priority: Priority.high,
-    ),
-    iOS: DarwinNotificationDetails(),
-  );
+  /// The signed-in person's days off (weekly offs, holidays, approved leave) among UTC calendar days
+  /// [from]..[to]. Without it, or while it can't be loaded, every day gets a check-in reminder.
+  Future<Set<DateTime>> Function(DateTime from, DateTime to)? offDays;
 
   Future<void> init() async {
     tz_data.initializeTimeZones();
@@ -37,6 +46,25 @@ class ReminderService {
           requestSoundPermission: false,
         ),
       ),
+    );
+  }
+
+  /// Channel names are shown in the phone's settings, so they follow the app language
+  /// (MaterialApp keeps [Intl.defaultLocale] in step with it); `update` renames an existing channel.
+  static NotificationDetails _details({required bool alert}) {
+    final code = (Intl.defaultLocale ?? 'en').split(RegExp('[-_]')).first;
+    final supported = AppLocalizations.supportedLocales.any((locale) => locale.languageCode == code);
+    final l10n = lookupAppLocalizations(Locale(supported ? code : 'en'));
+    return NotificationDetails(
+      android: AndroidNotificationDetails(
+        alert ? _alertsChannel : _remindersChannel,
+        alert ? l10n.channelAlerts : l10n.channelReminders,
+        channelDescription: alert ? l10n.channelAlertsDescription : l10n.channelRemindersDescription,
+        channelAction: AndroidNotificationChannelAction.update,
+        importance: Importance.high,
+        priority: Priority.high,
+      ),
+      iOS: const DarwinNotificationDetails(),
     );
   }
 
@@ -56,7 +84,7 @@ class ReminderService {
     await _plugin.zonedSchedule(
       id: _checkOutId,
       scheduledDate: tz.TZDateTime.from(at, tz.local),
-      notificationDetails: _details,
+      notificationDetails: _details(alert: false),
       androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
       title: title,
       body: body,
@@ -65,30 +93,55 @@ class ReminderService {
 
   Future<void> cancelCheckout() => _plugin.cancel(id: _checkOutId);
 
-  /// Repeats daily at [minuteOfDay]. With [skipToday] (already checked in) the first one is tomorrow.
+  /// At [minuteOfDay] on each working day of the next two weeks: weekly offs, holidays and approved
+  /// leave (see [offDays]) stay quiet. With [skipToday] (already checked in) the first one is
+  /// tomorrow. Replaces any earlier schedule; the app renews it each time it reconciles reminders.
   Future<void> scheduleDailyCheckIn({
     required int minuteOfDay,
     required bool skipToday,
     required String title,
     required String body,
   }) async {
+    await cancelDailyCheckIn();
     final now = tz.TZDateTime.now(tz.local);
-    var next = tz.TZDateTime(tz.local, now.year, now.month, now.day, minuteOfDay ~/ 60, minuteOfDay % 60);
-    if (skipToday || !next.isAfter(now)) next = next.add(const Duration(days: 1));
-    await _plugin.zonedSchedule(
-      id: _checkInId,
-      scheduledDate: next,
-      notificationDetails: _details,
-      androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
-      matchDateTimeComponents: DateTimeComponents.time,
-      title: title,
-      body: body,
-    );
+    final today = DateTime.utc(now.year, now.month, now.day);
+    var off = const <DateTime>{};
+    final source = offDays;
+    if (source != null) {
+      try {
+        off = await source(today, today.add(const Duration(days: _checkInDays - 1)));
+      } on Exception {
+        // Calendar unknown (e.g. offline): remind every day rather than miss a working day.
+      }
+    }
+    final details = _details(alert: false);
+    for (var i = 0; i < _checkInDays; i++) {
+      final day = today.add(Duration(days: i));
+      final at = tz.TZDateTime(tz.local, day.year, day.month, day.day, minuteOfDay ~/ 60, minuteOfDay % 60);
+      if ((i == 0 && skipToday) || !at.isAfter(now) || off.contains(day)) continue;
+      await _plugin.zonedSchedule(
+        id: _checkInBaseId + i,
+        scheduledDate: at,
+        notificationDetails: details,
+        androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+        title: title,
+        body: body,
+      );
+    }
   }
 
-  Future<void> cancelDailyCheckIn() => _plugin.cancel(id: _checkInId);
+  Future<void> cancelDailyCheckIn() async {
+    await _plugin.cancel(id: _legacyCheckInId);
+    for (var i = 0; i < _checkInDays; i++) {
+      await _plugin.cancel(id: _checkInBaseId + i);
+    }
+  }
 
-  /// Immediate phone notification, e.g. for a new in-app notification.
+  /// Everything this app scheduled or is showing. Call at sign-out (or when the session expires) so
+  /// the next person on a shared phone gets none of the previous one's reminders.
+  Future<void> cancelAll() => _plugin.cancelAll();
+
+  /// Immediate phone notification for a new in-app notification, on the alerts channel.
   Future<void> showNow({required int id, required String title, required String body}) =>
-      _plugin.show(id: id, title: title, body: body, notificationDetails: _details);
+      _plugin.show(id: id, title: title, body: body, notificationDetails: _details(alert: true));
 }

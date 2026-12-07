@@ -3,10 +3,21 @@ import 'package:flutter/material.dart';
 import '../app_scope.dart';
 import '../l10n/l10n.dart';
 import '../models/role.dart';
+import '../services/account_service.dart' show WrongPasswordException;
 import '../services/settings.dart';
 import '../utils/errors.dart';
 import '../widgets/attendance_widgets.dart';
 import 'more_screen.dart' show tierLabel;
+
+/// Role names as people know them; any other role keeps the name it was given in RayERP.
+String roleLabel(AppLocalizations l10n, String role) => switch (role.trim().toLowerCase()) {
+      'root' => l10n.roleRoot,
+      'admin' || 'administrator' => l10n.roleAdmin,
+      'manager' => l10n.roleManager,
+      'employee' => l10n.roleEmployee,
+      'pending' => l10n.rolePending,
+      _ => role,
+    };
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
@@ -17,6 +28,7 @@ class ProfileScreen extends StatefulWidget {
 
 class _ProfileScreenState extends State<ProfileScreen> {
   static const _languageNames = {'en': 'English', 'hi': 'हिन्दी', 'gu': 'ગુજરાતી'};
+  static const _minPasswordLength = 8;
 
   late final AppScope _scope = AppScope.of(context);
   final _passwordForm = GlobalKey<FormState>();
@@ -57,11 +69,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
   /// Reminders need notification permission; ask when one is switched on.
   Future<void> _setReminder({bool? checkout, bool? checkin}) async {
     final l10n = context.l10n;
-    if (checkout == true || checkin == true) {
+    final asking = checkout == true || checkin == true;
+    if (asking) {
       final allowed = await _scope.reminders.requestPermission();
       if (!allowed) AppScope.showMessage(l10n.notificationsDenied);
     }
-    await _scope.settings.update(checkout: checkout, checkin: checkin);
+    await _scope.settings.update(checkout: checkout, checkin: checkin, askedForNotifications: asking ? true : null);
   }
 
   Future<void> _pickCheckinTime() async {
@@ -82,6 +95,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
       _next.clear();
       _confirm.clear();
       AppScope.showMessage(l10n.passwordChanged);
+    } on WrongPasswordException {
+      if (mounted) setState(() => _passwordError = l10n.currentPasswordWrong);
     } on Exception catch (e) {
       if (mounted) setState(() => _passwordError = describeError(l10n, e));
     } finally {
@@ -109,7 +124,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 title: Text(user.name, style: theme.textTheme.titleMedium),
                 subtitle: Text(user.email),
               ),
-              if (user.role.isNotEmpty) _InfoRow(label: l10n.role, value: user.role),
+              if (user.role.isNotEmpty) _InfoRow(label: l10n.role, value: roleLabel(l10n, user.role)),
               if (_employeeCode != null && _employeeCode!.isNotEmpty)
                 _InfoRow(label: l10n.employeeCode, value: _employeeCode!),
               if (_role != null && _role!.hasEmployee) _InfoRow(label: l10n.tierLabel, value: tierLabel(l10n, _role!.tier)),
@@ -175,7 +190,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       obscureText: true,
                       autofillHints: const [AutofillHints.newPassword],
                       decoration: InputDecoration(labelText: l10n.newPassword),
-                      validator: (value) => (value ?? '').length < 6 ? l10n.passwordTooShort : null,
+                      validator: (value) => (value ?? '').length < _minPasswordLength ? l10n.passwordTooShort : null,
                     ),
                     const SizedBox(height: 12),
                     TextFormField(

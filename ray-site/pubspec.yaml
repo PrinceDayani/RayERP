@@ -47,6 +47,8 @@ dependencies:
   timezone: ^0.11.2
   flutter_timezone: ^5.1.1
   pdf: ^3.13.1
+  # JPEG encoding of stamped upload photos (pure Dart; already resolved through pdf).
+  image: ^4.13.1
   flutter_localizations:
     sdk: flutter
   firebase_core: ^5.2.0

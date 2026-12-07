@@ -15,20 +15,39 @@ class SiteRequestsService {
 
   // Material requests
 
+  /// [requestId] is reused by every retry of the same form, so a request the server saved before
+  /// the reply was lost is not raised twice.
   Future<void> requestMaterials({
     required List<MaterialItem> items,
     String? projectId,
     DateTime? neededBy,
     required bool urgent,
     String? notes,
+    required String requestId,
   }) async {
-    await _api.post('/material-requests', {
-      'items': [for (final i in items) i.toJson()],
-      'project': ?projectId,
-      if (neededBy != null) 'neededBy': neededBy.toUtc().toIso8601String(),
-      'priority': urgent ? 'urgent' : 'normal',
-      if (notes != null && notes.isNotEmpty) 'notes': notes,
-    });
+    await _api.post(
+      '/material-requests',
+      {
+        'items': [for (final i in items) i.toJson()],
+        'project': ?projectId,
+        if (neededBy != null) 'neededBy': neededBy.toUtc().toIso8601String(),
+        'priority': urgent ? 'urgent' : 'normal',
+        if (notes != null && notes.isNotEmpty) 'notes': notes,
+      },
+      headers: {'Idempotency-Key': requestId},
+    );
+    revision.value++;
+  }
+
+  /// Withdraws the caller's own pending request.
+  Future<void> cancelMaterialRequest(String id) async {
+    await _api.put('/material-requests/$id/cancel', const {});
+    revision.value++;
+  }
+
+  /// Confirms the caller's own approved or fulfilled request reached site.
+  Future<void> markMaterialsReceived(String id, {String? note}) async {
+    await _api.put('/material-requests/$id/received', {if (note != null && note.isNotEmpty) 'note': note});
     revision.value++;
   }
 
@@ -58,26 +77,35 @@ class SiteRequestsService {
 
   // Safety incidents
 
+  /// [requestId] is reused by every retry of the same form, so an incident the server saved before
+  /// the reply was lost is not reported twice.
   Future<SafetyIncident> reportIncident({
     required String category,
     required String severity,
     required String description,
     required DateTime occurredAt,
+    String? projectId,
     AttendanceLocation? location,
+    required String requestId,
   }) async {
-    final data = await _api.post('/incidents', {
-      'category': category,
-      'severity': severity,
-      'description': description,
-      'occurredAt': occurredAt.toUtc().toIso8601String(),
-      if (location != null)
-        'location': {
-          'lat': location.lat,
-          'lng': location.lng,
-          if (location.accuracy != null) 'accuracy': location.accuracy,
-          if (location.address != null) 'address': location.address,
-        },
-    }) as Map<String, dynamic>;
+    final data = await _api.post(
+      '/incidents',
+      {
+        'category': category,
+        'severity': severity,
+        'description': description,
+        'occurredAt': occurredAt.toUtc().toIso8601String(),
+        'project': ?projectId,
+        if (location != null)
+          'location': {
+            'lat': location.lat,
+            'lng': location.lng,
+            if (location.accuracy != null) 'accuracy': location.accuracy,
+            if (location.address != null) 'address': location.address,
+          },
+      },
+      headers: {'Idempotency-Key': requestId},
+    ) as Map<String, dynamic>;
     revision.value++;
     return SafetyIncident.fromJson(data['data'] as Map<String, dynamic>);
   }
@@ -87,7 +115,7 @@ class SiteRequestsService {
     return Paged.fromResponse(data, SafetyIncident.fromJson);
   }
 
-  /// [status] is active (open + acknowledged), open, acknowledged or resolved.
+  /// [status] is active (open, acknowledged, investigating), resolved (resolved, closed), or one status.
   Future<Paged<SafetyIncident>> incidentsToReview({String status = 'active', int page = 1}) async {
     final data = await _api.get('/incidents', query: {'status': status, 'page': '$page'}) as Map<String, dynamic>;
     return Paged.fromResponse(data, SafetyIncident.fromJson);

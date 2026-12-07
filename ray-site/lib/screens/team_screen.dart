@@ -6,16 +6,18 @@ import '../app_scope.dart';
 import '../config/theme.dart';
 import '../l10n/l10n.dart';
 import '../models/team_reports.dart';
-import '../models/team_today.dart';
 import '../utils/dates.dart';
 import '../utils/errors.dart';
 import '../widgets/attendance_widgets.dart';
 import '../widgets/ui.dart';
 import 'daily_report_screen.dart' show categoryLabel, severityLabel;
+import 'leave_screen.dart' show leaveTypeLabel;
+import 'team_mark_screen.dart';
+import 'team_work_hours_view.dart';
 import 'timesheet_view.dart';
 
-/// Team leaders and management: today's board, the month timesheet, team site reports, and
-/// (management) the dashboard.
+/// Team leaders and management: today's board, the month timesheet, the team's work hours, team
+/// site reports, and (management) the dashboard.
 class TeamScreen extends StatelessWidget {
   const TeamScreen({super.key, required this.isManagement, required this.onOpenApprovals});
 
@@ -29,6 +31,7 @@ class TeamScreen extends StatelessWidget {
       if (isManagement) (Tab(icon: const Icon(Icons.space_dashboard_outlined, size: 20), text: l10n.tabDashboard), DashboardView(onOpenApprovals: onOpenApprovals)),
       (Tab(icon: const Icon(Icons.today_outlined, size: 20), text: l10n.tabToday), const TeamTodayView()),
       (Tab(icon: const Icon(Icons.grid_on_outlined, size: 20), text: l10n.tabTimesheet), const TimesheetView()),
+      (Tab(icon: const Icon(Icons.schedule_outlined, size: 20), text: l10n.tsTabTeam), const TeamWorkHoursView()),
       (Tab(icon: const Icon(Icons.assignment_outlined, size: 20), text: l10n.tabSiteReports), const SiteReportsView()),
     ];
     return DefaultTabController(
@@ -117,6 +120,13 @@ class _DashboardViewState extends State<DashboardView> {
               StatTile(label: l10n.teamLate, value: '${data.lateToday}', color: AppTheme.late, icon: Icons.schedule),
               StatTile(label: l10n.teamNotYet, value: '${data.notInToday}', color: AppTheme.absent, icon: Icons.person_off_outlined),
             ]),
+            if (data.onLeaveToday > 0 || data.offToday > 0) ...[
+              const SizedBox(height: 8),
+              _TileRow(children: [
+                StatTile(label: l10n.teamOnLeave, value: '${data.onLeaveToday}', color: AppTheme.leave, icon: Icons.beach_access_outlined),
+                StatTile(label: l10n.teamOff, value: '${data.offToday}', icon: Icons.weekend_outlined),
+              ]),
+            ],
             SectionHeader(l10n.thisMonth),
             _TileRow(children: [
               StatTile(label: l10n.summaryTotalHours, value: formatHours(data.monthHours), icon: Icons.timer_outlined),
@@ -244,7 +254,9 @@ class _PresenceTrend extends StatelessWidget {
   }
 }
 
-/// Who is in today (tap a location for Maps), who was late, who has not checked in.
+/// Who is in today (tap a location for Maps), who is away (approved leave, a holiday, their weekly
+/// off) and who is expected but has not marked yet. A reviewer can mark the day for someone without
+/// a working phone, or correct a marked day; either goes to another reviewer for approval.
 class TeamTodayView extends StatefulWidget {
   const TeamTodayView({super.key});
 
@@ -254,7 +266,7 @@ class TeamTodayView extends StatefulWidget {
 
 class _TeamTodayViewState extends State<TeamTodayView> {
   late final AppScope _scope = AppScope.of(context);
-  TeamToday? _data;
+  TeamBoard? _data;
   Object? _error;
 
   @override
@@ -273,18 +285,23 @@ class _TeamTodayViewState extends State<TeamTodayView> {
   Future<void> _load() async {
     setState(() => _error = null);
     try {
-      final data = await _scope.attendance.teamToday();
+      final data = await _scope.team.today();
       if (mounted) setState(() => _data = data);
     } on Exception catch (e) {
       if (mounted) setState(() => _error = e);
     }
   }
 
+  /// The form bumps the attendance revision on success, which reloads this board.
+  void _open(Widget screen) => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => screen));
+
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final theme = Theme.of(context);
     final data = _data;
+    String nameOf(CrewMember m) => m.name.isEmpty ? l10n.employeeFallback : m.name;
+    String detailOf(CrewMember m) => [m.code, m.position].where((s) => s.isNotEmpty).join('  |  ');
     return RefreshIndicator(
       onRefresh: _load,
       child: ListView(
@@ -299,7 +316,7 @@ class _TeamTodayViewState extends State<TeamTodayView> {
             _TileRow(children: [
               StatTile(
                 label: l10n.teamCheckedIn,
-                value: l10n.teamOfTotal(data.records.length, data.totalActive),
+                value: l10n.teamOfTotal(data.records.length, data.expected),
                 color: AppTheme.present,
               ),
               StatTile(label: l10n.teamLate, value: '${data.lateCount}', color: AppTheme.late),
@@ -312,7 +329,7 @@ class _TeamTodayViewState extends State<TeamTodayView> {
                 padding: const EdgeInsets.only(bottom: 12),
                 child: Card(
                   child: Padding(
-                    padding: const EdgeInsets.all(16),
+                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -323,6 +340,14 @@ class _TeamTodayViewState extends State<TeamTodayView> {
                         ),
                         const SizedBox(height: 8),
                         RecordDetails(record: record),
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: TextButton.icon(
+                            onPressed: () => _open(TeamMarkScreen.correct(record: record)),
+                            icon: const Icon(Icons.edit_calendar_outlined, size: 18),
+                            label: Text(l10n.correctAttendance),
+                          ),
+                        ),
                       ],
                     ),
                   ),
@@ -332,21 +357,74 @@ class _TeamTodayViewState extends State<TeamTodayView> {
             if (data.missing.isEmpty)
               Padding(padding: const EdgeInsets.all(8), child: Text(l10n.everyoneCheckedIn))
             else
-              Card(
-                child: Column(
-                  children: [
-                    for (final (i, member) in data.missing.indexed) ...[
-                      if (i > 0) const Divider(height: 1),
-                      ListTile(
-                        dense: true,
-                        leading: const Icon(Icons.person_outline),
-                        title: Text(member.name.isEmpty ? l10n.employeeFallback : member.name),
-                        subtitle: Text([member.code, member.position].where((s) => s.isNotEmpty).join('  |  ')),
-                      ),
-                    ],
-                  ],
+              _PeopleCard(
+                people: data.missing,
+                title: nameOf,
+                subtitle: detailOf,
+                trailing: (member) => TextButton(
+                  style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+                  onPressed: () => _open(TeamMarkScreen.mark(member: member)),
+                  child: Text(l10n.markAttendance),
                 ),
               ),
+            if (data.onLeave.isNotEmpty) ...[
+              SectionHeader(l10n.teamOnLeave),
+              _PeopleCard(
+                people: data.onLeave,
+                icon: Icons.beach_access_outlined,
+                title: nameOf,
+                subtitle: (m) => [
+                  leaveTypeLabel(l10n, m.leaveType ?? ''),
+                  if (m.halfDay == 'first') l10n.halfDayFirstLabel,
+                  if (m.halfDay == 'second') l10n.halfDaySecondLabel,
+                ].join('  |  '),
+              ),
+            ],
+            if (data.off.isNotEmpty) ...[
+              SectionHeader(l10n.teamOff),
+              _PeopleCard(
+                people: data.off,
+                icon: Icons.weekend_outlined,
+                title: nameOf,
+                subtitle: (m) => m.holiday != null ? l10n.teamHoliday(m.holiday!) : l10n.teamWeeklyOff,
+              ),
+            ],
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _PeopleCard extends StatelessWidget {
+  const _PeopleCard({
+    required this.people,
+    required this.title,
+    required this.subtitle,
+    this.icon = Icons.person_outline,
+    this.trailing,
+  });
+
+  final List<CrewMember> people;
+  final String Function(CrewMember member) title;
+  final String Function(CrewMember member) subtitle;
+  final IconData icon;
+  final Widget Function(CrewMember member)? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      child: Column(
+        children: [
+          for (final (i, member) in people.indexed) ...[
+            if (i > 0) const Divider(height: 1),
+            ListTile(
+              dense: true,
+              leading: Icon(icon),
+              title: Text(title(member)),
+              subtitle: Text(subtitle(member)),
+              trailing: trailing?.call(member),
+            ),
           ],
         ],
       ),

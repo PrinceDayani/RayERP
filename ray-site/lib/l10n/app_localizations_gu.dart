@@ -300,8 +300,7 @@ class AppLocalizationsGu extends AppLocalizations {
   String get reportSubmittedTitle => 'રિપોર્ટ સબમિટ થયો';
 
   @override
-  String get sharePrompt =>
-      'આ ફોટો તમારી સાઇટના WhatsApp ગ્રુપમાં મોકલો. તે બીજે ક્યાંય અપલોડ થતો નથી.';
+  String get sharePrompt => 'આ ફોટો તમારી સાઇટના WhatsApp ગ્રુપમાં મોકલો.';
 
   @override
   String get shareToWhatsApp => 'WhatsApp પર મોકલો';
@@ -706,7 +705,7 @@ class AppLocalizationsGu extends AppLocalizations {
   String get confirmPassword => 'નવો પાસવર્ડ ફરી દાખલ કરો';
 
   @override
-  String get passwordTooShort => 'ઓછામાં ઓછા 6 અક્ષર';
+  String get passwordTooShort => 'ઓછામાં ઓછા 8 અક્ષર';
 
   @override
   String get passwordsDontMatch => 'પાસવર્ડ મેળ ખાતા નથી';
@@ -731,7 +730,7 @@ class AppLocalizationsGu extends AppLocalizations {
 
   @override
   String checkinReminderHint(String time) {
-    return '$time વાગ્યે, જો તમે પહેલેથી ચેક ઇન ન કર્યું હોય';
+    return 'કામના દિવસોમાં $time વાગ્યે, જો તમે પહેલેથી ચેક ઇન ન કર્યું હોય';
   }
 
   @override
@@ -1017,7 +1016,7 @@ class AppLocalizationsGu extends AppLocalizations {
 
   @override
   String get photoSharedNotUploaded =>
-      'સિક્કો લગાવી તમે WhatsApp પર મોકલો છો; અપલોડ થતો નથી';
+      'ક્યારે અને ક્યાં લીધો તેનો સિક્કો લાગી રિપોર્ટ સાથે અપલોડ થાય છે';
 
   @override
   String get sendSafetyReport => 'સલામતી રિપોર્ટ મોકલો';
@@ -1199,4 +1198,1006 @@ class AppLocalizationsGu extends AppLocalizations {
   @override
   String get smsFailed =>
       'ફોન નંબર ચકાસી શકાયો નહીં. ફરી પ્રયાસ કરો અથવા ઇમેઇલ કોડ વાપરો.';
+
+  @override
+  String get tsTabHours => 'કલાક';
+
+  @override
+  String get tsTabApprovals => 'ટાઇમશીટ';
+
+  @override
+  String get tsTabTeam => 'કામના કલાક';
+
+  @override
+  String get tsPreviousWeek => 'પાછલું અઠવાડિયું';
+
+  @override
+  String get tsNextWeek => 'આવતું અઠવાડિયું';
+
+  @override
+  String get tsThisWeek => 'આ અઠવાડિયું';
+
+  @override
+  String get tsStatusDraft => 'ડ્રાફ્ટ';
+
+  @override
+  String get tsStatusSubmitted => 'સબમિટ કર્યું';
+
+  @override
+  String get tsWeekTotal => 'અઠવાડિયાનો કુલ';
+
+  @override
+  String tsAttended(String hours) {
+    return 'હાજરી $hours';
+  }
+
+  @override
+  String get tsNoAttendance => 'હાજરીના કલાક નથી';
+
+  @override
+  String tsOverAttended(String attended) {
+    return 'હાજરીના $attended કરતાં વધુ કલાક નોંધાયા છે. આ દિવસના કલાક તપાસો.';
+  }
+
+  @override
+  String get tsLoggedWithoutAttendance =>
+      'હાજરીના કલાક વગરના દિવસે કલાક નોંધાયા છે (ચેક ઇન કે ચેક આઉટ નથી). આ દિવસના કલાક તપાસો.';
+
+  @override
+  String get tsNoHours => 'કોઈ કલાક નોંધાયા નથી';
+
+  @override
+  String get tsTapDayToLog => 'તમારા કલાક નોંધવા કોઈ દિવસ પર ટૅપ કરો.';
+
+  @override
+  String get tsSubmitWeek => 'અઠવાડિયું સબમિટ કરો';
+
+  @override
+  String get tsSubmitTitle => 'આ અઠવાડિયું સબમિટ કરવું છે?';
+
+  @override
+  String tsSubmitBody(String hours, String week) {
+    return '$week ના $hours મંજૂરી માટે તમારા ટીમ લીડર પાસે જશે. સમીક્ષા પહેલાં અઠવાડિયું પાછું ન લો ત્યાં સુધી તમે તેમાં ફેરફાર નહીં કરી શકો.';
+  }
+
+  @override
+  String get tsSubmit => 'સબમિટ કરો';
+
+  @override
+  String get tsSubmitted => 'અઠવાડિયું તમારા ટીમ લીડરને મોકલ્યું.';
+
+  @override
+  String get tsRecallWeek => 'અઠવાડિયું પાછું લો';
+
+  @override
+  String get tsRecalled =>
+      'અઠવાડિયું પાછું લીધું. હવે તમે તેમાં ફેરફાર કરી શકો છો.';
+
+  @override
+  String get tsLockedSubmitted =>
+      'તમારા ટીમ લીડરની મંજૂરી બાકી છે. ફેરફાર કરવા અઠવાડિયું પાછું લો.';
+
+  @override
+  String get tsLockedApproved =>
+      'મંજૂર થયું. આ અઠવાડિયામાં હવે ફેરફાર થઈ શકશે નહીં.';
+
+  @override
+  String get tsLocked => 'આ અઠવાડિયામાં ફેરફાર થઈ શકશે નહીં.';
+
+  @override
+  String tsSubmittedAt(String time) {
+    return '$time એ સબમિટ કર્યું';
+  }
+
+  @override
+  String get tsAddProject => 'પ્રોજેક્ટ ઉમેરો';
+
+  @override
+  String get tsNoEntries =>
+      'આ દિવસે કોઈ કલાક નોંધાયા નથી. શરૂ કરવા પ્રોજેક્ટ ઉમેરો.';
+
+  @override
+  String get tsTask => 'કાર્ય (વૈકલ્પિક)';
+
+  @override
+  String get tsNoTask => 'કોઈ ચોક્કસ કાર્ય નહીં';
+
+  @override
+  String get tsChooseTask => 'કાર્ય પસંદ કરો';
+
+  @override
+  String get tsDescription => 'તમે શું કામ કર્યું? (વૈકલ્પિક)';
+
+  @override
+  String get tsLessHours => 'અડધો કલાક ઓછો';
+
+  @override
+  String get tsMoreHours => 'અડધો કલાક વધુ';
+
+  @override
+  String get tsDayTotal => 'દિવસનો કુલ';
+
+  @override
+  String get tsDayOver24 => 'એક દિવસમાં 24 કલાકથી વધુ ન હોઈ શકે.';
+
+  @override
+  String get tsSaveHours => 'કલાક સેવ કરો';
+
+  @override
+  String get tsSaved => 'કલાક સેવ થયા.';
+
+  @override
+  String get tsDiscardTitle => 'ફેરફારો છોડી દેવા છે?';
+
+  @override
+  String get tsDiscardBody => 'આ દિવસના તમારા ફેરફારો સેવ થયા નથી.';
+
+  @override
+  String get tsDiscard => 'છોડી દો';
+
+  @override
+  String get tsKeepEditing => 'ફેરફાર ચાલુ રાખો';
+
+  @override
+  String get tsConnectToSave =>
+      'ઇન્ટરનેટ કનેક્શન નથી. સેવ કરવા ઇન્ટરનેટ સાથે જોડાઓ.';
+
+  @override
+  String get tsErrWeekLocked =>
+      'આ અઠવાડિયું સબમિટ કે મંજૂર થઈ ગયું છે, તેથી તેમાં ફેરફાર થઈ શકશે નહીં.';
+
+  @override
+  String get tsErrProjectNotAllowed =>
+      'તમે આ પ્રોજેક્ટ પર કલાક નોંધી શકતા નથી. તમને તેમાં ઉમેરવા તમારા મેનેજરને કહો.';
+
+  @override
+  String get tsErrNoEmployee =>
+      'તમારું ખાતું કોઈ કર્મચારી રેકોર્ડ સાથે જોડાયેલું નથી. HR ને તે જોડવા કહો.';
+
+  @override
+  String get tsChooseProject => 'પ્રોજેક્ટ પસંદ કરો';
+
+  @override
+  String get tsSearchProjects => 'પ્રોજેક્ટ શોધો';
+
+  @override
+  String get tsSearchHint => 'શોધવા 2 કે વધુ અક્ષરો લખો';
+
+  @override
+  String get tsNoProjectsHint =>
+      'તમે હજી કોઈ પ્રોજેક્ટ ટીમમાં નથી. તમને પ્રોજેક્ટ ટીમમાં ઉમેરવા તમારા પ્રોજેક્ટ મેનેજરને કહો.';
+
+  @override
+  String get tsErrWeekNotSubmitted =>
+      'આ અઠવાડિયું હવે મંજૂરી માટે બાકી નથી. રિફ્રેશ કરવા નીચે ખેંચો.';
+
+  @override
+  String tsNoProjectsFound(String query) {
+    return '$query માટે કોઈ પ્રોજેક્ટ મળ્યો નથી.';
+  }
+
+  @override
+  String get tsNothingSubmitted =>
+      'કોઈ ટાઇમશીટ બાકી નથી. સબમિટ થયેલાં અઠવાડિયાં અહીં દેખાશે.';
+
+  @override
+  String get tsNoTeamWeeks => 'આ અઠવાડિયાની હજી કોઈ ટાઇમશીટ નથી.';
+
+  @override
+  String get tsRejectTitle => 'ટાઇમશીટ નામંજૂર કરો';
+
+  @override
+  String get tsReasonTooShort => 'ઓછામાં ઓછા 3 અક્ષરોનું કારણ લખો';
+
+  @override
+  String get tsApproved => 'ટાઇમશીટ મંજૂર થઈ.';
+
+  @override
+  String get tsRejected => 'ટાઇમશીટ નામંજૂર થઈ.';
+
+  @override
+  String get tsHoursWorked => 'કામના કલાક';
+
+  @override
+  String get tsAbsentHint =>
+      'ગેરહાજરીમાં વીતેલા દિવસો ગણાય છે (રવિવાર સિવાય) જેમાં ન હાજરી છે, ન મંજૂર રજા.';
+
+  @override
+  String get errSessionExpired =>
+      'તમારું સેશન પૂરું થઈ ગયું છે. કૃપા કરીને ફરીથી સાઇન ઇન કરો.';
+
+  @override
+  String get errNotAllowed => 'તમને આ કરવાની પરવાનગી નથી.';
+
+  @override
+  String get errTooManyRequests =>
+      'ઘણા બધા પ્રયાસો થયા. કૃપા કરીને એક મિનિટ રાહ જોઈ ફરી પ્રયાસ કરો.';
+
+  @override
+  String get errServer =>
+      'સર્વરમાં સમસ્યા આવી. કૃપા કરીને થોડી મિનિટ પછી ફરી પ્રયાસ કરો.';
+
+  @override
+  String get errUnexpectedReply =>
+      'ઍપ સર્વરનો જવાબ વાંચી શકી નહીં. કૃપા કરીને ફરી પ્રયાસ કરો અથવા ઍપ અપડેટ કરો.';
+
+  @override
+  String syncRequestedCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          '$count દિવસોની હાજરી 24 કલાક પછી સર્વર પર પહોંચી, તેથી તેમને હાજરી વિનંતી તરીકે મોકલવામાં આવી.',
+      one: '1 દિવસની હાજરી 24 કલાક પછી સર્વર પર પહોંચી, તેથી તેને હાજરી વિનંતી તરીકે મોકલવામાં આવી.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String syncNeedsActionCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count ચેક ઇન સ્વીકારાયા નથી. આજની સ્ક્રીન જુઓ.',
+      one: '1 ચેક ઇન સ્વીકારાયું નથી. આજની સ્ક્રીન જુઓ.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get refusedTitle => 'સર્વરે સ્વીકાર્યું નથી';
+
+  @override
+  String get refusedHint =>
+      'તેમને તમારા મંજૂરી આપનાર માટે હાજરી વિનંતી તરીકે મોકલો, અથવા કાઢી નાખો.';
+
+  @override
+  String refusedCheckIn(String when) {
+    return 'ચેક ઇન · $when';
+  }
+
+  @override
+  String refusedCheckOut(String when) {
+    return 'ચેક આઉટ · $when';
+  }
+
+  @override
+  String get refusedRequestNote =>
+      'Ray Site ઍપમાં હાજરી પૂરી હતી; સર્વરે તેને સ્વીકારી નથી.';
+
+  @override
+  String get sendAsRequest => 'વિનંતી તરીકે મોકલો';
+
+  @override
+  String get markDiscard => 'કાઢી નાખો';
+
+  @override
+  String get discardMarksTitle => 'આ એન્ટ્રી કાઢી નાખવી છે?';
+
+  @override
+  String get discardMarksBody =>
+      'તે આ ફોનમાંથી દૂર થશે અને મોકલવામાં આવશે નહીં.';
+
+  @override
+  String get recoverFinishing => 'અધૂરું રહેલું ચેક ઇન પૂરું થઈ રહ્યું છે…';
+
+  @override
+  String get recoverTitle => 'અધૂરી હાજરી';
+
+  @override
+  String recoverCheckInBody(String time) {
+    return '$time વાગ્યે તમારું ચેક ઇન ફોટો સેવ થાય તે પહેલાં અટકી ગયું. તેને પૂરું કરવા માટે હમણાં ફોટો લો.';
+  }
+
+  @override
+  String recoverCheckOutBody(String time) {
+    return '$time વાગ્યે તમારું ચેક આઉટ ફોટો સેવ થાય તે પહેલાં અટકી ગયું. તેને પૂરું કરવા માટે હમણાં ફોટો લો.';
+  }
+
+  @override
+  String get recoverDiscarded =>
+      'પહેલાનું અધૂરું ચેક ઇન કાઢી નાખવામાં આવ્યું. કૃપા કરીને ફરીથી હાજરી પૂરો.';
+
+  @override
+  String get markTakePhoto => 'ફોટો લો';
+
+  @override
+  String todayFromPhone(String time) {
+    return 'આ ફોનમાં સેવ થયેલી માહિતી ($time). સર્વર સાથે જોડાતાં અપડેટ થશે.';
+  }
+
+  @override
+  String checkedInYesterdayAt(String time) {
+    return 'ગઈકાલે $time વાગ્યે ચેક ઇન કર્યું';
+  }
+
+  @override
+  String get officeNoProject => 'ઑફિસ (કોઈ પ્રોજેક્ટ નહીં)';
+
+  @override
+  String projectNamed(String name) {
+    return 'પ્રોજેક્ટ: $name';
+  }
+
+  @override
+  String get chooseProject => 'આ ચેક ઇન કયા પ્રોજેક્ટમાં ઉમેરવું';
+
+  @override
+  String get projectsUnavailable =>
+      'પ્રોજેક્ટ લોડ થઈ શક્યા નહીં. તમારું કનેક્શન તપાસી ફરી પ્રયાસ કરો.';
+
+  @override
+  String get locSendRequestInstead => 'તેના બદલે વિનંતી મોકલો';
+
+  @override
+  String get locRequestNote =>
+      'હું જ્યાં કામ કરું છું ત્યાં GPS ચોક્કસ લોકેશન મેળવી શક્યું નહીં, તેથી હું આ વિનંતી મોકલું છું.';
+
+  @override
+  String sitePhotoLimit(int count) {
+    return 'તમે $count સુધી વધુ ફોટા ઉમેરી શકો છો.';
+  }
+
+  @override
+  String get sitePhotos => 'સાઇટ ફોટા';
+
+  @override
+  String extraPhotosAdded(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count વધુ ફોટા ઉમેરાયા; તે તમારી હાજરી સાથે અપલોડ થશે.',
+      one: '1 વધુ ફોટો ઉમેરાયો; તે તમારી હાજરી સાથે અપલોડ થશે.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get addMorePhotos => 'વધુ ફોટો ઉમેરો';
+
+  @override
+  String photosSwipe(int count) {
+    return '$count ફોટા - દરેક જોવા સ્વાઇપ કરો';
+  }
+
+  @override
+  String get editReportTitle => 'દૈનિક રિપોર્ટ બદલો';
+
+  @override
+  String get myReports => 'મારા રિપોર્ટ';
+
+  @override
+  String get myReportsEmpty => 'તમે હજી સુધી કોઈ દૈનિક રિપોર્ટ મોકલ્યો નથી.';
+
+  @override
+  String get reportExistsForDay =>
+      'આ પ્રોજેક્ટ માટે આ દિવસનો રિપોર્ટ તમે પહેલેથી મોકલી દીધો છે.';
+
+  @override
+  String get reportExistsAcknowledged =>
+      'આ દિવસનો તમારો રિપોર્ટ જોઈ લેવાયો છે, હવે તેમાં ફેરફાર થઈ શકશે નહીં.';
+
+  @override
+  String get editIt => 'તેમાં ફેરફાર કરો';
+
+  @override
+  String get viewIt => 'જુઓ';
+
+  @override
+  String get openExistingReportTitle => 'રિપોર્ટ પહેલેથી મોકલાયો છે';
+
+  @override
+  String get openExistingReportBody =>
+      'આ પ્રોજેક્ટ માટે આ દિવસનો રિપોર્ટ પહેલેથી છે. ફેરફાર કરવા તેને ખોલવો છે? અહીં લખેલું તે રિપોર્ટથી બદલાઈ જશે; તમારા નવા ફોટા રહેશે.';
+
+  @override
+  String get openReport => 'રિપોર્ટ ખોલો';
+
+  @override
+  String get editingReport => 'તમે મોકલેલા રિપોર્ટમાં ફેરફાર કરી રહ્યા છો.';
+
+  @override
+  String get saveChanges => 'ફેરફાર સાચવો';
+
+  @override
+  String get reportUpdated => 'રિપોર્ટ અપડેટ થયો.';
+
+  @override
+  String get sectionWeather => 'હવામાન';
+
+  @override
+  String get weatherClear => 'ખુલ્લું';
+
+  @override
+  String get weatherCloudy => 'વાદળછાયું';
+
+  @override
+  String get weatherRain => 'વરસાદ';
+
+  @override
+  String get weatherHeavyRain => 'ભારે વરસાદ';
+
+  @override
+  String get weatherRemarks => 'હવામાન વિશે નોંધ';
+
+  @override
+  String get sectionManpower => 'માનવબળ';
+
+  @override
+  String get addTrade => 'કામનો પ્રકાર ઉમેરો';
+
+  @override
+  String get trade => 'કામનો પ્રકાર';
+
+  @override
+  String get tradeMason => 'કડિયા';
+
+  @override
+  String get tradeCarpenter => 'સુથાર';
+
+  @override
+  String get tradeBarBender => 'સળિયા બાંધનાર';
+
+  @override
+  String get tradeHelper => 'હેલ્પર';
+
+  @override
+  String get tradeOperator => 'ઓપરેટર';
+
+  @override
+  String get tradeSupervisor => 'સુપરવાઇઝર';
+
+  @override
+  String get tradeEngineer => 'એન્જિનિયર';
+
+  @override
+  String get ownCount => 'પોતાના કર્મચારી';
+
+  @override
+  String get subcontractorCount => 'કોન્ટ્રાક્ટરના';
+
+  @override
+  String workersCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count કામદારો',
+      one: '1 કામદાર',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get invalidCount => 'પૂર્ણ સંખ્યા લખો';
+
+  @override
+  String get sectionEquipment => 'મશીનો અને સાધનો';
+
+  @override
+  String get addEquipment => 'મશીન ઉમેરો';
+
+  @override
+  String get equipmentName => 'મશીન અથવા સાધન';
+
+  @override
+  String get workingHours => 'ચાલુ કલાક';
+
+  @override
+  String get idleHours => 'બંધ કલાક';
+
+  @override
+  String get equipmentHoursTooMany => 'ચાલુ અને બંધ કલાક મળીને 24 થી વધુ છે.';
+
+  @override
+  String get sectionMaterialsReceived => 'આવેલી સામગ્રી';
+
+  @override
+  String get sectionMaterialsConsumed => 'વપરાયેલી સામગ્રી';
+
+  @override
+  String get addMaterial => 'સામગ્રી ઉમેરો';
+
+  @override
+  String get sectionHindrances => 'કામમાં અડચણો';
+
+  @override
+  String get addHindrance => 'અડચણ ઉમેરો';
+
+  @override
+  String get hindranceDescription => 'કામ શા કારણે અટક્યું';
+
+  @override
+  String get fromTime => 'થી';
+
+  @override
+  String get toTime => 'સુધી';
+
+  @override
+  String get cause => 'કારણ';
+
+  @override
+  String get causeClient => 'ક્લાયન્ટ';
+
+  @override
+  String get causeWeather => 'હવામાન';
+
+  @override
+  String get causeMaterial => 'સામગ્રી';
+
+  @override
+  String get causeLabour => 'મજૂર';
+
+  @override
+  String get causeEquipment => 'મશીન';
+
+  @override
+  String get causeDesign => 'ડિઝાઇન / ડ્રોઇંગ';
+
+  @override
+  String hindranceTimesInvalid(int number) {
+    return 'અડચણ $number: બંને સમય પસંદ કરો; \"સુધી\"નો સમય \"થી\" પછી હોવો જોઈએ.';
+  }
+
+  @override
+  String get sectionSafety => 'સલામતી અંગેની નોંધ';
+
+  @override
+  String get safetyObservationsHint =>
+      'જોયેલાં અસલામત કામ કે પરિસ્થિતિ, ટૂલબોક્સ ટૉક';
+
+  @override
+  String get sectionTemplate => 'પ્રોજેક્ટ રિપોર્ટ ફોર્મ';
+
+  @override
+  String get templateLoadFailed =>
+      'આ પ્રોજેક્ટનું રિપોર્ટ ફોર્મ લોડ થઈ શક્યું નહીં.';
+
+  @override
+  String templateNeedsCategories(String categories) {
+    return 'આ પ્રોજેક્ટમાં આ શ્રેણીઓમાં કામ લખવું જરૂરી છે: $categories';
+  }
+
+  @override
+  String get templateNeedsBlockers =>
+      'આ પ્રોજેક્ટમાં ઓછામાં ઓછો એક અવરોધ લખવો જરૂરી છે.';
+
+  @override
+  String get templateNeedsNextSteps =>
+      'આ પ્રોજેક્ટમાં ઓછામાં ઓછું એક આગળનું પગલું લખવું જરૂરી છે.';
+
+  @override
+  String get templateNeedsFinancials =>
+      'આ પ્રોજેક્ટમાં ચુકવણી અથવા બિલ લખવાં જરૂરી છે.';
+
+  @override
+  String templateNeedsPhoto(String field) {
+    return '$field: નીચે સાઇટ ફોટો ઉમેરો.';
+  }
+
+  @override
+  String get sectionFinancials => 'ચુકવણી અને બિલ';
+
+  @override
+  String get paymentsProcessed => 'કરેલી ચુકવણી';
+
+  @override
+  String get invoicesReceived => 'મળેલાં બિલ';
+
+  @override
+  String get vendor => 'વેપારી';
+
+  @override
+  String get paymentReference => 'ચુકવણી સંદર્ભ';
+
+  @override
+  String get invalidNumber => 'સંખ્યા લખો';
+
+  @override
+  String get photoFieldHint => 'તેને નીચે સાઇટ ફોટામાં ઉમેરો.';
+
+  @override
+  String get pickDate => 'તારીખ પસંદ કરો';
+
+  @override
+  String get pickBoqItem => 'BOQ આઇટમ સાથે જોડો';
+
+  @override
+  String get searchBoq => 'BOQ આઇટમ શોધો';
+
+  @override
+  String get unlinkBoq => 'BOQ સાથે જોડાયેલું નથી';
+
+  @override
+  String get quantityDone => 'થયેલા કામનો જથ્થો';
+
+  @override
+  String get quantityDoneHint => 'જેમ કે 20 ઘન મીટર PCC';
+
+  @override
+  String get sectionNotes => 'આગળનાં પગલાં અને નોંધ';
+
+  @override
+  String photosAlreadyAttached(int count) {
+    return '$count રિપોર્ટમાં પહેલેથી';
+  }
+
+  @override
+  String photosLimit(int max) {
+    return 'વધુમાં વધુ $max ફોટા';
+  }
+
+  @override
+  String get photoNoLocation => 'લોકેશન મળ્યું નહીં';
+
+  @override
+  String get photoSavedWithoutLocation =>
+      'GPS મળ્યું નહીં: ફોટો રાખ્યો છે અને તેના પર \"location unavailable\" લખાશે.';
+
+  @override
+  String get photosRetryHint => 'નેટવર્ક મળતાં જ તે આપમેળે અપલોડ થશે.';
+
+  @override
+  String get photoNotUploaded => 'ફોટો અપલોડ થયો નહીં';
+
+  @override
+  String get dismiss => 'જવા દો';
+
+  @override
+  String get reportSavedPhotosUploading =>
+      'રિપોર્ટ સચવાયો. ફોટા અપલોડ થઈ રહ્યા છે.';
+
+  @override
+  String get safetyReportSentPhotosUploading =>
+      'સલામતી રિપોર્ટ મોકલાયો. ફોટા અપલોડ થઈ રહ્યા છે.';
+
+  @override
+  String get photosUploadFailed =>
+      'કેટલાક ફોટા હજી અપલોડ થઈ શક્યા નથી. રિપોર્ટ યાદીમાંથી ફરી પ્રયાસ કરો.';
+
+  @override
+  String get sharePromptReport =>
+      'તમારા ફોટા RayERP માં રિપોર્ટ સાથે સચવાયા છે. તમે તેને તમારી સાઇટના WhatsApp ગ્રુપમાં પણ મોકલી શકો છો.';
+
+  @override
+  String get unsentFormTitle => 'આ ફોર્મ રાખવું છે?';
+
+  @override
+  String get unsentFormBody =>
+      'આ હજી મોકલાયું નથી. પછી પૂરું કરવા ડ્રાફ્ટ રાખો, અથવા કાઢી નાખો.';
+
+  @override
+  String get keepDraft => 'ડ્રાફ્ટ રાખો';
+
+  @override
+  String get discardDraft => 'કાઢી નાખો';
+
+  @override
+  String get draftRestored => 'તમારો ન મોકલાયેલો ડ્રાફ્ટ પાછો લાવ્યો.';
+
+  @override
+  String get reportDetailTitle => 'દૈનિક રિપોર્ટ';
+
+  @override
+  String get editReport => 'રિપોર્ટ બદલો';
+
+  @override
+  String get wordSubmitted => 'મોકલાયો';
+
+  @override
+  String get wordDraft => 'ડ્રાફ્ટ';
+
+  @override
+  String get wordInvestigating => 'તપાસ ચાલુ છે';
+
+  @override
+  String get wordClosed => 'બંધ';
+
+  @override
+  String get wordReceived => 'મળી ગયું';
+
+  @override
+  String photoTakenAt(String time) {
+    return '$time એ લીધેલો';
+  }
+
+  @override
+  String incidentPhotoCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count ફોટા',
+      one: '1 ફોટો',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get cancelRequest => 'વિનંતી રદ કરો';
+
+  @override
+  String get cancelRequestConfirm =>
+      'આ વિનંતી પાછી ખેંચવી છે? મેનેજમેન્ટને તે હવે દેખાશે નહીં.';
+
+  @override
+  String get keepIt => 'ના, રહેવા દો';
+
+  @override
+  String get requestCancelled => 'વિનંતી રદ કરી.';
+
+  @override
+  String get markReceived => 'મળી ગયું નોંધો';
+
+  @override
+  String get receivedNoteLabel =>
+      'નોંધ (વૈકલ્પિક): શું આવ્યું, કંઈ ઓછું તો નથી';
+
+  @override
+  String get materialsMarkedReceived => 'મળી ગયું તરીકે નોંધાયું.';
+
+  @override
+  String receivedNoteLine(String note) {
+    return 'મળતી વખતે: $note';
+  }
+
+  @override
+  String get fixHighlighted => 'લાલ રંગમાં દેખાતાં ફીલ્ડ સુધારો.';
+
+  @override
+  String get leaveBalanceTitle => 'રજાનું બેલેન્સ';
+
+  @override
+  String leaveBalanceLeft(String left, String total) {
+    return '$totalમાંથી $left બાકી';
+  }
+
+  @override
+  String leaveBalanceDetail(String used, String pending) {
+    return 'લીધેલી $used  |  મંજૂરી બાકી $pending';
+  }
+
+  @override
+  String leaveDaysFraction(String count) {
+    return '$count દિવસ';
+  }
+
+  @override
+  String get halfDay => 'અડધો દિવસ';
+
+  @override
+  String get halfDayFirst => 'પહેલો ભાગ';
+
+  @override
+  String get halfDaySecond => 'બીજો ભાગ';
+
+  @override
+  String get halfDayFirstLabel => 'અડધો દિવસ (પહેલો ભાગ)';
+
+  @override
+  String get halfDaySecondLabel => 'અડધો દિવસ (બીજો ભાગ)';
+
+  @override
+  String get leaveCounting => 'રજાના દિવસો ગણાય છે...';
+
+  @override
+  String leaveCharged(String days) {
+    return 'રજાના દિવસો: $days';
+  }
+
+  @override
+  String leaveWeeklyOffsFree(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count સાપ્તાહિક રજાઓ ગણાઈ નથી',
+      one: '1 સાપ્તાહિક રજા ગણાઈ નથી',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String leaveHolidaysFree(String names) {
+    return 'આ જાહેર રજાઓ ગણાઈ નથી: $names';
+  }
+
+  @override
+  String get leaveAllDaysCount =>
+      'સાપ્તાહિક રજા અને જાહેર રજા પણ રજાના દિવસોમાં ગણાય છે.';
+
+  @override
+  String get leaveOnlyDaysOff =>
+      'આ બધી તારીખો સાપ્તાહિક રજા કે જાહેર રજાની છે. કામના દિવસો પસંદ કરો.';
+
+  @override
+  String leaveOverBalance(String left) {
+    return 'આ આ રજાના બાકી $left દિવસ કરતાં વધુ છે. નિર્ણય તમારા મેનેજર કરશે.';
+  }
+
+  @override
+  String get leaveCountFailed =>
+      'અત્યારે દિવસો ગણી શકાયા નથી. મોકલશો ત્યારે ગણાશે.';
+
+  @override
+  String get cancelLeave => 'રજા રદ કરો';
+
+  @override
+  String get cancelLeaveTitle => 'આ રજા રદ કરવી છે?';
+
+  @override
+  String get cancelLeaveBody =>
+      'તમારા મેનેજરને જાણ કરાશે. તમે પછી ફરી અરજી કરી શકો છો.';
+
+  @override
+  String get keepLeave => 'રજા રાખો';
+
+  @override
+  String get leaveCancelled => 'રજા રદ થઈ.';
+
+  @override
+  String get reasonOptional => 'કારણ (વૈકલ્પિક)';
+
+  @override
+  String get selectForBulk => 'પસંદ કરો';
+
+  @override
+  String get selectAll => 'બધું પસંદ કરો';
+
+  @override
+  String get clearSelection => 'પસંદગી હટાવો';
+
+  @override
+  String selectedCount(int count) {
+    return '$count પસંદ કર્યા';
+  }
+
+  @override
+  String approveSelected(int count) {
+    return 'મંજૂર કરો ($count)';
+  }
+
+  @override
+  String rejectSelected(int count) {
+    return 'નામંજૂર કરો ($count)';
+  }
+
+  @override
+  String rejectSelectedTitle(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count વિનંતીઓ નામંજૂર કરો',
+      one: '1 વિનંતી નામંજૂર કરો',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String bulkDecided(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count વિનંતીઓ પર નિર્ણય થયો.',
+      one: '1 વિનંતી પર નિર્ણય થયો.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String bulkPartlyDecided(int done, int failed, String reason) {
+    return '$done પર નિર્ણય થયો, $failed પર નહીં. $reason';
+  }
+
+  @override
+  String get noAttendanceToReview =>
+      'કોઈ ચેક ઇન બાકી નથી. નવા ચેક ઇન અને હાજરી વિનંતીઓ અહીં દેખાશે.';
+
+  @override
+  String get noLeaveToReview => 'કોઈ રજાની વિનંતી બાકી નથી.';
+
+  @override
+  String get noMaterialsToReview => 'કોઈ સામગ્રીની વિનંતી બાકી નથી.';
+
+  @override
+  String get noIncidentsToReview => 'કોઈ ખુલ્લો સલામતી રિપોર્ટ નથી.';
+
+  @override
+  String get teamOnLeave => 'રજા પર';
+
+  @override
+  String get teamOff => 'આજે રજા';
+
+  @override
+  String get teamWeeklyOff => 'સાપ્તાહિક રજા';
+
+  @override
+  String teamHoliday(String name) {
+    return 'જાહેર રજા: $name';
+  }
+
+  @override
+  String get markAttendance => 'હાજરી પૂરો';
+
+  @override
+  String get correctAttendance => 'સુધારો';
+
+  @override
+  String markAttendanceFor(String name) {
+    return '$nameની હાજરી પૂરો';
+  }
+
+  @override
+  String correctAttendanceFor(String name) {
+    return '$nameની હાજરી સુધારો';
+  }
+
+  @override
+  String get teamMarkIntro =>
+      'જે પોતાના ફોનથી હાજરી ન પૂરી શકે તેમના માટે. બીજા મેનેજર તેને મંજૂર કરશે.';
+
+  @override
+  String get teamMarkReasonHint => 'તમે કેમ પૂરો છો, જેમ કે ફોન બગડ્યો છે';
+
+  @override
+  String get teamCorrectReasonHint => 'શું ખોટું હતું, જેમ કે ચેક આઉટ ભૂલી ગયા';
+
+  @override
+  String get teamMarkSent => 'સાચવ્યું. તે મંજૂરી માટે બીજા મેનેજર પાસે જશે.';
+
+  @override
+  String get legendHoliday => 'જાહેર રજા';
+
+  @override
+  String get legendWeeklyOff => 'સાપ્તાહિક રજા';
+
+  @override
+  String get channelReminders => 'હાજરી રિમાઇન્ડર';
+
+  @override
+  String get channelRemindersDescription => 'ચેક ઇન અને ચેક આઉટના રિમાઇન્ડર';
+
+  @override
+  String get channelAlerts => 'મંજૂરી અને અપડેટ';
+
+  @override
+  String get channelAlertsDescription =>
+      'નવી મંજૂરીઓ, રજાના નિર્ણયો અને સૂચનાઓ';
+
+  @override
+  String get removeAnnouncementTitle => 'આ સૂચના હટાવવી છે?';
+
+  @override
+  String get removeAnnouncementBody => 'જેમને મોકલી હતી તે બધા માટે હટી જશે.';
+
+  @override
+  String get announcementRemoved => 'સૂચના હટાવી.';
+
+  @override
+  String get audienceMyTeam => 'મારી ટીમ';
+
+  @override
+  String get announcementsHintTeamLeader => 'સૂચનાઓ, અને તમારી ટીમને જાહેરાત';
+
+  @override
+  String get roleRoot => 'રૂટ (પૂરો એક્સેસ)';
+
+  @override
+  String get roleAdmin => 'એડમિન';
+
+  @override
+  String get roleManager => 'મેનેજર';
+
+  @override
+  String get roleEmployee => 'કર્મચારી';
+
+  @override
+  String get rolePending => 'મંજૂરીની રાહ';
+
+  @override
+  String get currentPasswordWrong => 'હાલનો પાસવર્ડ ખોટો છે.';
+
+  @override
+  String get noEmployeeTitle => 'ખાતું કોઈ કર્મચારી સાથે જોડાયેલું નથી';
+
+  @override
+  String get noEmployeeBody =>
+      'હાજરી, રજા અને ટીમના ટેબ માટે કર્મચારી રેકોર્ડ જોઈએ. તમારું ખાતું જોડવા HRને કહો.';
 }

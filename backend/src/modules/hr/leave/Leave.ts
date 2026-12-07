@@ -2,6 +2,9 @@ import mongoose, { Document, Schema } from 'mongoose';
 
 export const LEAVE_TYPES = ['sick', 'vacation', 'personal', 'maternity', 'paternity', 'emergency'] as const;
 export type LeaveType = typeof LEAVE_TYPES[number];
+// A single-day leave may cover only the first or the second half of the day, counted as 0.5.
+export const HALF_DAYS = ['first', 'second'] as const;
+export type HalfDay = typeof HALF_DAYS[number];
 
 export interface ILeave extends Document {
   employee: mongoose.Types.ObjectId;
@@ -9,6 +12,7 @@ export interface ILeave extends Document {
   startDate: Date;
   endDate: Date;
   totalDays: number;
+  halfDay?: HalfDay;
   reason: string;
   status: 'pending' | 'approved' | 'rejected' | 'cancelled';
   appliedDate: Date;
@@ -33,6 +37,7 @@ const leaveSchema = new Schema<ILeave>({
   startDate: { type: Date, required: true },
   endDate: { type: Date, required: true },
   totalDays: { type: Number, required: true },
+  halfDay: { type: String, enum: HALF_DAYS },
   reason: { type: String, required: true },
   status: { 
     type: String, 

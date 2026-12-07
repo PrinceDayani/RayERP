@@ -1,14 +1,16 @@
 import Employee from '../modules/hr/employees/Employee';
 import User from '../models/User';
-import { isManagerEmployee } from '../modules/hr/attendance/attendancePermission.middleware';
+import { hasAnyPermission, isAdmin } from '../utils/effectivePermissions';
 import { NotificationData, NotificationEmitter } from '../utils/notificationEmitter';
 
 // Reporting lines (HR rail): team member -> team leader -> management; office -> management.
 // Root and other level 80+ roles sit above everyone. Employees not yet given a tier keep the
-// earlier rule (manager by job title or department permission) until HR assigns one.
+// earlier rule (manager by job title or a review permission) until HR assigns one.
 
 const FULL_ACCESS_LEVEL = 80;
-const APPROVER_PERMISSION = 'attendance.edit';
+const APPROVER_TITLES = ['manager', 'supervisor', 'lead', 'head'];
+// Held through the role or a department.
+const APPROVER_PERMISSIONS = ['attendance.edit', 'leaves.approve'];
 
 type ViewerEmployee = {
   _id: unknown;
@@ -24,6 +26,8 @@ export interface Viewer {
   userId: string;
   fullAccess: boolean;
   employee?: ViewerEmployee;
+  /** The user with its role, for permission checks. */
+  user?: unknown;
 }
 
 /** Whose records a viewer may see or act on. `all` = everyone (Root / level 80+). */
@@ -35,13 +39,14 @@ export interface Scope {
 
 export const loadViewer = async (userId: string): Promise<Viewer> => {
   const [user, employee] = await Promise.all([
-    User.findById(userId).select('role').populate('role', 'level').lean(),
+    User.findById(userId).select('role').populate('role', 'name level permissions').lean(),
     Employee.findOne({ user: userId }).select('_id user tier manager position departments department').lean()
   ]);
   return {
     userId: String(userId),
     fullAccess: ((user?.role as any)?.level ?? 0) >= FULL_ACCESS_LEVEL,
-    employee: employee ?? undefined
+    employee: employee ?? undefined,
+    user: user ?? undefined
   };
 };
 
@@ -49,10 +54,20 @@ export const loadViewer = async (userId: string): Promise<Viewer> => {
 export const isManagement = (viewer: Viewer): boolean =>
   viewer.fullAccess || viewer.employee?.tier === 'management';
 
-/** May review other people's submissions: management, team leaders, or untiered legacy managers. */
+/**
+ * The one approver rule: the app shows Team and Approvals by it, and the attendance and leave
+ * review routes admit by it. Management and administrators; team leaders; untiered employees whose
+ * job title names a manager, supervisor, lead or head, or who hold a review permission.
+ */
 export const isApprover = async (viewer: Viewer): Promise<boolean> => {
   if (isManagement(viewer)) return true;
-  return viewer.employee ? isManagerEmployee(viewer.employee, APPROVER_PERMISSION) : false;
+  if (viewer.user && (await isAdmin(viewer.user))) return true;
+  const employee = viewer.employee;
+  if (!employee) return false;
+  if (employee.tier) return employee.tier === 'team_leader';
+  const title = employee.position?.toLowerCase() ?? '';
+  if (APPROVER_TITLES.some(word => title.includes(word))) return true;
+  return viewer.user ? hasAnyPermission(viewer.user, APPROVER_PERMISSIONS) : false;
 };
 
 export const scopeFor = async (viewer: Viewer): Promise<Scope> => {
@@ -66,7 +81,7 @@ export const scopeFor = async (viewer: Viewer): Promise<Scope> => {
     others = await Employee.find({ tier: { $ne: 'management' } }).select('_id').lean();
   } else if (self.tier === 'team_leader') {
     others = await Employee.find({ manager: self._id }).select('_id').lean();
-  } else if (!self.tier && (await isManagerEmployee(self, APPROVER_PERMISSION))) {
+  } else if (!self.tier && (await isApprover(viewer))) {
     const departmentNames = self.departments || (self.department ? [self.department] : []);
     others = await Employee.find({
       $or: [
