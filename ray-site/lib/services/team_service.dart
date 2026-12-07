@@ -67,6 +67,11 @@ class TeamService {
             if (!approve && reason != null) 'rejectionReason': reason,
           }));
 
+  /// Frees the person's account from the phone it is locked to; the next phone they sign in on takes its place.
+  Future<void> resetPhone(String employeeId) async {
+    await _api.post('/auth/devices/$employeeId/reset', const {});
+  }
+
   Future<Timesheet> timesheet(DateTime month) async {
     final data = await _api.get('/team-reports/timesheet', query: {
       'month': '${month.month}',

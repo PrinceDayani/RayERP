@@ -88,6 +88,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       'attendance' when reviewing =>
         titled(l10n.tabApprovals, const ApprovalsScreen(initialTab: ApprovalsScreen.attendanceTab)),
       'attendance' => titled(l10n.tabHistory, const HistoryScreen()),
+      'join_claim' => titled(l10n.tabApprovals, const ApprovalsScreen(initialTab: ApprovalsScreen.newJoinersTab)),
       'incident' => const IncidentsScreen(),
       'material' => const MaterialRequestsScreen(),
       'announcement' => const AnnouncementsScreen(),

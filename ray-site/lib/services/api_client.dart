@@ -37,6 +37,10 @@ class ApiClient {
   final http.Client _http;
   Future<bool>? _refreshing;
 
+  /// The server's code when it last refused a refresh and so ended the session (e.g. DEVICE_LOCKED);
+  /// the login screen reads and clears it.
+  String? signOutCode;
+
   Future<dynamic> get(String path, {Map<String, String>? query}) => _send('GET', path, query: query);
 
   /// The raw response body, e.g. an image.
@@ -59,6 +63,7 @@ class ApiClient {
           'Accept': 'application/json',
           'User-Agent': userAgent,
           'x-fingerprint': DeviceFingerprint.generate(),
+          'X-Device-Id': DeviceId.value,
           'Authorization': 'Bearer ${_session.token ?? ''}',
           ...?headers,
         })
@@ -90,7 +95,25 @@ class ApiClient {
     final res = await _http
         .post(_uri('/auth/otp/email/request'), headers: _baseHeaders(), body: jsonEncode({'phone': phoneE164}))
         .timeout(ApiConfig.timeout);
-    if (res.statusCode != 200) throw ApiException(res.statusCode, _messageOf(_decode(res), res.statusCode));
+    if (res.statusCode != 200) throw _errorOf(res);
+  }
+
+  /// A call outside the signed-in session (joining), authorised by [bearer] when given. A 401 here is
+  /// the server refusing [bearer], so there is no refresh and no sign-out.
+  Future<dynamic> sendWithoutSession(
+    String method,
+    String path, {
+    String? bearer,
+    Map<String, String>? query,
+    Map<String, dynamic>? body,
+  }) async {
+    final request = http.Request(method, _uri(path, query))
+      ..headers.addAll({..._baseHeaders(), if (bearer != null) 'Authorization': 'Bearer $bearer'});
+    if (body != null) request.body = jsonEncode(body);
+    final streamed = await _http.send(request).timeout(ApiConfig.timeout);
+    final res = await http.Response.fromStream(streamed).timeout(ApiConfig.timeout);
+    if (res.statusCode >= 200 && res.statusCode < 300) return _decode(res);
+    throw _errorOf(res);
   }
 
   /// Every login method returns the same session payload. Sent without the bearer/refresh
@@ -103,8 +126,10 @@ class ApiClient {
           body: jsonEncode(body),
         )
         .timeout(ApiConfig.timeout);
+    // Keeps the server's code (e.g. DEVICE_LOCKED, ACCOUNT_PENDING_APPROVAL) for the sign-in screens.
+    if (res.statusCode != 200) throw _errorOf(res);
     final data = _decode(res);
-    if (res.statusCode != 200 || data is! Map<String, dynamic> || data['token'] is! String) {
+    if (data is! Map<String, dynamic> || data['token'] is! String) {
       throw ApiException(res.statusCode, _messageOf(data, res.statusCode));
     }
     await _session.start(
@@ -172,7 +197,7 @@ class ApiClient {
         return _authorized(build, timeout: timeout, isRetry: true);
       }
       await _session.clear();
-      throw const ApiException(401, 'Your session has expired. Please sign in again.');
+      throw ApiException(401, 'Your session has expired. Please sign in again.', code: signOutCode);
     }
 
     if (res.statusCode >= 200 && res.statusCode < 300) return res;
@@ -185,12 +210,16 @@ class ApiClient {
   /// out. Anything else (no network, a timeout, 429, a 5xx during a deploy, a garbled reply) throws
   /// and keeps the session, so the next call can try again.
   Future<bool> _refresh() async {
+    signOutCode = null;
     final refreshToken = _session.refreshToken;
     if (refreshToken == null) return false;
     final res = await _http
         .post(_uri('/auth/refresh'), headers: {..._baseHeaders(), 'Cookie': 'refreshToken=$refreshToken'})
         .timeout(ApiConfig.timeout);
-    if (res.statusCode == 401 || res.statusCode == 403) return false;
+    if (res.statusCode == 401 || res.statusCode == 403) {
+      signOutCode = _errorOf(res).code;
+      return false;
+    }
     if (res.statusCode != 200) throw _errorOf(res);
     final data = _decode(res);
     if (data is! Map<String, dynamic> || data['token'] is! String) {
@@ -219,6 +248,7 @@ class ApiClient {
         'Accept': 'application/json',
         'User-Agent': userAgent,
         'x-fingerprint': DeviceFingerprint.generate(),
+        'X-Device-Id': DeviceId.value,
       };
 
   static dynamic _decode(http.Response res) {

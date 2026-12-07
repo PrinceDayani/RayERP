@@ -13,6 +13,7 @@ import 'services/account_service.dart';
 import 'services/api_client.dart';
 import 'services/attendance_service.dart';
 import 'services/camera_recovery.dart';
+import 'services/join_service.dart';
 import 'services/leave_service.dart';
 import 'services/location_service.dart';
 import 'services/notification_service.dart';
@@ -24,6 +25,7 @@ import 'services/settings.dart';
 import 'services/site_requests_service.dart';
 import 'services/team_service.dart';
 import 'services/timesheet_service.dart';
+import 'utils/device_fingerprint.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -44,6 +46,8 @@ Future<void> main() async {
   await Future.wait([
     session.restore().then((_) => settings.load(accountId: session.user?.id)),
     _guarded('reminders', reminders.init),
+    // On failure requests carry an id made for this run only.
+    _guarded('device id', DeviceId.load),
     cameraRecovery.init(),
   ]);
   // Also covers a sign-out whose clean-up was cut short by the app closing.
@@ -66,6 +70,7 @@ Future<void> main() async {
       reminders: reminders,
       cameraRecovery: cameraRecovery,
       timesheets: TimesheetService(api),
+      join: JoinService(api),
       child: const RaySiteApp(),
     ),
   );

@@ -19,6 +19,8 @@ import { logger } from '../utils/logger';
 dotenv.config();
 
 const DRY_RUN = process.argv.includes('--dry-run');
+// Roles only: people now join through the app and are activated when their claim is approved
+const ROLES_ONLY = process.argv.includes('--roles-only');
 
 const ROLE_LEVELS: Record<string, number> = { 'Super Admin': 90, Admin: 80, Manager: 60 };
 const EMPLOYEE_BASELINE = ['dashboard.view', 'projects.view', 'tasks.view', 'attendance.mark', 'leaves.apply'];
@@ -52,6 +54,12 @@ async function run() {
   if (JSON.stringify([...current].sort()) !== JSON.stringify([...EMPLOYEE_BASELINE].sort())) {
     logger.info(`role Employee: permissions ${JSON.stringify(current)} -> ${JSON.stringify(EMPLOYEE_BASELINE)}`);
     if (!DRY_RUN) await roles.updateOne({ _id: employeeRole._id }, { $set: { permissions: EMPLOYEE_BASELINE } });
+  }
+
+  if (ROLES_ONLY) {
+    if (DRY_RUN) logger.info('DRY RUN: no writes performed.');
+    await mongoose.disconnect();
+    return;
   }
 
   const pendingUsers = await users

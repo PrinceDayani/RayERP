@@ -2200,4 +2200,183 @@ class AppLocalizationsGu extends AppLocalizations {
   @override
   String get noEmployeeBody =>
       'હાજરી, રજા અને ટીમના ટેબ માટે કર્મચારી રેકોર્ડ જોઈએ. તમારું ખાતું જોડવા HRને કહો.';
+
+  @override
+  String get joinButton => 'પહેલી વાર? Ray Site સાથે જોડાઓ';
+
+  @override
+  String get joinTitle => 'Ray Site સાથે જોડાઓ';
+
+  @override
+  String get joinLoginIntro => 'HR એ આપેલો જોઇનિંગ ઇમેઇલ અને પાસવર્ડ દાખલ કરો.';
+
+  @override
+  String get joinEmail => 'જોઇનિંગ ઇમેઇલ';
+
+  @override
+  String get joinPassword => 'જોઇનિંગ પાસવર્ડ';
+
+  @override
+  String get joinContinue => 'આગળ વધો';
+
+  @override
+  String get joinWhoTitle => 'તમે કોણ છો?';
+
+  @override
+  String get joinWhoIntro => 'HR એ દાખલ કર્યું હોય તે રીતે તમારું નામ શોધો.';
+
+  @override
+  String get joinSearchLabel => 'તમારું નામ';
+
+  @override
+  String get joinSearchMin => 'તમારા નામના ઓછામાં ઓછા 3 અક્ષર લખો.';
+
+  @override
+  String get joinNoMatch =>
+      'આ નામથી કોઈ મળ્યું નહીં. સ્પેલિંગ તપાસો અથવા HRને પૂછો.';
+
+  @override
+  String joinPhoneEnding(String digits) {
+    return 'ફોન ••••$digits';
+  }
+
+  @override
+  String get joinNoPhone => 'કોઈ ફોન નંબર નોંધાયેલ નથી';
+
+  @override
+  String get joinIsThisYou => 'શું આ તમે છો?';
+
+  @override
+  String get joinYesThisIsMe => 'હા, આ હું છું';
+
+  @override
+  String get joinSetLoginTitle => 'તમારું લોગિન બનાવો';
+
+  @override
+  String get joinSetLoginIntro =>
+      'તમે આ જ ઇમેઇલ અને પાસવર્ડથી Ray Site માં સાઇન ઇન કરશો.';
+
+  @override
+  String get joinYourEmail => 'તમારો ઇમેઇલ';
+
+  @override
+  String get joinNotYou => 'તમે નથી?';
+
+  @override
+  String get joinSubmit => 'મંજૂરી માટે મોકલો';
+
+  @override
+  String get joinWaitingTitle => 'મંજૂરીની રાહ';
+
+  @override
+  String joinWaitingBody(String name) {
+    return 'તમારા ટીમ લીડર $name ને ખાતરી કરવી પડશે કે આ તમે જ છો. તેઓ મંજૂરી આપે પછી તમે સાઇન ઇન કરી શકશો.';
+  }
+
+  @override
+  String get joinWaitingBodyNoName =>
+      'તમારા ટીમ લીડરને ખાતરી કરવી પડશે કે આ તમે જ છો. તેઓ મંજૂરી આપે પછી તમે સાઇન ઇન કરી શકશો.';
+
+  @override
+  String get joinCheckNow => 'હમણાં તપાસો';
+
+  @override
+  String get joinStillWaiting => 'હજી મંજૂરી મળી નથી. થોડી વાર પછી ફરી તપાસો.';
+
+  @override
+  String get joinNotApproved => 'મંજૂરી મળી નથી; તમારા ટીમ લીડરને પૂછો.';
+
+  @override
+  String get joinUseAnotherAccount => 'બીજા ખાતાથી સાઇન ઇન કરો';
+
+  @override
+  String get joinSessionEnded =>
+      'જોઇનિંગનો સમય પૂરો થયો. જોઇનિંગ લોગિન ફરી દાખલ કરો.';
+
+  @override
+  String get errPhoneLoginDisabled =>
+      'ફોનથી સાઇન ઇન બંધ છે. તમારા ઇમેઇલ અને પાસવર્ડથી સાઇન ઇન કરો.';
+
+  @override
+  String get errJoinInvalid =>
+      'જોઇનિંગ ઇમેઇલ અથવા પાસવર્ડ ખોટો છે. જોઇનિંગ લોગિન માટે HRને પૂછો.';
+
+  @override
+  String get errJoiningDisabled => 'હાલમાં જોડાવાનું બંધ છે. HRને પૂછો.';
+
+  @override
+  String get errEmailInUse => 'આ ઇમેઇલ પહેલેથી વપરાયેલો છે.';
+
+  @override
+  String get errDeviceInUse => 'આ ફોન પહેલેથી બીજા ખાતા માટે વપરાય છે.';
+
+  @override
+  String get errDeviceLocked =>
+      'આ ખાતું બીજા ફોન સાથે જોડાયેલું છે. તેને રીસેટ કરવા તમારા ટીમ લીડરને કહો.';
+
+  @override
+  String get errAccountPending =>
+      'તમારા ટીમ લીડરે હજી તમારું ખાતું મંજૂર કર્યું નથી.';
+
+  @override
+  String get tabNewJoiners => 'નવા સભ્યો';
+
+  @override
+  String get noNewJoiners => 'કોઈ નવા સભ્ય રાહમાં નથી.';
+
+  @override
+  String joinerRequestedOn(String date) {
+    return '$date ના રોજ વિનંતી કરી';
+  }
+
+  @override
+  String get joinerApproved => 'મંજૂર. હવે તેઓ સાઇન ઇન કરી શકે છે.';
+
+  @override
+  String get joinerRejected => 'જોડાવાની વિનંતી નામંજૂર કરી.';
+
+  @override
+  String get rejectJoiner => 'નવા સભ્યને નામંજૂર કરો';
+
+  @override
+  String get resetPhone => 'ફોન રીસેટ કરો';
+
+  @override
+  String resetPhoneTitle(String name) {
+    return '$name નો ફોન રીસેટ કરવો છે?';
+  }
+
+  @override
+  String get resetPhoneBody =>
+      'તેઓ જે આગલા ફોન પર સાઇન ઇન કરશે તેના પર તેમનું ખાતું ચાલશે. તેમની પાસે નવો ફોન હોય ત્યારે જ આ કરો.';
+
+  @override
+  String resetPhoneDone(String name) {
+    return '$name નો ફોન રીસેટ થયો. તેઓ તેમના નવા ફોન પર સાઇન ઇન કરી શકે છે.';
+  }
+
+  @override
+  String get errEmployeeNotFound =>
+      'આ વ્યક્તિ હવે યાદીમાં નથી. ફરી શોધો અથવા HRને પૂછો.';
+
+  @override
+  String get errPasswordLength => '8 થી 128 અક્ષરનો પાસવર્ડ રાખો.';
+
+  @override
+  String get errEmailNotAllowed =>
+      'જોઇનિંગ ઇમેઇલ નહીં, તમારો પોતાનો ઇમેઇલ દાખલ કરો.';
+
+  @override
+  String get errDeviceIdInvalid =>
+      'આ ફોનની ઓળખ થઈ શકી નહીં. એપ બંધ કરીને ફરી ખોલો અને ફરી પ્રયાસ કરો.';
+
+  @override
+  String get errAlreadyClaimed =>
+      'આ નામથી કોઈ પહેલેથી જોડાઈ ગયું છે. તમારા ટીમ લીડરને પૂછો.';
+
+  @override
+  String get errClaimDecided => 'આ નવા સભ્ય પર પહેલેથી નિર્ણય લેવાઈ ગયો છે.';
+
+  @override
+  String get errInvalidReason => 'કારણ તપાસો અને ફરી પ્રયાસ કરો.';
 }

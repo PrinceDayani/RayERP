@@ -71,6 +71,9 @@ class AttendanceRecord {
   final String employeeName;
   final String employeeCode;
 
+  /// The employee record's id, when the server sent the employee populated (team views).
+  final String? employeeRef;
+
   /// A stamped photo was uploaded with the check-in / check-out (approvers can open it).
   final bool hasCheckInPhoto;
   final bool hasCheckOutPhoto;
@@ -93,6 +96,7 @@ class AttendanceRecord {
     this.capturedOffline = false,
     this.employeeName = '',
     this.employeeCode = '',
+    this.employeeRef,
     this.hasCheckInPhoto = false,
     this.hasCheckOutPhoto = false,
     this.sitePhotoIds = const [],
@@ -121,6 +125,7 @@ class AttendanceRecord {
           ? '${employee['firstName'] ?? ''} ${employee['lastName'] ?? ''}'.trim()
           : '',
       employeeCode: hasEmployee ? (employee['employeeId'] ?? '').toString() : '',
+      employeeRef: hasEmployee ? employee['_id'] as String? : null,
       hasCheckInPhoto: json['checkInPhoto'] is String,
       hasCheckOutPhoto: json['checkOutPhoto'] is String,
       sitePhotoIds: [

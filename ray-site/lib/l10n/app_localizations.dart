@@ -3855,6 +3855,318 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Attendance, leave and team tabs need an employee record. Ask HR to link your account.'**
   String get noEmployeeBody;
+
+  /// No description provided for @joinButton.
+  ///
+  /// In en, this message translates to:
+  /// **'First time? Join Ray Site'**
+  String get joinButton;
+
+  /// No description provided for @joinTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Join Ray Site'**
+  String get joinTitle;
+
+  /// No description provided for @joinLoginIntro.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter the joining email and password that HR gave you.'**
+  String get joinLoginIntro;
+
+  /// No description provided for @joinEmail.
+  ///
+  /// In en, this message translates to:
+  /// **'Joining email'**
+  String get joinEmail;
+
+  /// No description provided for @joinPassword.
+  ///
+  /// In en, this message translates to:
+  /// **'Joining password'**
+  String get joinPassword;
+
+  /// No description provided for @joinContinue.
+  ///
+  /// In en, this message translates to:
+  /// **'Continue'**
+  String get joinContinue;
+
+  /// No description provided for @joinWhoTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Who are you?'**
+  String get joinWhoTitle;
+
+  /// No description provided for @joinWhoIntro.
+  ///
+  /// In en, this message translates to:
+  /// **'Search for your name as HR entered it.'**
+  String get joinWhoIntro;
+
+  /// No description provided for @joinSearchLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Your name'**
+  String get joinSearchLabel;
+
+  /// No description provided for @joinSearchMin.
+  ///
+  /// In en, this message translates to:
+  /// **'Type at least 3 letters of your name.'**
+  String get joinSearchMin;
+
+  /// No description provided for @joinNoMatch.
+  ///
+  /// In en, this message translates to:
+  /// **'Nobody found with that name. Check the spelling or ask HR.'**
+  String get joinNoMatch;
+
+  /// No description provided for @joinPhoneEnding.
+  ///
+  /// In en, this message translates to:
+  /// **'Phone ••••{digits}'**
+  String joinPhoneEnding(String digits);
+
+  /// No description provided for @joinNoPhone.
+  ///
+  /// In en, this message translates to:
+  /// **'No phone on record'**
+  String get joinNoPhone;
+
+  /// No description provided for @joinIsThisYou.
+  ///
+  /// In en, this message translates to:
+  /// **'Is this you?'**
+  String get joinIsThisYou;
+
+  /// No description provided for @joinYesThisIsMe.
+  ///
+  /// In en, this message translates to:
+  /// **'Yes, this is me'**
+  String get joinYesThisIsMe;
+
+  /// No description provided for @joinSetLoginTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Set your login'**
+  String get joinSetLoginTitle;
+
+  /// No description provided for @joinSetLoginIntro.
+  ///
+  /// In en, this message translates to:
+  /// **'You will sign in to Ray Site with this email and password.'**
+  String get joinSetLoginIntro;
+
+  /// No description provided for @joinYourEmail.
+  ///
+  /// In en, this message translates to:
+  /// **'Your email'**
+  String get joinYourEmail;
+
+  /// No description provided for @joinNotYou.
+  ///
+  /// In en, this message translates to:
+  /// **'Not you?'**
+  String get joinNotYou;
+
+  /// No description provided for @joinSubmit.
+  ///
+  /// In en, this message translates to:
+  /// **'Send for approval'**
+  String get joinSubmit;
+
+  /// No description provided for @joinWaitingTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for approval'**
+  String get joinWaitingTitle;
+
+  /// No description provided for @joinWaitingBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Your team leader {name} needs to confirm it\'s you. You can sign in once they approve.'**
+  String joinWaitingBody(String name);
+
+  /// No description provided for @joinWaitingBodyNoName.
+  ///
+  /// In en, this message translates to:
+  /// **'Your team leader needs to confirm it\'s you. You can sign in once they approve.'**
+  String get joinWaitingBodyNoName;
+
+  /// No description provided for @joinCheckNow.
+  ///
+  /// In en, this message translates to:
+  /// **'Check now'**
+  String get joinCheckNow;
+
+  /// No description provided for @joinStillWaiting.
+  ///
+  /// In en, this message translates to:
+  /// **'Not approved yet. Check again a little later.'**
+  String get joinStillWaiting;
+
+  /// No description provided for @joinNotApproved.
+  ///
+  /// In en, this message translates to:
+  /// **'Not approved; ask your team leader.'**
+  String get joinNotApproved;
+
+  /// No description provided for @joinUseAnotherAccount.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign in with another account'**
+  String get joinUseAnotherAccount;
+
+  /// No description provided for @joinSessionEnded.
+  ///
+  /// In en, this message translates to:
+  /// **'Your joining time ran out. Enter the joining login again.'**
+  String get joinSessionEnded;
+
+  /// No description provided for @errPhoneLoginDisabled.
+  ///
+  /// In en, this message translates to:
+  /// **'Phone sign-in is turned off. Sign in with your email and password.'**
+  String get errPhoneLoginDisabled;
+
+  /// No description provided for @errJoinInvalid.
+  ///
+  /// In en, this message translates to:
+  /// **'Wrong joining email or password. Ask HR for the joining login.'**
+  String get errJoinInvalid;
+
+  /// No description provided for @errJoiningDisabled.
+  ///
+  /// In en, this message translates to:
+  /// **'Joining is closed right now. Ask HR.'**
+  String get errJoiningDisabled;
+
+  /// No description provided for @errEmailInUse.
+  ///
+  /// In en, this message translates to:
+  /// **'This email is already used.'**
+  String get errEmailInUse;
+
+  /// No description provided for @errDeviceInUse.
+  ///
+  /// In en, this message translates to:
+  /// **'This phone is already used by another account.'**
+  String get errDeviceInUse;
+
+  /// No description provided for @errDeviceLocked.
+  ///
+  /// In en, this message translates to:
+  /// **'This account is locked to another phone. Ask your team leader to reset it.'**
+  String get errDeviceLocked;
+
+  /// No description provided for @errAccountPending.
+  ///
+  /// In en, this message translates to:
+  /// **'Your team leader has not approved your account yet.'**
+  String get errAccountPending;
+
+  /// No description provided for @tabNewJoiners.
+  ///
+  /// In en, this message translates to:
+  /// **'New joiners'**
+  String get tabNewJoiners;
+
+  /// No description provided for @noNewJoiners.
+  ///
+  /// In en, this message translates to:
+  /// **'No new joiners waiting.'**
+  String get noNewJoiners;
+
+  /// No description provided for @joinerRequestedOn.
+  ///
+  /// In en, this message translates to:
+  /// **'Asked on {date}'**
+  String joinerRequestedOn(String date);
+
+  /// No description provided for @joinerApproved.
+  ///
+  /// In en, this message translates to:
+  /// **'Approved. They can sign in now.'**
+  String get joinerApproved;
+
+  /// No description provided for @joinerRejected.
+  ///
+  /// In en, this message translates to:
+  /// **'Joining request rejected.'**
+  String get joinerRejected;
+
+  /// No description provided for @rejectJoiner.
+  ///
+  /// In en, this message translates to:
+  /// **'Reject joiner'**
+  String get rejectJoiner;
+
+  /// No description provided for @resetPhone.
+  ///
+  /// In en, this message translates to:
+  /// **'Reset phone'**
+  String get resetPhone;
+
+  /// No description provided for @resetPhoneTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Reset phone for {name}?'**
+  String resetPhoneTitle(String name);
+
+  /// No description provided for @resetPhoneBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Their account will work on the next phone they sign in on. Do this only when they have a new phone.'**
+  String get resetPhoneBody;
+
+  /// No description provided for @resetPhoneDone.
+  ///
+  /// In en, this message translates to:
+  /// **'Phone reset for {name}. They can sign in on their new phone.'**
+  String resetPhoneDone(String name);
+
+  /// No description provided for @errEmployeeNotFound.
+  ///
+  /// In en, this message translates to:
+  /// **'This person is not on the list any more. Search again or ask HR.'**
+  String get errEmployeeNotFound;
+
+  /// No description provided for @errPasswordLength.
+  ///
+  /// In en, this message translates to:
+  /// **'Use a password of 8 to 128 characters.'**
+  String get errPasswordLength;
+
+  /// No description provided for @errEmailNotAllowed.
+  ///
+  /// In en, this message translates to:
+  /// **'Use your own email, not the joining email.'**
+  String get errEmailNotAllowed;
+
+  /// No description provided for @errDeviceIdInvalid.
+  ///
+  /// In en, this message translates to:
+  /// **'This phone could not be identified. Close the app, open it again and try again.'**
+  String get errDeviceIdInvalid;
+
+  /// No description provided for @errAlreadyClaimed.
+  ///
+  /// In en, this message translates to:
+  /// **'Someone has already joined with this name. Ask your team leader.'**
+  String get errAlreadyClaimed;
+
+  /// No description provided for @errClaimDecided.
+  ///
+  /// In en, this message translates to:
+  /// **'Someone has already dealt with this joiner.'**
+  String get errClaimDecided;
+
+  /// No description provided for @errInvalidReason.
+  ///
+  /// In en, this message translates to:
+  /// **'Check the reason and try again.'**
+  String get errInvalidReason;
 }
 
 class _AppLocalizationsDelegate

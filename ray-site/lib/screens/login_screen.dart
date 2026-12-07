@@ -8,10 +8,16 @@ import 'package:flutter/services.dart';
 import '../app_scope.dart';
 import '../config/api_config.dart';
 import '../l10n/l10n.dart';
+import '../services/api_client.dart';
 import '../services/phone_auth.dart';
 import '../utils/errors.dart';
 import '../widgets/attendance_widgets.dart';
 import '../widgets/ui.dart';
+import 'join_screen.dart';
+
+/// Phone + SMS sign-in is turned off; only email and password are offered. The phone code stays for
+/// when it is turned back on.
+const bool phoneLoginEnabled = false;
 
 /// phone: enter the number; sms: enter the Firebase SMS code; email: enter the code the server emailed.
 enum _Step { phone, sms, email }
@@ -37,8 +43,11 @@ class _LoginScreenState extends State<LoginScreen> {
   final _code = TextEditingController();
   final _phoneAuth = PhoneAuth();
 
-  bool _usePassword = false;
+  bool _usePassword = !phoneLoginEnabled;
   _Step _step = _Step.phone;
+
+  /// An account joined on this phone and still waiting for approval; shows the waiting view.
+  String? _pendingEmail;
   SmsCodeSent? _sent;
   int _cooldown = 0;
   Timer? _cooldownTimer;
@@ -48,6 +57,36 @@ class _LoginScreenState extends State<LoginScreen> {
   String? _notice;
 
   String get _phoneE164 => '+91${_mobile.text}';
+
+  @override
+  void initState() {
+    super.initState();
+    _loadPendingJoin();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Signed out because the server moved this account's lock to another phone.
+    final api = AppScope.of(context).api;
+    if (api.signOutCode == 'DEVICE_LOCKED') _error = context.l10n.errDeviceLocked;
+    api.signOutCode = null;
+  }
+
+  Future<void> _loadPendingJoin() async {
+    final pending = await AppScope.of(context).join.pendingEmail();
+    if (mounted) setState(() => _pendingEmail = pending);
+  }
+
+  Future<void> _openJoin() async {
+    await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const JoinScreen()));
+    if (mounted) await _loadPendingJoin();
+  }
+
+  Future<void> _forgetPendingJoin() async {
+    await AppScope.of(context).join.clearPendingEmail();
+    if (mounted) setState(() => _pendingEmail = null);
+  }
 
   @override
   void dispose() {
@@ -68,7 +107,13 @@ class _LoginScreenState extends State<LoginScreen> {
     try {
       await action();
     } on Exception catch (e) {
-      if (mounted) setState(() => _error = describeError(l10n, e));
+      if (mounted) {
+        setState(() {
+          _error = describeError(l10n, e);
+          // The server has phone sign-in turned off: offer email and password instead.
+          if (e is ApiException && e.code == 'PHONE_LOGIN_DISABLED') _usePassword = true;
+        });
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -183,48 +228,63 @@ class _LoginScreenState extends State<LoginScreen> {
                         style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
                       ),
                       const SizedBox(height: 32),
-                      if (_usePassword) ..._passwordFields(l10n) else ..._phoneFields(l10n),
-                      if (_notice != null) ...[
-                        const SizedBox(height: 16),
-                        Text(_notice!, style: TextStyle(color: theme.colorScheme.onSurfaceVariant)),
-                      ],
-                      if (_error != null) ...[
-                        const SizedBox(height: 16),
-                        Text(_error!, style: TextStyle(color: theme.colorScheme.error)),
-                      ],
-                      const SizedBox(height: 24),
-                      if (_usePassword)
-                        PrimaryButton(label: l10n.signIn, onPressed: _submitPassword, busy: _busy)
+                      if (_pendingEmail != null)
+                        JoinWaitingView(email: _pendingEmail!, onUseAnotherAccount: _forgetPendingJoin)
                       else ...[
-                        PrimaryButton(
-                          label: _step == _Step.phone ? l10n.sendCode : l10n.verifyAndSignIn,
-                          onPressed: _submitPhone,
-                          busy: _busy,
-                        ),
-                        const SizedBox(height: 8),
-                        Wrap(
-                          alignment: WrapAlignment.spaceBetween,
-                          children: [
-                            if (_step != _Step.phone)
-                              TextButton(
-                                onPressed: _busy || _cooldown > 0
-                                    ? null
-                                    : (_step == _Step.sms ? _sendSms : _sendEmailCode),
-                                child: Text(_cooldown > 0 ? l10n.resendIn(_cooldown) : l10n.resendCode),
-                              ),
-                            if (PhoneAuth.available && _step != _Step.email)
-                              TextButton(
-                                onPressed: _busy ? null : _sendEmailCode,
-                                child: Text(l10n.emailCodeInstead),
-                              ),
-                          ],
+                        if (_usePassword) ..._passwordFields(l10n) else ..._phoneFields(l10n),
+                        if (_notice != null) ...[
+                          const SizedBox(height: 16),
+                          Text(_notice!, style: TextStyle(color: theme.colorScheme.onSurfaceVariant)),
+                        ],
+                        if (_error != null) ...[
+                          const SizedBox(height: 16),
+                          Text(_error!, style: TextStyle(color: theme.colorScheme.error)),
+                        ],
+                        const SizedBox(height: 24),
+                        if (_usePassword)
+                          PrimaryButton(label: l10n.signIn, onPressed: _submitPassword, busy: _busy)
+                        else ...[
+                          PrimaryButton(
+                            label: _step == _Step.phone ? l10n.sendCode : l10n.verifyAndSignIn,
+                            onPressed: _submitPhone,
+                            busy: _busy,
+                          ),
+                          const SizedBox(height: 8),
+                          Wrap(
+                            alignment: WrapAlignment.spaceBetween,
+                            children: [
+                              if (_step != _Step.phone)
+                                TextButton(
+                                  onPressed: _busy || _cooldown > 0
+                                      ? null
+                                      : (_step == _Step.sms ? _sendSms : _sendEmailCode),
+                                  child: Text(_cooldown > 0 ? l10n.resendIn(_cooldown) : l10n.resendCode),
+                                ),
+                              if (PhoneAuth.available && _step != _Step.email)
+                                TextButton(
+                                  onPressed: _busy ? null : _sendEmailCode,
+                                  child: Text(l10n.emailCodeInstead),
+                                ),
+                            ],
+                          ),
+                        ],
+                        if (phoneLoginEnabled) ...[
+                          const SizedBox(height: 8),
+                          TextButton(
+                            onPressed: _busy ? null : _switchMethod,
+                            child: Text(_usePassword ? l10n.usePhoneLogin : l10n.usePasswordLogin),
+                          ),
+                        ],
+                        const SizedBox(height: 16),
+                        SizedBox(
+                          height: 48,
+                          child: OutlinedButton.icon(
+                            onPressed: _busy ? null : _openJoin,
+                            icon: const Icon(Icons.person_add_alt_1_outlined),
+                            label: Text(l10n.joinButton),
+                          ),
                         ),
                       ],
-                      const SizedBox(height: 8),
-                      TextButton(
-                        onPressed: _busy ? null : _switchMethod,
-                        child: Text(_usePassword ? l10n.usePhoneLogin : l10n.usePasswordLogin),
-                      ),
                       if (!kReleaseMode) ...[
                         const SizedBox(height: 24),
                         Text(

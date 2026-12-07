@@ -4,6 +4,7 @@ import 'services/account_service.dart';
 import 'services/api_client.dart';
 import 'services/attendance_service.dart';
 import 'services/camera_recovery.dart';
+import 'services/join_service.dart';
 import 'services/leave_service.dart';
 import 'services/location_service.dart';
 import 'services/notification_service.dart';
@@ -35,6 +36,7 @@ class AppScope extends InheritedWidget {
     required this.reminders,
     required this.cameraRecovery,
     required this.timesheets,
+    required this.join,
     required super.child,
   });
 
@@ -53,6 +55,7 @@ class AppScope extends InheritedWidget {
   final ReminderService reminders;
   final CameraRecovery cameraRecovery;
   final TimesheetService timesheets;
+  final JoinService join;
 
   /// Survives route changes (e.g. sign-out replacing the home screen), so messages still show.
   static final messengerKey = GlobalKey<ScaffoldMessengerState>();

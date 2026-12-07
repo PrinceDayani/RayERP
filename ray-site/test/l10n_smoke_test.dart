@@ -18,6 +18,7 @@ import 'package:ray_site/services/location_service.dart';
 import 'package:ray_site/services/notification_service.dart';
 import 'package:ray_site/services/offline_queue.dart';
 import 'package:ray_site/services/camera_recovery.dart';
+import 'package:ray_site/services/join_service.dart';
 import 'package:ray_site/services/reminder_service.dart';
 import 'package:ray_site/services/report_service.dart';
 import 'package:ray_site/services/session.dart';
@@ -48,6 +49,7 @@ Widget harness(Locale locale, Widget child, {http.Client? httpClient}) {
     reminders: reminders,
     cameraRecovery: CameraRecovery(),
     timesheets: TimesheetService(api),
+    join: JoinService(api),
     child: MaterialApp(
       theme: AppTheme.light(),
       locale: locale,

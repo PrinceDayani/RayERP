@@ -295,6 +295,42 @@ class _TeamTodayViewState extends State<TeamTodayView> {
   /// The form bumps the attendance revision on success, which reloads this board.
   void _open(Widget screen) => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => screen));
 
+  /// Employee ids whose phone reset is being sent.
+  final Set<String> _resetting = {};
+
+  /// Frees the person's account from its locked phone after a confirmation.
+  Future<void> _resetPhone(String employeeId, String name) async {
+    final l10n = context.l10n;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(l10n.resetPhoneTitle(name)),
+        content: Text(l10n.resetPhoneBody),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: Text(l10n.cancel)),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(l10n.resetPhone)),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() => _resetting.add(employeeId));
+    try {
+      await _scope.team.resetPhone(employeeId);
+      AppScope.showMessage(l10n.resetPhoneDone(name));
+    } on Exception catch (e) {
+      AppScope.showMessage(describeError(l10n, e));
+    } finally {
+      if (mounted) setState(() => _resetting.remove(employeeId));
+    }
+  }
+
+  Widget _resetPhoneButton(String employeeId, String name) => IconButton(
+        tooltip: context.l10n.resetPhone,
+        visualDensity: VisualDensity.compact,
+        onPressed: _resetting.contains(employeeId) ? null : () => _resetPhone(employeeId, name),
+        icon: const Icon(Icons.phonelink_erase_outlined),
+      );
+
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
@@ -340,13 +376,26 @@ class _TeamTodayViewState extends State<TeamTodayView> {
                         ),
                         const SizedBox(height: 8),
                         RecordDetails(record: record),
-                        Align(
-                          alignment: Alignment.centerRight,
-                          child: TextButton.icon(
-                            onPressed: () => _open(TeamMarkScreen.correct(record: record)),
-                            icon: const Icon(Icons.edit_calendar_outlined, size: 18),
-                            label: Text(l10n.correctAttendance),
-                          ),
+                        Wrap(
+                          alignment: WrapAlignment.end,
+                          children: [
+                            if (record.employeeRef case final employeeId?)
+                              TextButton.icon(
+                                onPressed: _resetting.contains(employeeId)
+                                    ? null
+                                    : () => _resetPhone(
+                                          employeeId,
+                                          record.employeeName.isEmpty ? l10n.employeeFallback : record.employeeName,
+                                        ),
+                                icon: const Icon(Icons.phonelink_erase_outlined, size: 18),
+                                label: Text(l10n.resetPhone),
+                              ),
+                            TextButton.icon(
+                              onPressed: () => _open(TeamMarkScreen.correct(record: record)),
+                              icon: const Icon(Icons.edit_calendar_outlined, size: 18),
+                              label: Text(l10n.correctAttendance),
+                            ),
+                          ],
                         ),
                       ],
                     ),
@@ -361,10 +410,16 @@ class _TeamTodayViewState extends State<TeamTodayView> {
                 people: data.missing,
                 title: nameOf,
                 subtitle: detailOf,
-                trailing: (member) => TextButton(
-                  style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
-                  onPressed: () => _open(TeamMarkScreen.mark(member: member)),
-                  child: Text(l10n.markAttendance),
+                trailing: (member) => Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _resetPhoneButton(member.id, nameOf(member)),
+                    TextButton(
+                      style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+                      onPressed: () => _open(TeamMarkScreen.mark(member: member)),
+                      child: Text(l10n.markAttendance),
+                    ),
+                  ],
                 ),
               ),
             if (data.onLeave.isNotEmpty) ...[
@@ -372,6 +427,7 @@ class _TeamTodayViewState extends State<TeamTodayView> {
               _PeopleCard(
                 people: data.onLeave,
                 icon: Icons.beach_access_outlined,
+                trailing: (member) => _resetPhoneButton(member.id, nameOf(member)),
                 title: nameOf,
                 subtitle: (m) => [
                   leaveTypeLabel(l10n, m.leaveType ?? ''),
@@ -385,6 +441,7 @@ class _TeamTodayViewState extends State<TeamTodayView> {
               _PeopleCard(
                 people: data.off,
                 icon: Icons.weekend_outlined,
+                trailing: (member) => _resetPhoneButton(member.id, nameOf(member)),
                 title: nameOf,
                 subtitle: (m) => m.holiday != null ? l10n.teamHoliday(m.holiday!) : l10n.teamWeeklyOff,
               ),

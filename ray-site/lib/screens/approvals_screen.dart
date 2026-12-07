@@ -8,6 +8,8 @@ import '../models/attendance_record.dart';
 import '../models/leave.dart';
 import '../models/site_records.dart';
 import '../models/timesheet.dart';
+import '../services/api_client.dart';
+import '../services/join_service.dart';
 import '../utils/errors.dart';
 import '../widgets/attendance_widgets.dart';
 import '../widgets/review_queue.dart';
@@ -21,11 +23,13 @@ import 'timesheet_screen.dart' show timesheetErrorText;
 /// Everything waiting on a team leader or management, one tab per kind with its pending count.
 /// Counts refresh after decisions, on switching tabs, when the app comes back to the foreground
 /// and when a new notification arrives; the attendance and leave queues reload with them.
+/// The New joiners tab is shown only to people who review joiners (the server answers 403 otherwise).
 class ApprovalsScreen extends StatefulWidget {
   const ApprovalsScreen({super.key, this.initialTab = attendanceTab});
 
   static const attendanceTab = 0;
   static const leaveTab = 2;
+  static const newJoinersTab = 5;
 
   final int initialTab;
 
@@ -33,9 +37,12 @@ class ApprovalsScreen extends StatefulWidget {
   State<ApprovalsScreen> createState() => _ApprovalsScreenState();
 }
 
-class _ApprovalsScreenState extends State<ApprovalsScreen> with SingleTickerProviderStateMixin {
+class _ApprovalsScreenState extends State<ApprovalsScreen> with TickerProviderStateMixin {
   late final AppScope _scope = AppScope.of(context);
-  late final TabController _tabs = TabController(length: 5, vsync: this, initialIndex: widget.initialTab);
+
+  /// Opened on New joiners (from a notification): shown until the server says otherwise.
+  late bool _showJoiners = widget.initialTab == ApprovalsScreen.newJoinersTab;
+  late TabController _tabs = _tabController(widget.initialTab);
   late final AppLifecycleListener _lifecycle;
 
   /// Bumped on resume and on a new notification.
@@ -45,10 +52,12 @@ class _ApprovalsScreenState extends State<ApprovalsScreen> with SingleTickerProv
     _scope.timesheets.revision,
     _scope.leaves.revision,
     _scope.siteRequests.revision,
+    _scope.join.revision,
   ]);
   late final Listenable _attendanceRefresh = Listenable.merge([_scope.attendance.revision, _arrivals]);
   late final Listenable _leaveRefresh = Listenable.merge([_scope.leaves.revision, _arrivals]);
-  List<int?> _counts = const [null, null, null, null, null];
+  late final Listenable _joinersRefresh = Listenable.merge([_scope.join.revision, _arrivals]);
+  List<int?> _counts = const [null, null, null, null, null, null];
   int _countsRequest = 0;
   int _unread = 0;
 
@@ -77,6 +86,21 @@ class _ApprovalsScreenState extends State<ApprovalsScreen> with SingleTickerProv
 
   void _refreshAll() => _arrivals.value++;
 
+  TabController _tabController(int index) {
+    final length = _showJoiners ? 6 : 5;
+    return TabController(length: length, vsync: this, initialIndex: index.clamp(0, length - 1));
+  }
+
+  /// Adds or removes the New joiners tab (last, so the other tab indexes stay put).
+  void _setShowJoiners(bool show) {
+    if (show == _showJoiners) return;
+    final old = _tabs..removeListener(_onTab);
+    _showJoiners = show;
+    _tabs = _tabController(old.index)..addListener(_onTab);
+    // The tab bar lets go of the old controller while rebuilding with the new one.
+    WidgetsBinding.instance.addPostFrameCallback((_) => old.dispose());
+  }
+
   void _onTab() {
     if (!_tabs.indexIsChanging) _loadCounts();
   }
@@ -97,6 +121,21 @@ class _ApprovalsScreenState extends State<ApprovalsScreen> with SingleTickerProv
       }
     }
 
+    /// Null when this load could not tell (e.g. offline): the tab stays as it is.
+    bool? reviewsJoiners;
+    Future<int?> joiners() async {
+      try {
+        final claims = await _scope.join.pendingClaims();
+        reviewsJoiners = true;
+        return claims.length;
+      } on ApiException catch (e) {
+        if (e.statusCode == 403) reviewsJoiners = false;
+        return null;
+      } on Exception {
+        return null;
+      }
+    }
+
     final counts = await Future.wait([
       count(() async => (await _scope.attendance.pending()).total),
       count(() async => (await _scope.timesheets.teamWeeks(status: 'submitted')).total),
@@ -107,8 +146,15 @@ class _ApprovalsScreenState extends State<ApprovalsScreen> with SingleTickerProv
         return review.canDecide ? review.page.total : null;
       }),
       count(() async => (await _scope.siteRequests.incidentsToReview()).total),
+      joiners(),
     ]);
-    if (mounted && request == _countsRequest) setState(() => _counts = counts);
+    if (mounted && request == _countsRequest) {
+      setState(() {
+        _counts = counts;
+        final show = reviewsJoiners;
+        if (show != null) _setShowJoiners(show);
+      });
+    }
   }
 
   /// Reviewers who never check in are otherwise never asked, and alerts for new requests would stay
@@ -156,6 +202,7 @@ class _ApprovalsScreenState extends State<ApprovalsScreen> with SingleTickerProv
               _tab(Icons.beach_access_outlined, l10n.tabLeave, _counts[2]),
               _tab(Icons.inventory_2_outlined, l10n.tabMaterials, _counts[3]),
               _tab(Icons.health_and_safety_outlined, l10n.tabSafety, _counts[4]),
+              if (_showJoiners) _tab(Icons.person_add_alt_1_outlined, l10n.tabNewJoiners, _counts[5]),
             ],
           ),
         ),
@@ -168,6 +215,7 @@ class _ApprovalsScreenState extends State<ApprovalsScreen> with SingleTickerProv
               LeaveApprovalsView(refreshOn: _leaveRefresh),
               const MaterialReviewView(),
               const IncidentReviewView(),
+              if (_showJoiners) NewJoinersView(refreshOn: _joinersRefresh),
             ],
           ),
         ),
@@ -228,6 +276,113 @@ class _TimesheetApprovalsViewState extends State<TimesheetApprovalsView> {
             busy: busy,
             onApprove: () => _decide(week, approve: true),
             onReject: () => _decide(week, approve: false),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// New joiners waiting for a reviewer to confirm who they are. Approving lets them sign in;
+/// a rejection reason is optional.
+class NewJoinersView extends StatefulWidget {
+  const NewJoinersView({super.key, this.refreshOn});
+
+  /// Reloads the list; the join service's revision when not given.
+  final Listenable? refreshOn;
+
+  @override
+  State<NewJoinersView> createState() => _NewJoinersViewState();
+}
+
+class _NewJoinersViewState extends State<NewJoinersView> {
+  late final AppScope _scope = AppScope.of(context);
+  final Set<String> _deciding = {};
+
+  Future<void> _decide(JoinClaim claim, {required bool approve}) async {
+    final l10n = context.l10n;
+    String? reason;
+    if (!approve) {
+      reason = await askForText(
+        context,
+        title: l10n.rejectJoiner,
+        label: l10n.reasonOptional,
+        confirm: l10n.reject,
+        required: false,
+      );
+      if (reason == null || !mounted) return;
+    }
+    setState(() => _deciding.add(claim.userId));
+    try {
+      // The decision bumps the join revision, which reloads this list and the tab counts.
+      await _scope.join.decide(claim.userId, approve: approve, reason: reason);
+      AppScope.showMessage(approve ? l10n.joinerApproved : l10n.joinerRejected);
+    } on Exception catch (e) {
+      AppScope.showMessage(describeError(l10n, e));
+    } finally {
+      if (mounted) setState(() => _deciding.remove(claim.userId));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final theme = Theme.of(context);
+    final muted = theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant);
+    return PagedList<JoinClaim>(
+      // The server sends the whole list at once.
+      load: (_) async {
+        final claims = await _scope.join.pendingClaims();
+        return Paged(items: claims, page: 1, total: claims.length, limit: claims.length);
+      },
+      refreshOn: widget.refreshOn ?? _scope.join.revision,
+      emptyIcon: Icons.person_add_alt_1_outlined,
+      emptyText: l10n.noNewJoiners,
+      itemBuilder: (context, claim) {
+        final name = claim.name.isEmpty ? l10n.employeeFallback : claim.name;
+        final initials = name.split(' ').where((p) => p.isNotEmpty).take(2).map((p) => p[0]).join().toUpperCase();
+        final requestedAt = claim.requestedAt;
+        return Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    CircleAvatar(child: Text(initials)),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(name, style: theme.textTheme.titleMedium),
+                          if (claim.designation.isNotEmpty) Text(claim.designation, style: theme.textTheme.bodyMedium),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    const Icon(Icons.mail_outline, size: 16),
+                    const SizedBox(width: 8),
+                    Expanded(child: Text(claim.email)),
+                  ],
+                ),
+                if (requestedAt != null) ...[
+                  const SizedBox(height: 4),
+                  Text(l10n.joinerRequestedOn(formatDateTime(requestedAt)), style: muted),
+                ],
+                const SizedBox(height: 16),
+                DecisionButtons(
+                  busy: _deciding.contains(claim.userId),
+                  onApprove: () => _decide(claim, approve: true),
+                  onReject: () => _decide(claim, approve: false),
+                ),
+              ],
+            ),
           ),
         );
       },

@@ -2209,4 +2209,184 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get noEmployeeBody =>
       'Attendance, leave and team tabs need an employee record. Ask HR to link your account.';
+
+  @override
+  String get joinButton => 'First time? Join Ray Site';
+
+  @override
+  String get joinTitle => 'Join Ray Site';
+
+  @override
+  String get joinLoginIntro =>
+      'Enter the joining email and password that HR gave you.';
+
+  @override
+  String get joinEmail => 'Joining email';
+
+  @override
+  String get joinPassword => 'Joining password';
+
+  @override
+  String get joinContinue => 'Continue';
+
+  @override
+  String get joinWhoTitle => 'Who are you?';
+
+  @override
+  String get joinWhoIntro => 'Search for your name as HR entered it.';
+
+  @override
+  String get joinSearchLabel => 'Your name';
+
+  @override
+  String get joinSearchMin => 'Type at least 3 letters of your name.';
+
+  @override
+  String get joinNoMatch =>
+      'Nobody found with that name. Check the spelling or ask HR.';
+
+  @override
+  String joinPhoneEnding(String digits) {
+    return 'Phone ••••$digits';
+  }
+
+  @override
+  String get joinNoPhone => 'No phone on record';
+
+  @override
+  String get joinIsThisYou => 'Is this you?';
+
+  @override
+  String get joinYesThisIsMe => 'Yes, this is me';
+
+  @override
+  String get joinSetLoginTitle => 'Set your login';
+
+  @override
+  String get joinSetLoginIntro =>
+      'You will sign in to Ray Site with this email and password.';
+
+  @override
+  String get joinYourEmail => 'Your email';
+
+  @override
+  String get joinNotYou => 'Not you?';
+
+  @override
+  String get joinSubmit => 'Send for approval';
+
+  @override
+  String get joinWaitingTitle => 'Waiting for approval';
+
+  @override
+  String joinWaitingBody(String name) {
+    return 'Your team leader $name needs to confirm it\'s you. You can sign in once they approve.';
+  }
+
+  @override
+  String get joinWaitingBodyNoName =>
+      'Your team leader needs to confirm it\'s you. You can sign in once they approve.';
+
+  @override
+  String get joinCheckNow => 'Check now';
+
+  @override
+  String get joinStillWaiting =>
+      'Not approved yet. Check again a little later.';
+
+  @override
+  String get joinNotApproved => 'Not approved; ask your team leader.';
+
+  @override
+  String get joinUseAnotherAccount => 'Sign in with another account';
+
+  @override
+  String get joinSessionEnded =>
+      'Your joining time ran out. Enter the joining login again.';
+
+  @override
+  String get errPhoneLoginDisabled =>
+      'Phone sign-in is turned off. Sign in with your email and password.';
+
+  @override
+  String get errJoinInvalid =>
+      'Wrong joining email or password. Ask HR for the joining login.';
+
+  @override
+  String get errJoiningDisabled => 'Joining is closed right now. Ask HR.';
+
+  @override
+  String get errEmailInUse => 'This email is already used.';
+
+  @override
+  String get errDeviceInUse => 'This phone is already used by another account.';
+
+  @override
+  String get errDeviceLocked =>
+      'This account is locked to another phone. Ask your team leader to reset it.';
+
+  @override
+  String get errAccountPending =>
+      'Your team leader has not approved your account yet.';
+
+  @override
+  String get tabNewJoiners => 'New joiners';
+
+  @override
+  String get noNewJoiners => 'No new joiners waiting.';
+
+  @override
+  String joinerRequestedOn(String date) {
+    return 'Asked on $date';
+  }
+
+  @override
+  String get joinerApproved => 'Approved. They can sign in now.';
+
+  @override
+  String get joinerRejected => 'Joining request rejected.';
+
+  @override
+  String get rejectJoiner => 'Reject joiner';
+
+  @override
+  String get resetPhone => 'Reset phone';
+
+  @override
+  String resetPhoneTitle(String name) {
+    return 'Reset phone for $name?';
+  }
+
+  @override
+  String get resetPhoneBody =>
+      'Their account will work on the next phone they sign in on. Do this only when they have a new phone.';
+
+  @override
+  String resetPhoneDone(String name) {
+    return 'Phone reset for $name. They can sign in on their new phone.';
+  }
+
+  @override
+  String get errEmployeeNotFound =>
+      'This person is not on the list any more. Search again or ask HR.';
+
+  @override
+  String get errPasswordLength => 'Use a password of 8 to 128 characters.';
+
+  @override
+  String get errEmailNotAllowed => 'Use your own email, not the joining email.';
+
+  @override
+  String get errDeviceIdInvalid =>
+      'This phone could not be identified. Close the app, open it again and try again.';
+
+  @override
+  String get errAlreadyClaimed =>
+      'Someone has already joined with this name. Ask your team leader.';
+
+  @override
+  String get errClaimDecided => 'Someone has already dealt with this joiner.';
+
+  @override
+  String get errInvalidReason => 'Check the reason and try again.';
 }

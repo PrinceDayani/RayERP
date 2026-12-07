@@ -26,6 +26,8 @@ bool isTransientFailure(Object error) {
 /// refusals keep the server's message, which carries the specific reason.
 String describeError(AppLocalizations l10n, Object error) {
   if (error is ApiException) {
+    final byCode = _codeMessage(l10n, error.code);
+    if (byCode != null) return byCode;
     final status = error.statusCode;
     if (status == 401) return l10n.errSessionExpired;
     if (status == 403) return l10n.errNotAllowed;
@@ -41,6 +43,28 @@ String describeError(AppLocalizations l10n, Object error) {
   if (error is TypeError || error is FormatException) return l10n.errUnexpectedReply;
   return l10n.somethingWentWrong('$error');
 }
+
+/// Sign-in, joining and phone-lock refusals, which the generic status wording would hide.
+String? _codeMessage(AppLocalizations l10n, String? code) => switch (code) {
+      'PHONE_LOGIN_DISABLED' => l10n.errPhoneLoginDisabled,
+      'JOIN_INVALID' => l10n.errJoinInvalid,
+      'JOINING_DISABLED' => l10n.errJoiningDisabled,
+      'EMAIL_IN_USE' => l10n.errEmailInUse,
+      'DEVICE_IN_USE' => l10n.errDeviceInUse,
+      'DEVICE_LOCKED' => l10n.errDeviceLocked,
+      'ACCOUNT_PENDING_APPROVAL' => l10n.errAccountPending,
+      'JOIN_TOKEN_INVALID' => l10n.joinSessionEnded,
+      'EMPLOYEE_INVALID' || 'EMPLOYEE_NOT_FOUND' => l10n.errEmployeeNotFound,
+      'EMAIL_INVALID' => l10n.enterValidEmail,
+      'PASSWORD_TOO_SHORT' => l10n.errPasswordLength,
+      'EMAIL_NOT_ALLOWED' => l10n.errEmailNotAllowed,
+      'DEVICE_ID_INVALID' => l10n.errDeviceIdInvalid,
+      'ALREADY_CLAIMED' => l10n.errAlreadyClaimed,
+      'CLAIM_NOT_FOUND' || 'CLAIM_ALREADY_DECIDED' => l10n.errClaimDecided,
+      'INVALID_REASON' => l10n.errInvalidReason,
+      'FORBIDDEN' => l10n.errNotAllowed,
+      _ => null,
+    };
 
 String phoneAuthMessage(AppLocalizations l10n, FirebaseAuthException error) => switch (error.code) {
       'invalid-phone-number' => l10n.enterMobile,
