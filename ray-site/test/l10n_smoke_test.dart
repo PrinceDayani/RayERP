@@ -106,13 +106,12 @@ void main() {
     testWidgets('login screen renders in $code', (tester) async {
       await tester.pumpWidget(harness(locale, const LoginScreen()));
       await tester.pumpAndSettle();
-      // Mobile OTP is the default; email + password is one tap away
-      expect(find.text(l10n.mobileNumber), findsOneWidget);
-      expect(find.text(l10n.sendCode), findsOneWidget);
-      await tester.tap(find.text(l10n.usePasswordLogin));
-      await tester.pumpAndSettle();
+      // Email + password only (phone sign-in is turned off), with the way in for new staff
+      expect(find.text(l10n.email), findsOneWidget);
+      expect(find.text(l10n.password), findsOneWidget);
       expect(find.text(l10n.signIn), findsOneWidget);
-      expect(find.text(l10n.usePhoneLogin), findsOneWidget);
+      expect(find.text(l10n.joinButton), findsOneWidget);
+      expect(find.text(l10n.sendCode), findsNothing);
       expect(tester.takeException(), isNull);
     });
 
