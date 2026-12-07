@@ -48,6 +48,8 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       # frontend/.npmrc sets legacy-peer-deps, which npm ci honours
       - run: npm ci
+      # next-env.d.ts and .next/types are generated (and git-ignored); tsc needs them
+      - run: npx next typegen
       - run: npx tsc --noEmit
       - run: npm run build
         env:
