@@ -1,4 +1,4 @@
-import express, { Request } from 'express';
+import express, { NextFunction, Request, Response } from 'express';
 import rateLimit from 'express-rate-limit';
 import { register, login, verifyTwoFactorLogin, loginWithPhone, requestEmailOtp, verifyEmailOtp, getCurrentUser, logout, checkInitialSetup, initialSetup, publicSignup, checkAuth, changePassword, refreshAccessToken, getMySessions, revokeMySession, getUserSessions, revokeUserSession, revokeAllUserSessions, getAllActiveSessions } from '../controllers/authController';
 import { listPendingUsers, approveUser, rejectUser } from '../controllers/userApprovalController';
@@ -98,6 +98,17 @@ const emailOtpAddressLimiter = rateLimit({
   skip: () => process.env.NODE_ENV === 'development',
 });
 
+// Phone sign-in (SMS code and emailed code) is off unless PHONE_LOGIN_ENABLED is 'true'; staff sign in
+// with their email and password.
+const requirePhoneLogin = (req: Request, res: Response, next: NextFunction) => {
+  if (process.env.PHONE_LOGIN_ENABLED === 'true') return next();
+  return res.status(503).json({
+    success: false,
+    code: 'PHONE_LOGIN_DISABLED',
+    message: 'Phone sign-in is turned off. Sign in with your email and password.'
+  });
+};
+
 const generalLimiter = rateLimit({
   windowMs: 10 * 1000, // 10 seconds
   max: 50, // 50 requests per 10 seconds
@@ -113,11 +124,11 @@ router.post('/login', signInAddressLimiter, authLimiter, login);
 // Second login step for accounts with two-factor enabled.
 router.post('/2fa/verify', signInAddressLimiter, authLimiter, verifyTwoFactorLogin);
 // Sign in with a phone number verified by Firebase Phone Auth (SMS OTP)
-router.post('/login/phone', signInAddressLimiter, authLimiter, loginWithPhone);
+router.post('/login/phone', requirePhoneLogin, signInAddressLimiter, authLimiter, loginWithPhone);
 // Email a login code to the account that owns a phone number (SMS fallback)
-router.post('/otp/email/request', emailOtpAddressLimiter, emailOtpLimiter, requestEmailOtp);
+router.post('/otp/email/request', requirePhoneLogin, emailOtpAddressLimiter, emailOtpLimiter, requestEmailOtp);
 // Sign in with the emailed login code
-router.post('/otp/email/verify', signInAddressLimiter, authLimiter, verifyEmailOtp);
+router.post('/otp/email/verify', requirePhoneLogin, signInAddressLimiter, authLimiter, verifyEmailOtp);
 router.post('/logout', generalLimiter, logout);
 router.post('/refresh', generalLimiter, refreshAccessToken);
 

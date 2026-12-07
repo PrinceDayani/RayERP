@@ -10,6 +10,14 @@ export interface ITwoFactor {
   enrolledAt?: Date;
 }
 
+// A Ray Site joining request: the employee picked their name and chose an email, password and
+// phone. Cleared when a reviewer approves or rejects it.
+export interface IJoinClaim {
+  requestedAt: Date;
+  deviceId: string;
+  previousEmail: string;
+}
+
 export interface IUser extends Document {
   _id: mongoose.Types.ObjectId;
   userId?: mongoose.Types.ObjectId;
@@ -26,6 +34,11 @@ export interface IUser extends Document {
   passwordChangedAt?: Date;
   passwordHistory?: string[];
   twoFactor?: ITwoFactor;
+  // The one phone the Ray Site app may sign in from (X-Device-Id); web sign-in is unaffected.
+  boundDeviceId?: string;
+  deviceBoundAt?: Date;
+  joinedAt?: Date;
+  joinClaim?: IJoinClaim;
   createdAt: Date;
   updatedAt: Date;
   comparePassword(candidatePassword: string): Promise<boolean>;
@@ -42,6 +55,15 @@ const twoFactorSchema = new Schema<ITwoFactor>(
     secret: { type: String, select: false },
     recoveryCodes: { type: [String], default: undefined, select: false },
     enrolledAt: { type: Date },
+  },
+  { _id: false }
+);
+
+const joinClaimSchema = new Schema<IJoinClaim>(
+  {
+    requestedAt: { type: Date, required: true },
+    deviceId: { type: String, required: true },
+    previousEmail: { type: String, required: true },
   },
   { _id: false }
 );
@@ -113,12 +135,29 @@ const userSchema = new Schema<IUser>(
       type: twoFactorSchema,
       default: () => ({ enabled: false }),
     },
+    boundDeviceId: {
+      type: String,
+      select: false,
+    },
+    deviceBoundAt: {
+      type: Date,
+    },
+    joinedAt: {
+      type: Date,
+    },
+    joinClaim: {
+      type: joinClaimSchema,
+      select: false,
+    },
   },
   { timestamps: true }
 );
 
 // One account per phone; users without a phone are not indexed.
 userSchema.index({ phone: 1 }, { unique: true, partialFilterExpression: { phone: { $type: 'string' } } });
+// One account per phone handset; accounts without a bound device are not indexed. Always $unset the
+// field rather than writing null, or the second null would collide.
+userSchema.index({ boundDeviceId: 1 }, { unique: true, sparse: true });
 
 // Hash password before saving
 userSchema.pre('save', async function (next) {

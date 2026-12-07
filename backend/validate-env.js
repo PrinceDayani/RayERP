@@ -70,6 +70,11 @@ function validateEnvironment() {
     console.warn('⚠️  FIREBASE_PROJECT_ID not set: SMS sign-in is off (email codes and passwords still work).\n');
   }
 
+  // Optional: the shared joining login for new Ray Site users
+  if (!process.env.JOIN_EMAIL || !process.env.JOIN_PASSWORD) {
+    console.warn('⚠️  JOIN_EMAIL / JOIN_PASSWORD not set: Ray Site joining is off.\n');
+  }
+
   // Optional: SMTP sends the email login code (SMS OTP fallback) and invoices
   if (!process.env.SMTP_USER || !process.env.SMTP_PASS) {
     console.warn('⚠️  SMTP_USER / SMTP_PASS not set: email login codes cannot be sent.\n');

@@ -17,6 +17,7 @@ import { normalizePhone, maskPhone, isDuplicatePhoneError, INVALID_PHONE_MESSAGE
 import { getEffectivePermissions } from '../utils/effectivePermissions';
 import { seedDefaultRoles, ensureRootRole, ensurePendingRole } from '../utils/seedDefaultRoles';
 import { generateDeviceFingerprint, compareFingerprints, isSuspiciousChange } from '../utils/deviceFingerprint';
+import { checkLoginDevice, isOtherDevice } from '../modules/joining/deviceLock';
 import {
   getPolicy,
   isLocked,
@@ -569,8 +570,8 @@ export const login = async (req: Request, res: Response) => {
       });
     }
 
-    // Check if password is correct
-    const isPasswordCorrect = await user.comparePassword(password);
+    // Check if password is correct. A rejected joining claim leaves the account without one.
+    const isPasswordCorrect = !!user.password && (await user.comparePassword(password));
     if (!isPasswordCorrect) {
       const lockedUntil = await registerFailedLogin(user, policy);
       logger.warn(`Invalid password for user: ${email}`);
@@ -594,6 +595,13 @@ export const login = async (req: Request, res: Response) => {
     if (block) {
       logger.warn(`Login blocked (${block.code}) for user: ${email}`);
       return res.status(403).json({ success: false, ...block });
+    }
+
+    // Ray Site phone lock. A two-factor account is bound only after the second factor.
+    const deviceRefusal = await checkLoginDevice(req, user._id.toString(), !user.twoFactor?.enabled);
+    if (deviceRefusal) {
+      logger.warn(`Login refused (${deviceRefusal.body.code}) for user ${user._id}`);
+      return res.status(deviceRefusal.status).json(deviceRefusal.body);
     }
 
     await clearLoginFailures(user);
@@ -689,6 +697,11 @@ export const loginWithPhone = async (req: Request, res: Response) => {
     }
     if (isLocked(user)) {
       return res.status(423).json({ success: false, message: ACCOUNT_LOCKED_MESSAGE, code: 'ACCOUNT_LOCKED', lockedUntil: user.lockedUntil });
+    }
+    const deviceRefusal = await checkLoginDevice(req, user._id.toString(), true);
+    if (deviceRefusal) {
+      logger.warn(`Phone login refused (${deviceRefusal.body.code}) for ${maskPhone(phone)}`);
+      return res.status(deviceRefusal.status).json(deviceRefusal.body);
     }
 
     return await issueSession(req, res, user, 'phone');
@@ -851,6 +864,12 @@ export const verifyTwoFactorLogin = async (req: Request, res: Response) => {
       return res.status(401).json({ success: false, message: 'Invalid verification code' });
     }
 
+    const deviceRefusal = await checkLoginDevice(req, user._id.toString(), true);
+    if (deviceRefusal) {
+      logger.warn(`Two-factor login refused (${deviceRefusal.body.code}) for user ${user._id}`);
+      return res.status(deviceRefusal.status).json(deviceRefusal.body);
+    }
+
     await clearLoginFailures(user);
     return await issueSession(req, res, user, 'two_factor');
   } catch (error: any) {
@@ -901,6 +920,11 @@ export const verifyEmailOtp = async (req: Request, res: Response) => {
     }
     if (isLocked(user)) {
       return res.status(423).json({ success: false, message: ACCOUNT_LOCKED_MESSAGE, code: 'ACCOUNT_LOCKED', lockedUntil: user.lockedUntil });
+    }
+    const deviceRefusal = await checkLoginDevice(req, user._id.toString(), true);
+    if (deviceRefusal) {
+      logger.warn(`Email-code login refused (${deviceRefusal.body.code}) for ${maskPhone(phone)}`);
+      return res.status(deviceRefusal.status).json(deviceRefusal.body);
     }
 
     return await issueSession(req, res, user, 'email_otp');
@@ -1207,6 +1231,17 @@ export const refreshAccessToken = async (req: Request, res: Response) => {
         success: false,
         message: 'Account is not active',
         code: 'ACCOUNT_NOT_ACTIVE'
+      });
+    }
+
+    // The Ray Site app names its phone; a phone other than the bound one is signed out.
+    if (await isOtherDevice(req, user._id.toString())) {
+      await UserSession.deleteOne({ _id: session._id });
+      logger.warn(`Refresh refused for user ${user._id}: request came from a phone other than the bound one`);
+      return res.status(401).json({
+        success: false,
+        message: 'Your account is locked to another phone. Please sign in again.',
+        code: 'DEVICE_LOCKED'
       });
     }
 

@@ -69,10 +69,19 @@ const sendDecisionEmail = async (
   }
 };
 
+// A joining request restores the account's previous email on rejection and binds a phone on approval,
+// which only the joining decision does.
+const JOIN_CLAIM_REFUSAL = {
+  success: false,
+  code: 'JOIN_CLAIM',
+  message: 'This is a Ray Site joining request. Approve or reject it from joining requests.'
+};
+
 // GET /api/auth/pending-users
 export const listPendingUsers = async (req: Request, res: Response) => {
   try {
-    const users = await User.find({ status: 'pending_approval' })
+    // Ray Site joining requests wait in their own queue (/api/auth/join/claims).
+    const users = await User.find({ status: 'pending_approval', joinClaim: null })
       .populate('role', 'name level')
       .select('name email status createdAt')
       .sort({ createdAt: -1 })
@@ -105,7 +114,7 @@ export const approveUser = async (req: Request, res: Response) => {
       return res.status(400).json({ success: false, message: 'A valid role must be specified' });
     }
 
-    const user = await User.findById(id);
+    const user = await User.findById(id).select('+joinClaim');
     if (!user) {
       return res.status(404).json({ success: false, message: 'User not found' });
     }
@@ -114,6 +123,9 @@ export const approveUser = async (req: Request, res: Response) => {
         success: false,
         message: 'This account is not awaiting approval'
       });
+    }
+    if (user.joinClaim) {
+      return res.status(409).json(JOIN_CLAIM_REFUSAL);
     }
 
     const role = await Role.findById(roleId);
@@ -219,7 +231,7 @@ export const rejectUser = async (req: Request, res: Response) => {
       return res.status(400).json({ success: false, message: 'Invalid user id' });
     }
 
-    const user = await User.findById(id);
+    const user = await User.findById(id).select('+joinClaim');
     if (!user) {
       return res.status(404).json({ success: false, message: 'User not found' });
     }
@@ -228,6 +240,9 @@ export const rejectUser = async (req: Request, res: Response) => {
         success: false,
         message: 'This account is not awaiting approval'
       });
+    }
+    if (user.joinClaim) {
+      return res.status(409).json(JOIN_CLAIM_REFUSAL);
     }
 
     const previousStatus = user.status;
