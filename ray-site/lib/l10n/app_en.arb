@@ -1144,5 +1144,6 @@
   "shareErrorLogHint": "Send this to support if the app misbehaves. It holds only app errors.",
   "errorLogEmpty": "No errors recorded on this phone.",
   "joinReportsTo": "Reports to {name}",
-  "@joinReportsTo": {"placeholders": {"name": {"type": "String"}}}
+  "@joinReportsTo": {"placeholders": {"name": {"type": "String"}}},
+  "errDayAlreadyRecorded": "This day is already recorded. Ask your team leader to correct it."
 }

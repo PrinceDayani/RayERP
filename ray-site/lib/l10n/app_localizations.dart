@@ -4191,6 +4191,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Reports to {name}'**
   String joinReportsTo(String name);
+
+  /// No description provided for @errDayAlreadyRecorded.
+  ///
+  /// In en, this message translates to:
+  /// **'This day is already recorded. Ask your team leader to correct it.'**
+  String get errDayAlreadyRecorded;
 }
 
 class _AppLocalizationsDelegate

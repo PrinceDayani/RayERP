@@ -2404,4 +2404,8 @@ class AppLocalizationsEn extends AppLocalizations {
   String joinReportsTo(String name) {
     return 'Reports to $name';
   }
+
+  @override
+  String get errDayAlreadyRecorded =>
+      'This day is already recorded. Ask your team leader to correct it.';
 }

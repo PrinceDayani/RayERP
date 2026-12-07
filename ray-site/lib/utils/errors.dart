@@ -52,6 +52,7 @@ String? _codeMessage(AppLocalizations l10n, String? code) => switch (code) {
       'EMAIL_IN_USE' => l10n.errEmailInUse,
       'DEVICE_IN_USE' => l10n.errDeviceInUse,
       'DEVICE_LOCKED' => l10n.errDeviceLocked,
+      'DAY_ALREADY_RECORDED' => l10n.errDayAlreadyRecorded,
       'ACCOUNT_PENDING_APPROVAL' => l10n.errAccountPending,
       'JOIN_TOKEN_INVALID' => l10n.joinSessionEnded,
       'EMPLOYEE_INVALID' || 'EMPLOYEE_NOT_FOUND' => l10n.errEmployeeNotFound,

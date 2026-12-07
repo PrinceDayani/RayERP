@@ -2394,4 +2394,8 @@ class AppLocalizationsGu extends AppLocalizations {
   String joinReportsTo(String name) {
     return '$name ને રિપોર્ટ કરે છે';
   }
+
+  @override
+  String get errDayAlreadyRecorded =>
+      'આ દિવસ પહેલેથી નોંધાયેલો છે. તેને સુધારવા માટે તમારા ટીમ લીડરને કહો.';
 }

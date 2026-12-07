@@ -2401,4 +2401,8 @@ class AppLocalizationsHi extends AppLocalizations {
   String joinReportsTo(String name) {
     return '$name को रिपोर्ट करते हैं';
   }
+
+  @override
+  String get errDayAlreadyRecorded =>
+      'यह दिन पहले से दर्ज है। इसे सही करवाने के लिए अपने टीम लीडर से कहें।';
 }

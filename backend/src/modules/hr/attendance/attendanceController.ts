@@ -894,7 +894,37 @@ export const requestAttendance = async (req: Request, res: Response) => {
     });
     
     if (existingAttendance) {
-      return res.status(400).json({ message: 'Attendance already exists for this date' });
+      // A person may correct their own day when the check-out is missing (forgot to check out) or
+      // the day was rejected; the correction goes to approval like any request. Other recorded days
+      // are corrected by the team leader.
+      const missingCheckOut = !existingAttendance.checkOut;
+      const rejected = existingAttendance.approvalStatus === 'rejected';
+      if (!resolved.self || (!missingCheckOut && !rejected)) {
+        return res.status(409).json({
+          message: 'This day is already recorded. Ask your team leader to correct it.',
+          code: 'DAY_ALREADY_RECORDED'
+        });
+      }
+      // A missing check-out keeps the GPS check-in; a rejected day takes both requested times
+      const correctedIn = missingCheckOut && !rejected ? existingAttendance.checkIn : new Date(checkIn);
+      const correctedOut = checkOut ? new Date(checkOut) : undefined;
+      if (isNaN(correctedIn.getTime()) || !correctedOut || isNaN(correctedOut.getTime()) || correctedOut <= correctedIn) {
+        return res.status(400).json({ message: 'Give a check-out time after the check-in time' });
+      }
+      existingAttendance.checkIn = correctedIn;
+      existingAttendance.checkOut = correctedOut;
+      existingAttendance.totalHours = Math.max(0, (correctedOut.getTime() - correctedIn.getTime()) / (1000 * 60 * 60) - (existingAttendance.breakTime || 0) / 60);
+      if (rejected && status) existingAttendance.status = status;
+      existingAttendance.notes = typeof notes === 'string' ? notes.slice(0, 1000) : existingAttendance.notes;
+      existingAttendance.isManualEntry = true;
+      existingAttendance.approvalStatus = 'pending';
+      existingAttendance.approvedBy = undefined;
+      existingAttendance.approvedDate = undefined;
+      existingAttendance.rejectionReason = undefined;
+      existingAttendance.requestedBy = new mongoose.Types.ObjectId(employee);
+      await existingAttendance.save();
+      logger.info('Attendance correction requested', { attendanceId: String(existingAttendance._id), missingCheckOut, rejected });
+      return res.json({ message: 'Correction sent for approval', attendance: existingAttendance });
     }
     
     const checkInTime = new Date(checkIn);
