@@ -2389,4 +2389,19 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get errInvalidReason => 'Check the reason and try again.';
+
+  @override
+  String get shareErrorLog => 'Share error log';
+
+  @override
+  String get shareErrorLogHint =>
+      'Send this to support if the app misbehaves. It holds only app errors.';
+
+  @override
+  String get errorLogEmpty => 'No errors recorded on this phone.';
+
+  @override
+  String joinReportsTo(String name) {
+    return 'Reports to $name';
+  }
 }

@@ -444,7 +444,7 @@ class _JoinScreenState extends State<JoinScreen> {
   }
 }
 
-/// Name, designation and the last digits of the phone HR has for them.
+/// Name, designation, the last digits of the phone HR has for them, and their reporting authority.
 class _PersonSummary extends StatelessWidget {
   const _PersonSummary({required this.person});
 
@@ -468,6 +468,7 @@ class _PersonSummary extends StatelessWidget {
               Text(person.name, style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
               if (person.designation.isNotEmpty) Text(person.designation, style: theme.textTheme.bodyMedium),
               Text(phone == null ? l10n.joinNoPhone : l10n.joinPhoneEnding(phone), style: muted),
+              if (person.reportsTo != null) Text(l10n.joinReportsTo(person.reportsTo!), style: muted),
             ],
           ),
         ),

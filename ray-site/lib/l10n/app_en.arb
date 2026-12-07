@@ -1139,5 +1139,10 @@
   "errDeviceIdInvalid": "This phone could not be identified. Close the app, open it again and try again.",
   "errAlreadyClaimed": "Someone has already joined with this name. Ask your team leader.",
   "errClaimDecided": "Someone has already dealt with this joiner.",
-  "errInvalidReason": "Check the reason and try again."
+  "errInvalidReason": "Check the reason and try again.",
+  "shareErrorLog": "Share error log",
+  "shareErrorLogHint": "Send this to support if the app misbehaves. It holds only app errors.",
+  "errorLogEmpty": "No errors recorded on this phone.",
+  "joinReportsTo": "Reports to {name}",
+  "@joinReportsTo": {"placeholders": {"name": {"type": "String"}}}
 }

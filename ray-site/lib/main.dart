@@ -13,6 +13,7 @@ import 'services/account_service.dart';
 import 'services/api_client.dart';
 import 'services/attendance_service.dart';
 import 'services/camera_recovery.dart';
+import 'services/error_log.dart';
 import 'services/join_service.dart';
 import 'services/leave_service.dart';
 import 'services/location_service.dart';
@@ -29,13 +30,15 @@ import 'utils/device_fingerprint.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  // No crash-reporting service: uncaught errors are printed in debug builds and otherwise kept
-  // from closing the app.
+  // No crash-reporting service: uncaught errors go to an on-phone log (Profile > Share error log)
+  // and are printed in debug builds; they never close the app.
   FlutterError.onError = (details) {
     if (kDebugMode) FlutterError.dumpErrorToConsole(details);
+    unawaited(ErrorLog.record(details.exception, details.stack));
   };
   PlatformDispatcher.instance.onError = (error, stack) {
     if (kDebugMode) debugPrint('Uncaught error: $error\n$stack');
+    unawaited(ErrorLog.record(error, stack));
     return true;
   };
 

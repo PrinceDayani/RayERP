@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 
@@ -29,6 +30,7 @@ class HomeShell extends StatefulWidget {
 class _HomeShellState extends State<HomeShell> {
   late final AppScope _scope = AppScope.of(context);
   late final AppLifecycleListener _lifecycle;
+  StreamSubscription<List<ConnectivityResult>>? _connectivity;
   Timer? _retryTimer;
   MyRole _role = MyRole.unknown;
   String _tab = 'today';
@@ -37,12 +39,17 @@ class _HomeShellState extends State<HomeShell> {
   void initState() {
     super.initState();
     _lifecycle = AppLifecycleListener(onResume: _onResume);
+    // Back in coverage: send what waited offline without waiting for the backoff or a resume
+    _connectivity = Connectivity().onConnectivityChanged.listen((results) {
+      if (results.any((r) => r != ConnectivityResult.none)) _syncOffline(force: true);
+    });
     _start();
   }
 
   @override
   void dispose() {
     _retryTimer?.cancel();
+    _connectivity?.cancel();
     _lifecycle.dispose();
     _scope.notifications.stop();
     super.dispose();

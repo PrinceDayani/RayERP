@@ -13,13 +13,23 @@ class JoinPerson {
   /// Null when HR has no phone for them.
   final String? phoneLast4;
 
-  const JoinPerson({required this.employeeId, required this.name, required this.designation, this.phoneLast4});
+  /// Name of their reporting authority, so the person can confirm they picked themselves.
+  final String? reportsTo;
+
+  const JoinPerson({
+    required this.employeeId,
+    required this.name,
+    required this.designation,
+    this.phoneLast4,
+    this.reportsTo,
+  });
 
   factory JoinPerson.fromJson(Map<String, dynamic> json) => JoinPerson(
         employeeId: json['employeeId'].toString(),
         name: (json['name'] ?? '').toString(),
         designation: (json['designation'] ?? '').toString(),
         phoneLast4: json['phoneLast4'] as String?,
+        reportsTo: json['reportsTo'] is String && (json['reportsTo'] as String).isNotEmpty ? json['reportsTo'] as String : null,
       );
 }
 

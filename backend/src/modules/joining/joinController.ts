@@ -155,7 +155,22 @@ export const searchPeople = async (req: Request, res: Response) => {
       { $match: claimableFilter('account.') },
       { $sort: { firstName: 1, lastName: 1 } },
       { $limit: PEOPLE_LIMIT },
-      { $project: { firstName: 1, lastName: 1, position: 1, designation: 1, jobTitle: 1, phone: 1, accountPhone: '$account.phone' } }
+      // The reporting authority's name helps the person confirm they picked themselves
+      {
+        $lookup: {
+          from: Employee.collection.collectionName,
+          localField: 'manager',
+          foreignField: '_id',
+          pipeline: [{ $project: { firstName: 1, lastName: 1 } }],
+          as: 'reportsTo'
+        }
+      },
+      {
+        $project: {
+          firstName: 1, lastName: 1, position: 1, designation: 1, jobTitle: 1, phone: 1,
+          accountPhone: '$account.phone', reportsTo: { $first: '$reportsTo' }
+        }
+      }
     ]);
 
     return res.status(200).json({
@@ -164,7 +179,8 @@ export const searchPeople = async (req: Request, res: Response) => {
         employeeId: String(row._id),
         name: fullName(row),
         designation: designationOf(row),
-        phoneLast4: lastFourDigits(row.accountPhone) ?? lastFourDigits(row.phone)
+        phoneLast4: lastFourDigits(row.accountPhone) ?? lastFourDigits(row.phone),
+        reportsTo: row.reportsTo ? fullName(row.reportsTo) : null
       }))
     });
   } catch (error: any) {

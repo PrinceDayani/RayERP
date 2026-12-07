@@ -4,6 +4,7 @@ import '../app_scope.dart';
 import '../l10n/l10n.dart';
 import '../models/role.dart';
 import '../services/account_service.dart' show WrongPasswordException;
+import '../services/error_log.dart';
 import '../services/settings.dart';
 import '../utils/errors.dart';
 import '../widgets/attendance_widgets.dart';
@@ -169,6 +170,21 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     label: Text(settings.checkinTime.format(context)),
                   ),
                 ),
+              const Divider(height: 32),
+
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.bug_report_outlined),
+                title: Text(l10n.shareErrorLog),
+                subtitle: Text(l10n.shareErrorLogHint),
+                onTap: () async {
+                  try {
+                    if (!await ErrorLog.share()) AppScope.showMessage(l10n.errorLogEmpty);
+                  } on Object catch (e) {
+                    AppScope.showMessage(describeError(l10n, e));
+                  }
+                },
+              ),
               const Divider(height: 32),
 
               Text(l10n.changePassword, style: theme.textTheme.titleMedium),

@@ -2379,4 +2379,19 @@ class AppLocalizationsGu extends AppLocalizations {
 
   @override
   String get errInvalidReason => 'કારણ તપાસો અને ફરી પ્રયાસ કરો.';
+
+  @override
+  String get shareErrorLog => 'એરર લોગ મોકલો';
+
+  @override
+  String get shareErrorLogHint =>
+      'ઍપમાં ખામી આવે તો આ સપોર્ટને મોકલો. તેમાં ફક્ત ઍપની ભૂલો હોય છે.';
+
+  @override
+  String get errorLogEmpty => 'આ ફોન પર કોઈ ભૂલ નોંધાઈ નથી.';
+
+  @override
+  String joinReportsTo(String name) {
+    return '$name ને રિપોર્ટ કરે છે';
+  }
 }

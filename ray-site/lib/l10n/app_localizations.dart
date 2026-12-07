@@ -4167,6 +4167,30 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Check the reason and try again.'**
   String get errInvalidReason;
+
+  /// No description provided for @shareErrorLog.
+  ///
+  /// In en, this message translates to:
+  /// **'Share error log'**
+  String get shareErrorLog;
+
+  /// No description provided for @shareErrorLogHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Send this to support if the app misbehaves. It holds only app errors.'**
+  String get shareErrorLogHint;
+
+  /// No description provided for @errorLogEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No errors recorded on this phone.'**
+  String get errorLogEmpty;
+
+  /// No description provided for @joinReportsTo.
+  ///
+  /// In en, this message translates to:
+  /// **'Reports to {name}'**
+  String joinReportsTo(String name);
 }
 
 class _AppLocalizationsDelegate

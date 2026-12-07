@@ -2386,4 +2386,19 @@ class AppLocalizationsHi extends AppLocalizations {
 
   @override
   String get errInvalidReason => 'कारण जाँचें और फिर से कोशिश करें।';
+
+  @override
+  String get shareErrorLog => 'एरर लॉग भेजें';
+
+  @override
+  String get shareErrorLogHint =>
+      'ऐप में गड़बड़ी हो तो इसे सपोर्ट को भेजें। इसमें केवल ऐप की गड़बड़ियाँ होती हैं।';
+
+  @override
+  String get errorLogEmpty => 'इस फ़ोन पर कोई गड़बड़ी दर्ज नहीं है।';
+
+  @override
+  String joinReportsTo(String name) {
+    return '$name को रिपोर्ट करते हैं';
+  }
 }
