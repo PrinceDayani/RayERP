@@ -2,8 +2,10 @@ import { Request } from 'express';
 import User from '../../models/User';
 import { logger } from '../../utils/logger';
 
-// The Ray Site app sends a stable per-install id in this header on every request; the web never does.
+// The Ray Site app sends the phone's id in this header on every request; the web never does.
 export const DEVICE_HEADER = 'X-Device-Id';
+// App 1.1.4+ also sends the random per-install id that earlier versions used, when the phone has one.
+const PREVIOUS_DEVICE_HEADER = 'X-Previous-Device-Id';
 export const DEVICE_ID_PATTERN = /^[A-Za-z0-9_-]{16,64}$/;
 
 export interface DeviceRefusal {
@@ -25,6 +27,38 @@ export const requestDeviceId = (req: Request): string | undefined => {
   return typeof value === 'string' ? value.trim() : undefined;
 };
 
+/** The random id an earlier app version made on this phone, when the app sends one. */
+export const requestPreviousDeviceId = (req: Request): string | undefined => {
+  const value = req.get(PREVIOUS_DEVICE_HEADER)?.trim();
+  return value && DEVICE_ID_PATTERN.test(value) ? value : undefined;
+};
+
+/**
+ * An account locked to the random id an earlier app version made is moved to the phone's stable id,
+ * when the same request proves it holds that old id. True when the account is now on `deviceId`.
+ */
+const moveToStableId = async (req: Request, userId: string, boundDeviceId: string, deviceId: string): Promise<boolean> => {
+  const previous = requestPreviousDeviceId(req);
+  if (!previous || previous !== boundDeviceId) return false;
+  try {
+    const result = await User.updateOne(
+      { _id: userId, boundDeviceId: previous },
+      { $set: { boundDeviceId: deviceId, deviceBoundAt: new Date() } }
+    );
+    if (result.modifiedCount === 0) {
+      // A concurrent request moved it first.
+      const current = await User.findById(userId).select('+boundDeviceId').lean();
+      return current?.boundDeviceId === deviceId;
+    }
+  } catch (error: any) {
+    // The stable id is already bound to another account.
+    if (error?.code === 11000) return false;
+    throw error;
+  }
+  logger.info(`Phone lock for user ${userId} moved to the phone's stable id`);
+  return true;
+};
+
 /**
  * Device lock for password sign-in. Without the X-Device-Id header nothing is checked. With it:
  * the id must be well formed, must not be bound to another account, and must match this account's
@@ -44,7 +78,8 @@ export const checkLoginDevice = async (req: Request, userId: string, bind: boole
   ]);
   if (owner) return refusal(403, 'DEVICE_IN_USE', DEVICE_IN_USE_MESSAGE);
   if (user?.boundDeviceId) {
-    return user.boundDeviceId === deviceId ? null : refusal(403, 'DEVICE_LOCKED', DEVICE_LOCKED_MESSAGE);
+    if (user.boundDeviceId === deviceId || (await moveToStableId(req, userId, user.boundDeviceId, deviceId))) return null;
+    return refusal(403, 'DEVICE_LOCKED', DEVICE_LOCKED_MESSAGE);
   }
   if (!bind) return null;
 
@@ -71,5 +106,6 @@ export const isOtherDevice = async (req: Request, userId: string): Promise<boole
   const deviceId = requestDeviceId(req);
   if (deviceId === undefined) return false;
   const user = await User.findById(userId).select('+boundDeviceId').lean();
-  return !!user?.boundDeviceId && user.boundDeviceId !== deviceId;
+  if (!user?.boundDeviceId || user.boundDeviceId === deviceId) return false;
+  return !(await moveToStableId(req, userId, user.boundDeviceId, deviceId));
 };

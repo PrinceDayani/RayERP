@@ -91,7 +91,7 @@ Bump `version` in `pubspec.yaml` (the `+N` build number) for every APK you hand 
 | Endpoint | Purpose |
 | --- | --- |
 | `POST /auth/login`, `POST /auth/refresh`, `POST /auth/logout` | Session (refresh token sent as the `refreshToken` cookie) |
-| `POST /auth/join/start`, `GET /auth/join/people?q`, `POST /auth/join/claim` | Joining: shared joining login, find your name, set your own login (`X-Device-Id` on every request locks the account to the phone) |
+| `POST /auth/join/start`, `GET /auth/join/people?q`, `POST /auth/join/claim` | Joining: shared joining login, find your name, set your own login (`X-Device-Id` on every request locks the account to the phone; it comes from ANDROID_ID, so reinstalling the app keeps it) |
 | `GET /csrf/token`, `PUT /auth/change-password` | Change password |
 | `GET /attendance/me?startDate&endDate` | Own records with locations, plus the server's attendance day |
 | `POST /attendance/checkin`, `POST /attendance/checkout` | `{ location, capturedAt? }`; employee resolved from the session |

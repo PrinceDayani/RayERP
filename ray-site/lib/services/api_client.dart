@@ -63,7 +63,7 @@ class ApiClient {
           'Accept': 'application/json',
           'User-Agent': userAgent,
           'x-fingerprint': DeviceFingerprint.generate(),
-          'X-Device-Id': DeviceId.value,
+          ...DeviceId.headers,
           'Authorization': 'Bearer ${_session.token ?? ''}',
           ...?headers,
         })
@@ -248,7 +248,7 @@ class ApiClient {
         'Accept': 'application/json',
         'User-Agent': userAgent,
         'x-fingerprint': DeviceFingerprint.generate(),
-        'X-Device-Id': DeviceId.value,
+        ...DeviceId.headers,
       };
 
   static dynamic _decode(http.Response res) {

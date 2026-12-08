@@ -10,7 +10,7 @@ import { inScope, isApprover, loadViewer, notifyUsers, reviewerUserIdsFor, scope
 import { isAdmin } from '../../utils/effectivePermissions';
 import { escapeRegex } from '../../utils/helpers';
 import { logger } from '../../utils/logger';
-import { DEVICE_ID_PATTERN, DEVICE_IN_USE_MESSAGE } from './deviceLock';
+import { DEVICE_ID_PATTERN, DEVICE_IN_USE_MESSAGE, requestPreviousDeviceId } from './deviceLock';
 
 // Ray Site joining: a new starter signs in with the shared joining login (JOIN_EMAIL / JOIN_PASSWORD),
 // picks their name from the staff list, and chooses their own email, password and phone. The account
@@ -249,9 +249,11 @@ export const claimEmployee = async (req: Request, res: Response) => {
     if (emailTaken) {
       return fail(res, 409, 'EMAIL_IN_USE', 'This email is already used by another account.');
     }
+    // A phone still known to the server by its earlier random id is the same phone.
+    const phoneIds = [deviceId, requestPreviousDeviceId(req)].filter((id): id is string => !!id);
     const deviceTaken = await User.exists({
       _id: { $ne: user._id },
-      $or: [{ boundDeviceId: deviceId }, { 'joinClaim.deviceId': deviceId }]
+      $or: [{ boundDeviceId: { $in: phoneIds } }, { 'joinClaim.deviceId': { $in: phoneIds } }]
     });
     if (deviceTaken) {
       return fail(res, 409, 'DEVICE_IN_USE', DEVICE_IN_USE_MESSAGE);
