@@ -223,6 +223,8 @@ JournalEntrySchema.index({ entryNumber: 1 });
 JournalEntrySchema.index({ status: 1, entryDate: 1 });
 JournalEntrySchema.index({ periodYear: 1, periodMonth: 1 });
 JournalEntrySchema.index({ isRecurring: 1, nextRecurringDate: 1 });
+// Project cost to date and earned value (contracts progress) read lines by project
+JournalEntrySchema.index({ 'lines.project': 1, entryDate: 1 });
 
 // Auto-create Ledger entries when JournalEntry is posted
 JournalEntrySchema.post('save', async function(doc: IJournalEntry) {

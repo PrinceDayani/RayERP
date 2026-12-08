@@ -61,13 +61,20 @@ export const getSystemAccountId = async (key: SystemAccountKey, session?: Client
   const cached = accountIdCache.get(key);
   if (cached) return cached;
   const spec = SYSTEM_ACCOUNTS[key];
+  // Read outside any transaction: an account that is already committed is safe to remember
+  const existing = await ChartOfAccount.findOne({ code: spec.code }).select('_id').lean();
+  if (existing) {
+    accountIdCache.set(key, existing._id as Types.ObjectId);
+    return existing._id as Types.ObjectId;
+  }
   // Upsert keyed on the unique code, so two first uses at once still yield one account
   const account = await ChartOfAccount.findOneAndUpdate(
     { code: spec.code },
     { $setOnInsert: { code: spec.code, name: spec.name, type: spec.type, isGroup: false, isActive: true, allowPosting: true } },
     { upsert: true, new: true, session }
   ).select('_id');
-  accountIdCache.set(key, account!._id as Types.ObjectId);
+  // Created inside a transaction, it exists only if that commits; a later lookup caches it then
+  if (!session) accountIdCache.set(key, account!._id as Types.ObjectId);
   return account!._id as Types.ObjectId;
 };
 
