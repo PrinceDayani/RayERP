@@ -49,7 +49,7 @@ export const sendInApp = async (userId: string, msg: OutgoingMessage): Promise<C
       userId,
       actionUrl: msg.link,
       metadata
-    });
+    }, { push: false });
   } catch (error: any) {
     logger.warn('In-app notification saved but not pushed live', { userId, message: error?.message });
   }

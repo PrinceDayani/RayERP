@@ -656,7 +656,11 @@ export const initializePermissions = async () => {
     { name: 'dashboard.view', description: 'View dashboard', category: 'System Administration' },
     { name: 'dashboard.overview', description: 'View the company-wide dashboard overview, including financials', category: 'System Administration' },
     { name: 'data.export', description: 'Export data', category: 'System Administration' },
-    { name: 'data.import', description: 'Import workbook data', category: 'System Administration' }
+    { name: 'data.import', description: 'Import workbook data', category: 'System Administration' },
+
+    // Site operations
+    { name: 'compliance.view', description: 'View the guarantees, insurance and statutory documents register', category: 'Compliance' },
+    { name: 'compliance.manage', description: 'Add, renew and close compliance documents; receive expiry alerts', category: 'Compliance' }
   ];
 
   try {

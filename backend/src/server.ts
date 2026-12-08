@@ -401,6 +401,14 @@ async function initializeRealTimeSystems() {
       logger.error('Backup scheduler could not be started', { message: err.message });
     }
 
+    // Compliance expiry alerts, daily; a job lock keeps it to one instance
+    try {
+      const { startComplianceJobs } = await import('./modules/compliance/complianceJobs');
+      startComplianceJobs();
+    } catch (err) {
+      logger.error('Compliance jobs could not be started', { message: err.message });
+    }
+
     logger.info('✅ Real-time systems initialized');
     logger.info('✅ Budget cron jobs started');
     logger.info('✅ Audit log cleanup initialized');

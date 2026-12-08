@@ -1,15 +1,16 @@
 import { Request, Response } from 'express';
 import NotificationPreference, { INotificationPreference } from './NotificationPreference';
-import DeviceToken, { DEVICE_PLATFORMS, DevicePlatform } from './DeviceToken';
+import User from '../../models/User';
 import { channelAvailability, resolveSwitches, sendTestMessage } from './deliveryService';
 import { DELIVERY_CHANNELS, DeliveryChannel, NOTIFICATION_CATEGORIES, NotificationCategory, OPTIONAL_CHANNELS, OptionalChannel } from './notificationTypes';
 import { getCompanyName } from '../organization/profile/profileService';
 import { logger } from '../../utils/logger';
 
-// Oldest registrations beyond this are dropped when a user registers another device.
-const MAX_DEVICES_PER_USER = 20;
-// FCM registration tokens are opaque strings of about 150-300 characters.
-const TOKEN_PATTERN = /^[A-Za-z0-9_:\-.]{20,4096}$/;
+// Phones the Ray Site app registered for push (POST /api/push/token)
+const phonesRegistered = async (userId: unknown): Promise<number> => {
+  const user = await User.findById(userId).select('+pushTokens').lean();
+  return user?.pushTokens?.length ?? 0;
+};
 
 const preferenceView = (pref: Pick<INotificationPreference, 'categories'> | null, req: Request, devices: number) => ({
   categories: Object.fromEntries(
@@ -25,7 +26,7 @@ export const getPreferences = async (req: Request, res: Response) => {
   try {
     const [pref, devices] = await Promise.all([
       NotificationPreference.findOne({ user: req.user._id }).select('categories').lean(),
-      DeviceToken.countDocuments({ user: req.user._id })
+      phonesRegistered(req.user._id)
     ]);
     res.json({ success: true, data: preferenceView(pref as any, req, devices) });
   } catch (error: any) {
@@ -69,59 +70,13 @@ export const updatePreferences = async (req: Request, res: Response) => {
         { $set: set },
         { upsert: true, new: true, runValidators: true }
       ).select('categories').lean(),
-      DeviceToken.countDocuments({ user: req.user._id })
+      phonesRegistered(req.user._id)
     ]);
     logger.info('Notification preferences updated', { userId: req.user._id.toString(), changes: Object.keys(set!).length });
     res.json({ success: true, data: preferenceView(pref as any, req, devices) });
   } catch (error: any) {
     logger.error('Update notification preferences error', { message: error?.message });
     res.status(500).json({ success: false, message: 'Error saving notification preferences' });
-  }
-};
-
-// Registers (or refreshes) this device's FCM token for the current user.
-export const registerDevice = async (req: Request, res: Response) => {
-  try {
-    const token = typeof req.body?.token === 'string' ? req.body.token.trim() : '';
-    const platform = req.body?.platform as DevicePlatform;
-    if (!TOKEN_PATTERN.test(token)) return res.status(400).json({ success: false, message: 'token is not a valid push token' });
-    if (!DEVICE_PLATFORMS.includes(platform)) {
-      return res.status(400).json({ success: false, message: `platform must be one of ${DEVICE_PLATFORMS.join(', ')}` });
-    }
-
-    await DeviceToken.findOneAndUpdate(
-      { token },
-      { $set: { user: req.user._id, platform, lastSeenAt: new Date() } },
-      { upsert: true }
-    );
-
-    const surplus = await DeviceToken.find({ user: req.user._id })
-      .sort({ lastSeenAt: -1 })
-      .skip(MAX_DEVICES_PER_USER)
-      .select('_id')
-      .lean();
-    if (surplus.length > 0) await DeviceToken.deleteMany({ _id: { $in: surplus.map(d => d._id) } });
-
-    logger.info('Push device registered', { userId: req.user._id.toString(), platform });
-    res.status(201).json({ success: true, message: 'Device registered' });
-  } catch (error: any) {
-    logger.error('Register push device error', { message: error?.message });
-    res.status(500).json({ success: false, message: 'Error registering device' });
-  }
-};
-
-// Removes one of the current user's FCM tokens (sign-out on that device).
-export const unregisterDevice = async (req: Request, res: Response) => {
-  try {
-    const token = typeof req.body?.token === 'string' ? req.body.token.trim() : '';
-    if (!TOKEN_PATTERN.test(token)) return res.status(400).json({ success: false, message: 'token is not a valid push token' });
-    const { deletedCount } = await DeviceToken.deleteOne({ token, user: req.user._id });
-    if (!deletedCount) return res.status(404).json({ success: false, message: 'Device not registered' });
-    logger.info('Push device unregistered', { userId: req.user._id.toString() });
-    res.json({ success: true, message: 'Device unregistered' });
-  } catch (error: any) {
-    logger.error('Unregister push device error', { message: error?.message });
-    res.status(500).json({ success: false, message: 'Error unregistering device' });
   }
 };
 

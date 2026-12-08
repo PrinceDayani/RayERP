@@ -18,6 +18,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import ProfileSettings from '@/components/settings/ProfileSettings';
 import NotificationSettings from '@/components/settings/NotificationSettings';
+import NotificationChannels from '@/components/settings/NotificationChannels';
 import AppearanceSettings from '@/components/settings/AppearanceSettings';
 import SecuritySettings from '@/components/settings/SecuritySettings';
 import HierarchySettings from '@/components/settings/HierarchySettings';
@@ -82,7 +83,12 @@ const TABS: TabDefinition[] = [
     icon: Bell,
     description: 'Choose what you are told about and how',
     keywords: ['email', 'push', 'sound', 'alerts', 'reports', 'reminders', 'digest'],
-    render: () => <NotificationSettings />,
+    render: () => (
+      <div className="space-y-6">
+        <NotificationSettings />
+        <NotificationChannels />
+      </div>
+    ),
     bare: true
   },
   {

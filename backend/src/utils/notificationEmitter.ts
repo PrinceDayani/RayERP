@@ -82,8 +82,9 @@ export class NotificationEmitter {
     logger.info(`Root notification sent: ${notification.title}`);
   }
 
-  // Send notification to users in a specific room
-  static sendToRoom(room: string, notification: NotificationData) {
+  // Send notification to users in a specific room. A one-user room also pushes to that user's phones,
+  // unless options.push is false: the delivery service sends push itself, by the user's preferences.
+  static sendToRoom(room: string, notification: NotificationData, options: { push?: boolean } = {}) {
     const notificationWithId = {
       id: notification.id || `notif-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
       ...notification,
@@ -93,7 +94,7 @@ export class NotificationEmitter {
 
     io.to(room).emit('notification:received', notificationWithId);
     const userId = room.match(USER_ROOM)?.[1];
-    if (userId) void sendPush(userId, { ...notification, notificationId: notification.id });
+    if (userId && options.push !== false) void sendPush(userId, { ...notification, notificationId: notification.id });
     logger.info(`Notification sent to room ${room}: ${notification.title}`);
   }
 

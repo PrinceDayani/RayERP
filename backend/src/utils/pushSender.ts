@@ -41,6 +41,12 @@ const pushApp = (): App | null => {
   return app;
 };
 
+/** True when FIREBASE_SERVICE_ACCOUNT holds a usable key. */
+export const pushEnabled = (): boolean => pushApp() !== null;
+
+/** What happened to one push: off (not configured), no-devices, sent to at least one phone, or failed. */
+export type PushOutcome = 'off' | 'no-devices' | 'sent' | 'failed';
+
 /** One line at startup saying whether push notifications are on. */
 export const logPushStatus = (): void => {
   if (!process.env.FIREBASE_SERVICE_ACCOUNT) {
@@ -53,13 +59,13 @@ export const logPushStatus = (): void => {
 const clip = (text: string, max: number): string => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
 
 /** Sends the notification to every phone registered by the user. Never throws; tokens are never logged. */
-export const sendPush = async (userId: string, notice: PushNotice): Promise<void> => {
+export const sendPush = async (userId: string, notice: PushNotice): Promise<PushOutcome> => {
   const push = pushApp();
-  if (!push) return;
+  if (!push) return 'off';
   try {
     const user = await User.findById(userId).select('+pushTokens').lean();
     const tokens = (user?.pushTokens ?? []).map(entry => entry.token);
-    if (!tokens.length) return;
+    if (!tokens.length) return 'no-devices';
 
     const metadata = notice.metadata && typeof notice.metadata === 'object' ? notice.metadata : {};
     const data: Record<string, string> = {};
@@ -94,7 +100,9 @@ export const sendPush = async (userId: string, notice: PushNotice): Promise<void
       const codes = [...new Set(result.responses.map(r => r.error?.code).filter(code => code && !DEAD_TOKEN_CODES.has(code)))];
       logger.warn('Push notification not delivered to some phones', { userId, failed: otherFailures, codes });
     }
+    return result.successCount > 0 ? 'sent' : 'failed';
   } catch (error: any) {
     logger.error('Push notification could not be sent', { userId, code: error?.code, message: error?.message });
+    return 'failed';
   }
 };
