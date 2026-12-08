@@ -685,6 +685,7 @@
   "errorLogEmpty": "આ ફોન પર કોઈ ભૂલ નોંધાઈ નથી.",
   "joinReportsTo": "{name} ને રિપોર્ટ કરે છે",
   "errDayAlreadyRecorded": "આ દિવસ પહેલેથી નોંધાયેલો છે. તેને સુધારવા માટે તમારા ટીમ લીડરને કહો.",
+  "errPayrollLocked": "આ મહિનાનો પેરોલ મંજૂર થઈ ગયો છે. તેને બદલવા માટે HRને કહો.",
   "appUpdateTitle": "અપડેટ ઉપલબ્ધ છે",
   "appUpdateReady": "Ray Site નું વર્ઝન {version} તૈયાર છે.",
   "appUpdateNow": "અપડેટ કરો",

@@ -22,9 +22,10 @@ import {
   userIdForEmployee
 } from '../../../services/hierarchyService';
 import { awayOn } from '../leave/availability';
+import { isPayrollLocked, isPayrollLockedForRange } from '../payroll/payrollLock';
 import { isAdmin } from '../../../utils/effectivePermissions';
 import { logger } from '../../../utils/logger';
-import { addZonedDays, parseZonedDay, startOfZonedDay, zonedTimeToUtc } from '../../../utils/timezoneHelper';
+import { addZonedDays, appTimezone, parseZonedDay, startOfZonedDay, zonedTimeToUtc } from '../../../utils/timezoneHelper';
 import { arrivalStatus, dayKey, isHalfDay, resolveRulesForEmployee } from '../../organization/workSchedule/scheduleService';
 // Socket will be imported dynamically to avoid circular dependency
 
@@ -252,6 +253,37 @@ const employeeFilterFor = (scope: Scope, raw: unknown): EmployeeFilter => {
 // management) work variable site hours and are never marked late.
 const arrivalStatusFor = async (employeeId: string, arrival: Date): Promise<'present' | 'late'> =>
   (await hasFlexibleHours(employeeId)) ? 'present' : arrivalStatus(await resolveRulesForEmployee(employeeId), arrival);
+
+// Midnight in APP_TIMEZONE on the first day of the month after `day`.
+const nextMonthStart = (day: Date): Date => {
+  const [year, month] = dayKey(day).split('-').map(Number);
+  return zonedTimeToUtc(year, month + 1, 1);
+};
+
+// Once an employee's payslip for a month is approved, posted or paid, that month's attendance and
+// leave stay as they are. When `day` (or any day from `day` to `to`) is in such a month, replies 409
+// PAYROLL_LOCKED naming the month and returns true. Leave uses this for its date range.
+export const refuseIfPayrollLocked = async (
+  res: Response,
+  employeeId: mongoose.Types.ObjectId | string,
+  day: Date,
+  to?: Date
+): Promise<boolean> => {
+  const locked = to ? await isPayrollLockedForRange(employeeId, day, to) : await isPayrollLocked(employeeId, day);
+  if (!locked) return false;
+  // A range names its first locked month.
+  let month = day;
+  while (to && month <= to && !(await isPayrollLocked(employeeId, month))) month = nextMonthStart(month);
+  if (to && month > to) month = day;
+  const label = month.toLocaleDateString('en-IN', { timeZone: appTimezone(), month: 'long', year: 'numeric' });
+  logger.info('Change refused: payroll locked', { employeeId: String(employeeId), month: dayKey(month).slice(0, 7) });
+  res.status(409).json({
+    success: false,
+    code: 'PAYROLL_LOCKED',
+    message: `Payroll for ${label} is approved. Ask HR to reopen the pay run to change this.`
+  });
+  return true;
+};
 
 // Add a new endpoint for today's dashboard stats
 export const getTodayStats = async (req: Request, res: Response) => {
@@ -503,6 +535,7 @@ export const checkIn = async (req: Request, res: Response) => {
     }
 
     const today = startOfZonedDay(checkInTime);
+    if (await refuseIfPayrollLocked(res, employee, today)) return;
 
     const existingAttendance = await Attendance.findOne({
       employee,
@@ -599,6 +632,7 @@ export const checkOut = async (req: Request, res: Response) => {
     if (!attendance) {
       return res.status(404).json({ message: 'No check-in record found for today' });
     }
+    if (await refuseIfPayrollLocked(res, employee, attendance.date)) return;
     
     if (attendance.checkOut) {
       return res.status(400).json({ message: 'Already checked out today' });
@@ -886,6 +920,7 @@ export const requestAttendance = async (req: Request, res: Response) => {
     if (!attendanceDate) {
       return res.status(400).json({ message: 'A valid date is required' });
     }
+    if (await refuseIfPayrollLocked(res, employee, attendanceDate)) return;
 
     // Check if attendance already exists
     const existingAttendance = await Attendance.findOne({
@@ -989,6 +1024,7 @@ export const approveAttendance = async (req: Request, res: Response) => {
     if (attendance.approvalStatus !== 'pending') {
       return res.status(400).json({ message: 'Attendance request already processed' });
     }
+    if (await refuseIfPayrollLocked(res, attendance.employee, attendance.date)) return;
 
     // The approver is always the authenticated caller. Level>=80 users without an Employee record
     // pass requireManagerPermission, so approvedBy stays empty for them rather than blocking approval.
@@ -1056,6 +1092,7 @@ export const syncCardData = async (req: Request, res: Response) => {
       }
     }
     const attendanceDate = startOfZonedDay(entryDate);
+    if (await refuseIfPayrollLocked(res, employeeId, attendanceDate)) return;
 
     let attendance = await Attendance.findOne({
       employee: employeeId,
@@ -1221,6 +1258,7 @@ export const updateAttendance = async (req: Request, res: Response) => {
     if (problem) {
       return res.status(400).json({ success: false, message: problem });
     }
+    if (await refuseIfPayrollLocked(res, attendance.employee, attendance.date)) return;
 
     if (status) attendance.status = status;
     attendance.checkIn = nextIn;
@@ -1297,6 +1335,7 @@ export const markForTeamMember = async (req: Request, res: Response) => {
     if (!(await Employee.exists({ _id: employee, status: 'active' }))) {
       return res.status(404).json({ success: false, message: 'Employee not found' });
     }
+    if (await refuseIfPayrollLocked(res, employee, day)) return;
     const existing = await Attendance.findOne({ employee, date: day }).select('_id').lean();
     if (existing) {
       return res.status(409).json({ success: false, message: 'This day is already marked; correct it instead', id: String(existing._id) });
@@ -1349,10 +1388,11 @@ export const deleteAttendance = async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
     
-    const attendance = OBJECT_ID.test(id) ? await Attendance.findById(id).select('employee') : null;
+    const attendance = OBJECT_ID.test(id) ? await Attendance.findById(id).select('employee date') : null;
     if (!attendance || !inScope(await scopeOf(req), attendance.employee)) {
       return res.status(404).json({ message: 'Attendance record not found' });
     }
+    if (await refuseIfPayrollLocked(res, attendance.employee, attendance.date)) return;
     await attendance.deleteOne();
     
     void emitAttendance('attendance:deleted', attendance.employee, { id });

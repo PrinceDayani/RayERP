@@ -5,8 +5,10 @@ import LeavePolicy from '../../organization/leavePolicy/LeavePolicy';
 import Holiday from '../../organization/holidays/Holiday';
 import { calendarDays, dayKey, isWeeklyOff, resolveRulesForEmployee } from '../../organization/workSchedule/scheduleService';
 import Employee from '../employees/Employee';
+import { refuseIfPayrollLocked } from '../attendance/attendanceController';
 import { logger } from '../../../utils/logger';
 import { hasPermission } from '../../../utils/effectivePermissions';
+import { parseZonedDay } from '../../../utils/timezoneHelper';
 import { ADMIN_ROOM } from '../../../socket/auth.socket';
 import {
   inScope,
@@ -52,6 +54,11 @@ const nextDayKey = (key: string): string => {
   d.setUTCDate(d.getUTCDate() + 1);
   return d.toISOString().slice(0, 10);
 };
+
+// Refuses (409 PAYROLL_LOCKED) a change to leave touching a month whose payroll is approved. The
+// payroll lock reads days in APP_TIMEZONE, so each leave day becomes that zone's midnight first.
+const refuseIfLeaveLocked = (res: Response, employee: mongoose.Types.ObjectId | string, start: unknown, end: unknown) =>
+  refuseIfPayrollLocked(res, employee, parseZonedDay(leaveDayKey(start))!, parseZonedDay(leaveDayKey(end))!);
 
 type ParsedHalfDay = { ok: true; value?: HalfDay } | { ok: false };
 
@@ -197,6 +204,7 @@ export const createLeave = async (req: Request, res: Response) => {
     if (totalDays === 0) {
       return res.status(400).json({ success: false, message: 'The selected dates fall entirely on weekly offs or holidays' });
     }
+    if (await refuseIfLeaveLocked(res, employee, fromKey, toKey)) return;
 
     // Only the applicant's fields are taken from the body; status and approval
     // fields are set by the approval flow, never by the applicant.
@@ -278,6 +286,7 @@ export const updateLeaveStatus = async (req: Request, res: Response) => {
     if (status !== 'cancelled' && leave.status !== 'pending') {
       return res.status(400).json({ success: false, message: 'Leave request already processed' });
     }
+    if (await refuseIfLeaveLocked(res, leave.employee, leave.startDate, leave.endDate)) return;
 
     const reviewer = scope.selfEmployeeId;
     leave.status = status;
@@ -339,6 +348,7 @@ export const cancelLeave = async (req: Request, res: Response) => {
     if (leave.status !== 'pending' && leave.status !== 'approved') {
       return res.status(400).json({ success: false, message: 'Only pending or approved leave can be cancelled' });
     }
+    if (await refuseIfLeaveLocked(res, leave.employee, leave.startDate, leave.endDate)) return;
 
     const wasApproved = leave.status === 'approved';
     leave.status = 'cancelled';

@@ -2414,6 +2414,10 @@ class AppLocalizationsHi extends AppLocalizations {
       'यह दिन पहले से दर्ज है। इसे सही करवाने के लिए अपने टीम लीडर से कहें।';
 
   @override
+  String get errPayrollLocked =>
+      'इस महीने का पेरोल मंज़ूर हो चुका है। इसे बदलने के लिए HR से कहें।';
+
+  @override
   String get appUpdateTitle => 'अपडेट उपलब्ध है';
 
   @override

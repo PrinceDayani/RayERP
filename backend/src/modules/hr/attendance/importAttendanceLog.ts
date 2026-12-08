@@ -17,7 +17,9 @@
  *   npx ts-node --transpile-only src/modules/hr/attendance/importAttendanceLog.ts --revert --backup <backup.json>
  *
  * Idempotent: a day that already has an attendance record for the employee is
- * left untouched, so re-running only adds new days. Reads MONGO_URI from env.
+ * left untouched, so re-running only adds new days. Days in a month whose payroll
+ * is approved for the employee are skipped and counted as payroll-locked.
+ * Reads MONGO_URI from env.
  */
 import mongoose from 'mongoose';
 import dotenv from 'dotenv';
@@ -27,6 +29,7 @@ import Attendance from './Attendance';
 import Employee from '../employees/Employee';
 import User from '../../../models/User';
 import { Role } from '../../../models/Role';
+import { isPayrollLocked } from '../payroll/payrollLock';
 import { parseZonedDay, zonedTimeToUtc } from '../../../utils/timezoneHelper';
 import { arrivalStatus, isHalfDay, resolveRulesForEmployee, ScheduleRules } from '../../organization/workSchedule/scheduleService';
 
@@ -207,9 +210,9 @@ async function run() {
   const employees = await resolveEmployees(map, firstSeen, backup);
 
   console.log('\n-- Attendance --');
-  console.log('  EnNo      Device name   Target         days  new  existing  late  half-day  no-out');
+  console.log('  EnNo      Device name   Target         days  new  existing  late  half-day  no-out  locked');
   const docs: ReturnType<typeof buildDay>[] = [];
-  const totals = { days: 0, add: 0, existing: 0 };
+  const totals = { days: 0, add: 0, existing: 0, locked: 0 };
   const skipped: string[] = [];
   for (const [enNo, days] of [...byDevice].sort(([a], [b]) => a.localeCompare(b))) {
     const ref = map.devices[enNo];
@@ -222,20 +225,27 @@ async function run() {
       ? new Set((await Attendance.find({ employee }).select('date').lean()).map(a => a.date.getTime()))
       : new Set<number>();
     const rules = await resolveRulesForEmployee(employee);
-    const row = { add: 0, existing: 0, late: 0, half: 0, noOut: 0 };
+    const row = { add: 0, existing: 0, late: 0, half: 0, noOut: 0, locked: 0 };
+    // Months whose payroll is approved for this employee; their days are skipped, not imported.
+    const lockedMonths = new Map<string, boolean>();
     for (const [day, list] of days) {
       const doc = buildDay(employee, enNo, day, list, rules, map.importTag);
       if (existing.has(doc.date.getTime())) { row.existing++; continue; }
+      if (employee) {
+        const month = day.slice(0, 7);
+        if (!lockedMonths.has(month)) lockedMonths.set(month, await isPayrollLocked(employee, doc.date));
+        if (lockedMonths.get(month)) { row.locked++; continue; }
+      }
       row.add++;
       if (doc.status === 'late') row.late++;
       if (doc.status === 'half-day') row.half++;
       if (!doc.checkOut) row.noOut++;
       docs.push(doc);
     }
-    totals.days += days.size; totals.add += row.add; totals.existing += row.existing;
-    console.log(`  ${enNo}  ${(names.get(enNo) || '').padEnd(12)}  ${ref.padEnd(13)}  ${String(days.size).padStart(4)}  ${String(row.add).padStart(4)}  ${String(row.existing).padStart(8)}  ${String(row.late).padStart(4)}  ${String(row.half).padStart(8)}  ${String(row.noOut).padStart(6)}`);
+    totals.days += days.size; totals.add += row.add; totals.existing += row.existing; totals.locked += row.locked;
+    console.log(`  ${enNo}  ${(names.get(enNo) || '').padEnd(12)}  ${ref.padEnd(13)}  ${String(days.size).padStart(4)}  ${String(row.add).padStart(4)}  ${String(row.existing).padStart(8)}  ${String(row.late).padStart(4)}  ${String(row.half).padStart(8)}  ${String(row.noOut).padStart(6)}  ${String(row.locked).padStart(6)}`);
   }
-  console.log(`  total: ${totals.days} person-days, ${totals.add} to insert, ${totals.existing} already present`);
+  console.log(`  total: ${totals.days} person-days, ${totals.add} to insert, ${totals.existing} already present, ${totals.locked} skipped as payroll-locked`);
   if (skipped.length) console.log(`  skipped (not in map): ${skipped.join(', ')}`);
 
   if (DRY_RUN) return;

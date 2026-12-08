@@ -2417,6 +2417,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'This day is already recorded. Ask your team leader to correct it.';
 
   @override
+  String get errPayrollLocked =>
+      'Payroll for this month is approved. Ask HR to change it.';
+
+  @override
   String get appUpdateTitle => 'Update available';
 
   @override

@@ -2407,6 +2407,10 @@ class AppLocalizationsGu extends AppLocalizations {
       'આ દિવસ પહેલેથી નોંધાયેલો છે. તેને સુધારવા માટે તમારા ટીમ લીડરને કહો.';
 
   @override
+  String get errPayrollLocked =>
+      'આ મહિનાનો પેરોલ મંજૂર થઈ ગયો છે. તેને બદલવા માટે HRને કહો.';
+
+  @override
   String get appUpdateTitle => 'અપડેટ ઉપલબ્ધ છે';
 
   @override

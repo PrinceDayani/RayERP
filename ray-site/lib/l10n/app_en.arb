@@ -1148,6 +1148,7 @@
   "joinReportsTo": "Reports to {name}",
   "@joinReportsTo": {"placeholders": {"name": {"type": "String"}}},
   "errDayAlreadyRecorded": "This day is already recorded. Ask your team leader to correct it.",
+  "errPayrollLocked": "Payroll for this month is approved. Ask HR to change it.",
   "appUpdateTitle": "Update available",
   "appUpdateReady": "Version {version} of Ray Site is ready.",
   "@appUpdateReady": {"placeholders": {"version": {"type": "String"}}},

@@ -4210,6 +4210,12 @@ abstract class AppLocalizations {
   /// **'This day is already recorded. Ask your team leader to correct it.'**
   String get errDayAlreadyRecorded;
 
+  /// No description provided for @errPayrollLocked.
+  ///
+  /// In en, this message translates to:
+  /// **'Payroll for this month is approved. Ask HR to change it.'**
+  String get errPayrollLocked;
+
   /// No description provided for @appUpdateTitle.
   ///
   /// In en, this message translates to:
