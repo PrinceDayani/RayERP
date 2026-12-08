@@ -4,7 +4,7 @@ import Leave, { LeaveType } from '../leave/Leave';
 import { dayKey, isWeeklyOff, publicHolidayKeys, ScheduleRules } from '../../organization/workSchedule/scheduleService';
 import { zonedTimeToUtc } from '../../../utils/timezoneHelper';
 import { DayCounts } from './payrollCalculator';
-import { daysInMonth, keyToDate, monthEndKey, monthStartKey, nextKey } from './payrollHelpers';
+import { dateToKey, daysInMonth, keyToDate, monthEndKey, monthStartKey, nextKey } from './payrollHelpers';
 
 // How a month's attendance becomes payroll days.
 //
@@ -81,8 +81,9 @@ export const loadLeaves = async (employeeIds: Types.ObjectId[], window: MonthWin
     const id = String(l.employee);
     if (!byEmployee.has(id)) byEmployee.set(id, new Map());
     const days = byEmployee.get(id)!;
-    const first = dayKey(l.startDate) < window.startKey ? window.startKey : dayKey(l.startDate);
-    const last = dayKey(l.endDate) > window.endKey ? window.endKey : dayKey(l.endDate);
+    // Leave dates are stored as UTC midnight of their YYYY-MM-DD day (see leaveController).
+    const first = dateToKey(l.startDate) < window.startKey ? window.startKey : dateToKey(l.startDate);
+    const last = dateToKey(l.endDate) > window.endKey ? window.endKey : dateToKey(l.endDate);
     for (let key = first; key <= last; key = nextKey(key)) days.set(key, l.leaveType);
   }
   return byEmployee;

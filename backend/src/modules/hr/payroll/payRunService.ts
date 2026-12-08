@@ -5,7 +5,7 @@ import Location from '../../organization/locations/Location';
 import { dayKey, resolveRulesForEmployee } from '../../organization/workSchedule/scheduleService';
 import { postJournal, reverseJournal } from '../../../utils/glPosting';
 import { generateDocumentNumber } from '../../../utils/journalNumberGenerator';
-import { appTimezone } from '../../../utils/timezoneHelper';
+import { appTimezone, zonedTimeToUtc } from '../../../utils/timezoneHelper';
 import { logger } from '../../../utils/logger';
 import PayRun, { IPayRun, IPayRunScope, IPayRunTotals, ISkippedEmployee } from './PayRun';
 import Payslip, { IPayslip } from './Payslip';
@@ -237,7 +237,10 @@ export const computeRun = async (runId: string, actor: Actor) => {
 
   const settings = await PayrollSettings.getSettings();
   const window = await loadMonthWindow(run.year, run.month);
-  const candidates = await Employee.find({ status: 'active', ...scopeFilter(run.scope) }).select(EMPLOYEE_FIELDS).lean();
+  // Active staff, plus anyone relieved during or after the month (their status may already have
+  // changed) so the days they worked are still paid.
+  const employed = { $or: [{ status: 'active' }, { dateOfRelieving: { $gte: zonedTimeToUtc(run.year, run.month, 1) } }] };
+  const candidates = await Employee.find({ $and: [employed, scopeFilter(run.scope)] }).select(EMPLOYEE_FIELDS).lean();
   const ids = candidates.map(e => e._id as Types.ObjectId);
 
   const [existing, elsewhere, settled, structures, attendance, leaves, advances, states] = await Promise.all([
