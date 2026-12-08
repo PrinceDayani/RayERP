@@ -2431,4 +2431,22 @@ class AppLocalizationsGu extends AppLocalizations {
   @override
   String get appUpdateAllowInstall =>
       'Ray Site ને એપ્સ ઇન્સ્ટોલ કરવાની મંજૂરી આપો, પછી ફરી અપડેટ દબાવો.';
+
+  @override
+  String get tsAddWork => 'કામ ઉમેરો';
+
+  @override
+  String get tsWorkLabel => 'કામ';
+
+  @override
+  String get tsWorkLabelOptional => 'કામ (વૈકલ્પિક)';
+
+  @override
+  String get tsWorkLabelHint => 'દા.ત. સાઇટ સર્વે, ડ્રોઇંગ, ઓફિસનું કામ';
+
+  @override
+  String get tsWorkLabelRequired => 'તમે શું કામ કર્યું તે લખો';
+
+  @override
+  String get tsNoProject => 'કોઈ પ્રોજેક્ટ નથી';
 }

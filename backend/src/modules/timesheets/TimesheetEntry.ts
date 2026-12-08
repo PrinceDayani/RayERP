@@ -1,12 +1,14 @@
 import mongoose, { Document, Schema } from 'mongoose';
 
-// Hours one person worked on a project (optionally a task) on one day.
+// Hours one person worked on one day: on a project (optionally a task), or on work named by a label,
+// for people not yet placed on a project.
 export interface ITimesheetEntry extends Document {
   user: mongoose.Types.ObjectId;
   employee: mongoose.Types.ObjectId;
   date: Date;
   weekStart: Date;
-  project: mongoose.Types.ObjectId;
+  project?: mongoose.Types.ObjectId | null;
+  label: string;
   task?: mongoose.Types.ObjectId | null;
   hours: number;
   description: string;
@@ -21,7 +23,9 @@ const timesheetEntrySchema = new Schema<ITimesheetEntry>({
   // Days are stored like attendance days: midnight in APP_TIMEZONE.
   date: { type: Date, required: true },
   weekStart: { type: Date, required: true },
-  project: { type: Schema.Types.ObjectId, ref: 'Project', required: true },
+  project: { type: Schema.Types.ObjectId, ref: 'Project', default: null },
+  // What the hours were spent on, in the person's words; required when there is no project
+  label: { type: String, trim: true, maxlength: 120, default: '' },
   task: { type: Schema.Types.ObjectId, ref: 'Task', default: null },
   hours: {
     type: Number,

@@ -152,11 +152,11 @@ void main() {
       expect(monday.loggedHours, 9.5);
       expect(monday.attendedHours, 8);
       expect(monday.overAttended, isTrue);
-      expect(monday.entries.first.project.code, 'JOB-0001');
+      expect(monday.entries.first.project!.code, 'JOB-0001');
       expect(monday.entries.first.task!.title, 'Slab casting');
       expect(monday.entries.first.description, 'Level 3 slab');
       // A project without a job number has an empty code
-      expect(monday.entries.last.project.code, '');
+      expect(monday.entries.last.project!.code, '');
       expect(monday.entries.last.task, isNull);
 
       expect(view.days[1].attendedHours, isNull);
@@ -206,6 +206,21 @@ void main() {
       expect(entry.toRequestJson(), {'project': 'p1', 'task': 't1', 'hours': 7.5, 'description': 'Level 3'});
       const bare = TimesheetEntry(project: TimesheetProject(id: 'p2', name: ''), hours: 2);
       expect(bare.toRequestJson(), {'project': 'p2', 'hours': 2.0});
+    });
+
+    test('work without a project is sent and read back by its label alone', () {
+      const entry = TimesheetEntry(label: 'Site survey', hours: 3);
+      expect(entry.toRequestJson(), {'label': 'Site survey', 'hours': 3.0});
+      // A task only travels with a project
+      const stray = TimesheetEntry(label: 'Drawings', task: TimesheetTask(id: 't1', title: 'x'), hours: 1);
+      expect(stray.toRequestJson(), {'label': 'Drawings', 'hours': 1.0});
+
+      final read = TimesheetEntry.fromJson({'_id': 'e1', 'project': null, 'label': ' Office work ', 'task': null, 'hours': 2.5, 'description': ''});
+      expect(read.project, isNull);
+      expect(read.label, 'Office work');
+      final labelled = TimesheetEntry.fromJson({'_id': 'e2', 'project': {'_id': 'p1', 'name': 'Tower', 'code': null}, 'label': 'Shuttering', 'hours': 4});
+      expect(labelled.project!.name, 'Tower');
+      expect(labelled.label, 'Shuttering');
     });
 
     test('projects keep their tasks; a missing job number is an empty code', () {

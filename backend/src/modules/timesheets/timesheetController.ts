@@ -46,6 +46,7 @@ const MAX_PAGE_SIZE = 100;
 // 24 hours in quarter-hour steps: no valid day needs more entries than this.
 const MAX_ENTRIES_PER_DAY = 96;
 const MAX_DESCRIPTION = 500;
+const MAX_LABEL = 120;
 const MAX_REPORT_DAYS = 366;
 const OWN_PROJECT_CAP = 100;
 const SEARCH_RESULT_CAP = 20;
@@ -105,7 +106,7 @@ const requestIdFrom = (req: Request): string | null => {
   return raw;
 };
 
-type EntryInput = { project: string; task: string | null; hours: number; description: string };
+type EntryInput = { project: string | null; label: string; task: string | null; hours: number; description: string };
 
 // Only these fields are taken from each entry; anything else in the body is ignored.
 const parseEntries = (raw: unknown): EntryInput[] => {
@@ -115,8 +116,17 @@ const parseEntries = (raw: unknown): EntryInput[] => {
     if (typeof item !== 'object' || item === null || Array.isArray(item)) {
       throw validationError(`entries[${i}] must be an object`);
     }
-    const { project, task, hours, description } = item as Record<string, unknown>;
-    if (!isId(project)) throw validationError(`entries[${i}].project must be a valid id`);
+    const { project, label, task, hours, description } = item as Record<string, unknown>;
+    if (project !== undefined && project !== null && project !== '' && !isId(project)) {
+      throw validationError(`entries[${i}].project must be a valid id`);
+    }
+    if (label !== undefined && label !== null && typeof label !== 'string') {
+      throw validationError(`entries[${i}].label must be text`);
+    }
+    const name = typeof label === 'string' ? label.trim() : '';
+    if (name.length > MAX_LABEL) throw validationError(`entries[${i}].label can be at most ${MAX_LABEL} characters`);
+    // Each entry says what the hours were for: a project, or a label for work outside one
+    if (!isId(project) && !name) throw validationError(`entries[${i}] needs a project or a label`);
     if (task !== undefined && task !== null && task !== '' && !isId(task)) {
       throw validationError(`entries[${i}].task must be a valid id`);
     }
@@ -130,7 +140,8 @@ const parseEntries = (raw: unknown): EntryInput[] => {
     if (text.length > MAX_DESCRIPTION) {
       throw validationError(`entries[${i}].description can be at most ${MAX_DESCRIPTION} characters`);
     }
-    return { project, task: isId(task) ? task : null, hours, description: text };
+    // A task belongs to a project, so it is kept only with one
+    return { project: isId(project) ? project : null, label: name, task: isId(project) && isId(task) ? task : null, hours, description: text };
   });
 };
 
@@ -168,8 +179,8 @@ export const putMyDay = async (req: Request, res: Response) => {
     if (entries.reduce((sum, e) => sum + e.hours, 0) > 24) {
       throw new TimesheetError(400, 'DAY_OVER_24H', 'A day cannot have more than 24 hours logged');
     }
-    await assertProjectsAllowed(req.user, employeeId, [...new Set(entries.map(e => e.project))]);
-    await assertTasksBelong(entries.filter(e => e.task).map(e => ({ project: e.project, task: e.task as string })));
+    await assertProjectsAllowed(req.user, employeeId, [...new Set(entries.flatMap(e => (e.project ? [e.project] : [])))]);
+    await assertTasksBelong(entries.flatMap(e => (e.project && e.task ? [{ project: e.project, task: e.task }] : [])));
 
     const userId = req.user._id;
     const day = storedDay(date);
@@ -193,6 +204,7 @@ export const putMyDay = async (req: Request, res: Response) => {
             date: day,
             weekStart,
             project: e.project,
+            label: e.label,
             task: e.task,
             hours: e.hours,
             description: e.description,
@@ -507,7 +519,8 @@ export const getProjectReport = async (req: Request, res: Response) => {
       {
         $match: {
           date: { $gte: storedDay(from), $lt: storedDay(shiftDayKey(to, 1)) },
-          ...(projectMatch ? { project: projectMatch } : {})
+          // Hours logged under a label only have no project to report under
+          project: projectMatch ?? { $ne: null }
         }
       },
       { $lookup: { from: TimesheetWeek.collection.name, localField: 'week', foreignField: '_id', as: 'timesheetWeek' } },

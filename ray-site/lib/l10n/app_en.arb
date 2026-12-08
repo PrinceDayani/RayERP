@@ -1156,5 +1156,11 @@
   "appUpdateDownloading": "Downloading the update… {percent}%",
   "@appUpdateDownloading": {"placeholders": {"percent": {"type": "int"}}},
   "appUpdateFailed": "Could not download the update. Please try again.",
-  "appUpdateAllowInstall": "Allow Ray Site to install apps, then tap Update again."
+  "appUpdateAllowInstall": "Allow Ray Site to install apps, then tap Update again.",
+  "tsAddWork": "Add work",
+  "tsWorkLabel": "Work",
+  "tsWorkLabelOptional": "Work (optional)",
+  "tsWorkLabelHint": "e.g. Site survey, drawings, office work",
+  "tsWorkLabelRequired": "Say what you worked on",
+  "tsNoProject": "No project"
 }

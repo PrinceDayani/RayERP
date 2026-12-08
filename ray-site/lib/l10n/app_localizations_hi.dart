@@ -2439,4 +2439,22 @@ class AppLocalizationsHi extends AppLocalizations {
   @override
   String get appUpdateAllowInstall =>
       'Ray Site को ऐप इंस्टॉल करने की अनुमति दें, फिर से अपडेट दबाएँ।';
+
+  @override
+  String get tsAddWork => 'काम जोड़ें';
+
+  @override
+  String get tsWorkLabel => 'काम';
+
+  @override
+  String get tsWorkLabelOptional => 'काम (वैकल्पिक)';
+
+  @override
+  String get tsWorkLabelHint => 'जैसे साइट सर्वे, ड्रॉइंग, ऑफिस का काम';
+
+  @override
+  String get tsWorkLabelRequired => 'बताएँ कि आपने क्या काम किया';
+
+  @override
+  String get tsNoProject => 'कोई प्रोजेक्ट नहीं';
 }

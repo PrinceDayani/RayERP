@@ -2442,4 +2442,22 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get appUpdateAllowInstall =>
       'Allow Ray Site to install apps, then tap Update again.';
+
+  @override
+  String get tsAddWork => 'Add work';
+
+  @override
+  String get tsWorkLabel => 'Work';
+
+  @override
+  String get tsWorkLabelOptional => 'Work (optional)';
+
+  @override
+  String get tsWorkLabelHint => 'e.g. Site survey, drawings, office work';
+
+  @override
+  String get tsWorkLabelRequired => 'Say what you worked on';
+
+  @override
+  String get tsNoProject => 'No project';
 }

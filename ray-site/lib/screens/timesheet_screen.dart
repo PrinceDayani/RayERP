@@ -55,6 +55,13 @@ String projectLabel(AppLocalizations l10n, TimesheetProject project) {
   return project.code.isEmpty ? name : '$name (${project.code})';
 }
 
+/// An entry as listed: its project, with the label when there is one; else the label alone.
+String entryLabel(AppLocalizations l10n, TimesheetEntry entry) {
+  final project = entry.project;
+  if (project == null) return entry.label.isEmpty ? l10n.tsWorkLabel : entry.label;
+  return entry.label.isEmpty ? projectLabel(l10n, project) : '${projectLabel(l10n, project)} · ${entry.label}';
+}
+
 /// Personal Timesheet tab: work hours per project (Hours) and the attendance month (Attendance).
 class TimesheetScreen extends StatelessWidget {
   const TimesheetScreen({super.key});
@@ -455,7 +462,7 @@ class TimesheetDayCard extends StatelessWidget {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(projectLabel(l10n, entry.project), style: theme.textTheme.bodyMedium),
+                            Text(entryLabel(l10n, entry), style: theme.textTheme.bodyMedium),
                             if (entry.task != null && entry.task!.title.isNotEmpty) Text(entry.task!.title, style: muted),
                             if (entry.description.isNotEmpty) Text(entry.description, style: muted),
                           ],

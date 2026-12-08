@@ -4251,6 +4251,42 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Allow Ray Site to install apps, then tap Update again.'**
   String get appUpdateAllowInstall;
+
+  /// No description provided for @tsAddWork.
+  ///
+  /// In en, this message translates to:
+  /// **'Add work'**
+  String get tsAddWork;
+
+  /// No description provided for @tsWorkLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Work'**
+  String get tsWorkLabel;
+
+  /// No description provided for @tsWorkLabelOptional.
+  ///
+  /// In en, this message translates to:
+  /// **'Work (optional)'**
+  String get tsWorkLabelOptional;
+
+  /// No description provided for @tsWorkLabelHint.
+  ///
+  /// In en, this message translates to:
+  /// **'e.g. Site survey, drawings, office work'**
+  String get tsWorkLabelHint;
+
+  /// No description provided for @tsWorkLabelRequired.
+  ///
+  /// In en, this message translates to:
+  /// **'Say what you worked on'**
+  String get tsWorkLabelRequired;
+
+  /// No description provided for @tsNoProject.
+  ///
+  /// In en, this message translates to:
+  /// **'No project'**
+  String get tsNoProject;
 }
 
 class _AppLocalizationsDelegate

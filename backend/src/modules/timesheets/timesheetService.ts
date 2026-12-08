@@ -195,7 +195,8 @@ export interface DayView {
   date: string;
   entries: {
     _id: unknown;
-    project: { _id: unknown; name: string; code: string | null };
+    project: { _id: unknown; name: string; code: string | null } | null;
+    label: string;
     task: { _id: unknown; title: string } | null;
     hours: number;
     description: string;
@@ -215,7 +216,7 @@ export const dayViews = async (userId: unknown, employeeId: unknown, fromKey: st
     attendedHoursByDay(employeeId, fromKey, days)
   ]);
 
-  const projectIds = [...new Set(entries.map(e => String(e.project)))];
+  const projectIds = [...new Set(entries.filter(e => e.project).map(e => String(e.project)))];
   const taskIds = [...new Set(entries.filter(e => e.task).map(e => String(e.task)))];
   const [projects, tasks] = await Promise.all([
     projectIds.length
@@ -233,7 +234,8 @@ export const dayViews = async (userId: unknown, employeeId: unknown, fromKey: st
     const list = byDay.get(key) ?? [];
     list.push({
       _id: entry._id,
-      project: projectRef(projectById.get(String(entry.project)), entry.project),
+      project: entry.project ? projectRef(projectById.get(String(entry.project)), entry.project) : null,
+      label: entry.label ?? '',
       task: task ? { _id: task._id, title: task.title } : null,
       hours: entry.hours,
       description: entry.description ?? ''

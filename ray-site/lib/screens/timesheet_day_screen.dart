@@ -51,34 +51,49 @@ Future<({TimesheetTask? task})?> chooseTask(BuildContext context, List<Timesheet
 }
 
 class _Draft {
-  _Draft({required this.project, this.task, required double hours, String description = ''})
+  _Draft({this.project, this.task, required double hours, String label = '', String description = ''})
       : hours = TextEditingController(text: hoursInput(hours)),
+        label = TextEditingController(text: label),
         description = TextEditingController(text: description);
 
-  final TimesheetProject project;
+  /// Null for work outside a project, which then needs a [label].
+  final TimesheetProject? project;
   TimesheetTask? task;
   final TextEditingController hours;
+  final TextEditingController label;
   final TextEditingController description;
 
   double? get parsedHours => parseHours(hours.text);
 
-  bool get valid {
+  bool get hoursValid {
     final h = parsedHours;
     return h != null && h > 0 && h <= maxDayHours;
   }
 
-  String get signature => '${project.id}|${task?.id ?? ''}|${parsedHours ?? hours.text}|${description.text.trim()}';
+  bool get needsLabel => project == null && label.text.trim().isEmpty;
 
-  TimesheetEntry toEntry() =>
-      TimesheetEntry(project: project, task: task, hours: parsedHours ?? 0, description: description.text.trim());
+  bool get valid => hoursValid && !needsLabel;
+
+  String get signature =>
+      '${project?.id ?? ''}|${label.text.trim()}|${task?.id ?? ''}|${parsedHours ?? hours.text}|${description.text.trim()}';
+
+  TimesheetEntry toEntry() => TimesheetEntry(
+        project: project,
+        label: label.text.trim(),
+        task: project == null ? null : task,
+        hours: parsedHours ?? 0,
+        description: description.text.trim(),
+      );
 
   void dispose() {
     hours.dispose();
+    label.dispose();
     description.dispose();
   }
 }
 
-/// Edits one day's entries (project, optional task, hours, note) and saves them in one request.
+/// Edits one day's entries (a project with an optional task, or work named by a label; hours; note)
+/// and saves them in one request.
 class TimesheetDayScreen extends StatefulWidget {
   const TimesheetDayScreen({super.key, required this.day});
 
@@ -103,7 +118,7 @@ class _TimesheetDayScreenState extends State<TimesheetDayScreen> {
   void initState() {
     super.initState();
     for (final e in widget.day.entries) {
-      _drafts.add(_Draft(project: e.project, task: e.task, hours: e.hours, description: e.description));
+      _drafts.add(_Draft(project: e.project, task: e.task, hours: e.hours, label: e.label, description: e.description));
     }
     _initial = _signature;
   }
@@ -147,35 +162,49 @@ class _TimesheetDayScreenState extends State<TimesheetDayScreen> {
 
   void _changed() => setState(() => _error = null);
 
+  /// The first entry starts at the hours attended (to the half hour), otherwise at one hour.
+  double _startingHours() {
+    final remaining = maxDayHours - _total;
+    final attended = widget.day.attendedHours;
+    var hours = _drafts.isEmpty && attended != null && attended > 0 ? (attended * 2).round() / 2 : 1.0;
+    if (hours > remaining) hours = remaining;
+    if (hours < hoursStep) hours = hoursStep;
+    return hours;
+  }
+
   Future<void> _addProject() async {
     final picked = await Navigator.of(context).push<ProjectPick>(
       MaterialPageRoute(fullscreenDialog: true, builder: (_) => const ProjectPickerScreen()),
     );
     if (picked == null || !mounted) return;
-    final remaining = maxDayHours - _total;
-    final attended = widget.day.attendedHours;
-    // The first entry starts at the hours attended (to the half hour), otherwise at one hour.
-    var hours = _drafts.isEmpty && attended != null && attended > 0 ? (attended * 2).round() / 2 : 1.0;
-    if (hours > remaining) hours = remaining;
-    if (hours < hoursStep) hours = hoursStep;
     setState(() {
       _known[picked.project.id] = picked.project;
-      _drafts.add(_Draft(project: picked.project, task: picked.task, hours: hours));
+      _drafts.add(_Draft(project: picked.project, task: picked.task, hours: _startingHours()));
+      _error = null;
+    });
+  }
+
+  /// Hours outside a project (no project assigned yet, office or site work), named by a label.
+  void _addWork() {
+    setState(() {
+      _drafts.add(_Draft(hours: _startingHours()));
       _error = null;
     });
   }
 
   Future<void> _chooseTaskFor(_Draft d) async {
     final l10n = context.l10n;
-    var project = _known[d.project.id];
+    final entryProject = d.project;
+    if (entryProject == null) return;
+    var project = _known[entryProject.id];
     if (project == null) {
       setState(() => _loadingTasksFor = d);
       try {
-        final found = await _scope.timesheets.projects(query: d.project.name);
+        final found = await _scope.timesheets.projects(query: entryProject.name);
         for (final p in found) {
           _known[p.id] = p;
         }
-        project = _known[d.project.id];
+        project = _known[entryProject.id];
       } on Exception catch (e) {
         AppScope.showMessage(timesheetErrorText(l10n, e));
         return;
@@ -273,11 +302,26 @@ class _TimesheetDayScreenState extends State<TimesheetDayScreen> {
                   onChanged: _changed,
                 ),
               ),
-            OutlinedButton.icon(
-              style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(48)),
-              onPressed: canAdd ? _addProject : null,
-              icon: const Icon(Icons.add),
-              label: Text(l10n.tsAddProject),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+                    onPressed: canAdd ? _addWork : null,
+                    icon: const Icon(Icons.edit_note),
+                    label: Text(l10n.tsAddWork),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+                    onPressed: canAdd ? _addProject : null,
+                    icon: const Icon(Icons.add),
+                    label: Text(l10n.tsAddProject),
+                  ),
+                ),
+              ],
             ),
           ],
         ),
@@ -422,10 +466,10 @@ class _EntryCard extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        project.name.isEmpty ? l10n.project : project.name,
+                        project == null ? l10n.tsNoProject : (project.name.isEmpty ? l10n.project : project.name),
                         style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
                       ),
-                      if (project.code.isNotEmpty) Text(project.code, style: muted),
+                      if (project != null && project.code.isNotEmpty) Text(project.code, style: muted),
                     ],
                   ),
                 ),
@@ -437,6 +481,24 @@ class _EntryCard extends StatelessWidget {
               ],
             ),
             Padding(
+              padding: const EdgeInsets.only(right: 8, bottom: 4),
+              child: TextField(
+                controller: draft.label,
+                enabled: enabled,
+                maxLength: 120,
+                textCapitalization: TextCapitalization.sentences,
+                decoration: InputDecoration(
+                  labelText: project == null ? l10n.tsWorkLabel : l10n.tsWorkLabelOptional,
+                  hintText: l10n.tsWorkLabelHint,
+                  errorText: draft.needsLabel ? l10n.tsWorkLabelRequired : null,
+                  counterText: '',
+                ),
+                onChanged: (_) => onChanged(),
+              ),
+            ),
+            // A task belongs to a project
+            if (project != null)
+              Padding(
               padding: const EdgeInsets.only(right: 8),
               child: ListTile(
                 contentPadding: EdgeInsets.zero,
@@ -473,7 +535,7 @@ class _EntryCard extends StatelessWidget {
                       decoration: InputDecoration(
                         labelText: l10n.hours,
                         suffixText: 'h',
-                        errorText: draft.valid ? null : l10n.invalidHours,
+                        errorText: draft.hoursValid ? null : l10n.invalidHours,
                         errorMaxLines: 2,
                       ),
                       onChanged: (_) => onChanged(),

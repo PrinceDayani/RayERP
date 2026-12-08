@@ -691,5 +691,11 @@
   "appUpdateLater": "પછી",
   "appUpdateDownloading": "અપડેટ ડાઉનલોડ થઈ રહ્યું છે… {percent}%",
   "appUpdateFailed": "અપડેટ ડાઉનલોડ ન થઈ શક્યું. ફરી પ્રયાસ કરો.",
-  "appUpdateAllowInstall": "Ray Site ને એપ્સ ઇન્સ્ટોલ કરવાની મંજૂરી આપો, પછી ફરી અપડેટ દબાવો."
+  "appUpdateAllowInstall": "Ray Site ને એપ્સ ઇન્સ્ટોલ કરવાની મંજૂરી આપો, પછી ફરી અપડેટ દબાવો.",
+  "tsAddWork": "કામ ઉમેરો",
+  "tsWorkLabel": "કામ",
+  "tsWorkLabelOptional": "કામ (વૈકલ્પિક)",
+  "tsWorkLabelHint": "દા.ત. સાઇટ સર્વે, ડ્રોઇંગ, ઓફિસનું કામ",
+  "tsWorkLabelRequired": "તમે શું કામ કર્યું તે લખો",
+  "tsNoProject": "કોઈ પ્રોજેક્ટ નથી"
 }

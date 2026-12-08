@@ -81,18 +81,25 @@ class TimesheetProject {
 
 class TimesheetEntry {
   final String? id;
-  final TimesheetProject project;
+
+  /// Null for hours logged under a [label] only, by people not yet placed on a project.
+  final TimesheetProject? project;
+
+  /// What the hours were spent on, in the person's words; required when there is no project.
+  final String label;
   final TimesheetTask? task;
   final double hours;
   final String description;
 
-  const TimesheetEntry({this.id, required this.project, this.task, required this.hours, this.description = ''});
+  const TimesheetEntry({this.id, this.project, this.label = '', this.task, required this.hours, this.description = ''});
 
   factory TimesheetEntry.fromJson(Map<String, dynamic> json) {
     final task = json['task'];
+    final project = json['project'];
     return TimesheetEntry(
       id: json['_id'] as String?,
-      project: TimesheetProject.ref(json['project']),
+      project: project == null || project == '' ? null : TimesheetProject.ref(project),
+      label: _string(json['label']).trim(),
       task: task is Map<String, dynamic>
           ? TimesheetTask.fromJson(task)
           : task is String
@@ -105,8 +112,9 @@ class TimesheetEntry {
 
   /// One item of the `PUT /timesheets/me/days/:date` body.
   Map<String, dynamic> toRequestJson() => {
-        'project': project.id,
-        if (task != null) 'task': task!.id,
+        if (project != null) 'project': project!.id,
+        if (label.isNotEmpty) 'label': label,
+        if (project != null && task != null) 'task': task!.id,
         'hours': hours,
         if (description.isNotEmpty) 'description': description,
       };
