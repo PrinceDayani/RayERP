@@ -8,6 +8,7 @@ import {
   requireJoiningEnabled,
   requireJoinToken,
   resetDevice,
+  resetUserDevice,
   searchPeople,
   startJoin
 } from './joinController';
@@ -67,3 +68,5 @@ export const deviceRoutes = Router();
 
 // Clear an employee's phone lock so they can sign in on a new phone (their reviewer or an admin)
 deviceRoutes.post('/:employeeId/reset', protect, resetDevice);
+// The same for any account, with or without an Employee record (Root); admins may clear their own
+deviceRoutes.post('/users/:userId/reset', protect, resetUserDevice);

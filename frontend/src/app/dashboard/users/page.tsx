@@ -52,7 +52,8 @@ import {
   Mail,
   Clock,
   User,
-  Briefcase
+  Briefcase,
+  Smartphone
 } from "lucide-react";
 import { UnifiedRoleManagement } from '@/components/admin/UnifiedRoleManagement';
 import { ROLE_LEVELS, normaliseRoleName } from '@/lib/permissions';
@@ -154,6 +155,9 @@ const UserManagement = () => {
   const [approvalRole, setApprovalRole] = useState<Record<string, string>>({});
   const [decidingId, setDecidingId] = useState<string | null>(null);
   const [joinClaims, setJoinClaims] = useState<JoinClaim[]>([]);
+  const [resettingPhoneId, setResettingPhoneId] = useState<string | null>(null);
+  // Same bar as the server: administrators may clear any account's phone lock, their own included
+  const canResetPhone = hasMinimumLevel(ROLE_LEVELS.ADMIN);
 
   const authHeaders = () => ({
     'Content-Type': 'application/json',
@@ -279,6 +283,28 @@ const UserManagement = () => {
       toast({ title: "Error", description: err.message, variant: "destructive" });
     } finally {
       setDecidingId(null);
+    }
+  };
+
+  // Lets the account sign in to Ray Site on another phone (new phone, factory reset)
+  const handleResetPhoneLock = async (target: User) => {
+    try {
+      setResettingPhoneId(target._id);
+      const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/auth/devices/users/${target._id}/reset`, {
+        method: 'POST',
+        headers: authHeaders()
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data.message || 'Could not reset the phone lock');
+      }
+      toast(data.data?.hadLock
+        ? { title: "Phone lock reset", description: `${target.name} can now sign in to Ray Site on a new phone.` }
+        : { title: "No phone lock", description: `${target.name} was not locked to a phone.` });
+    } catch (err: any) {
+      toast({ title: "Error", description: err.message, variant: "destructive" });
+    } finally {
+      setResettingPhoneId(null);
     }
   };
 
@@ -1130,6 +1156,19 @@ const UserManagement = () => {
                                         </Button>
                                       </>
                                     )}
+                                    {canResetPhone && (
+                                      <Button
+                                        variant="outline"
+                                        size="sm"
+                                        className="bg-background/50 border-border/50 hover:bg-violet-100 hover:text-violet-600 transition-all duration-300 hover:scale-105"
+                                        disabled={resettingPhoneId === user._id}
+                                        onClick={() => handleResetPhoneLock(user)}
+                                        title="Reset Ray Site phone lock"
+                                      >
+                                        <Smartphone className="h-4 w-4" />
+                                        <span className="sr-only">Reset phone lock</span>
+                                      </Button>
+                                    )}
                                   </div>
                                 </TableCell>
                               )}
@@ -1295,6 +1334,16 @@ const UserManagement = () => {
                         >
                           Close
                         </Button>
+                        {selectedUser && canResetPhone && (
+                          <Button
+                            variant="outline"
+                            disabled={resettingPhoneId === selectedUser._id}
+                            onClick={() => handleResetPhoneLock(selectedUser)}
+                          >
+                            <Smartphone className="h-4 w-4 mr-2" />
+                            Reset Phone Lock
+                          </Button>
+                        )}
                         {selectedUser && selectedUser._id !== currentUser?._id && (
                           <>
                             {hasPermission('users.activate_deactivate') && (

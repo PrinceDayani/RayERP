@@ -449,6 +449,43 @@ export const decideClaim = async (req: Request, res: Response) => {
 };
 
 // POST /api/auth/devices/:employeeId/reset
+/**
+ * Who may clear an account's phone lock: an administrator (any account, their own included), or
+ * the person the account's employee reports to, directly or up the line. Nobody else clears their own.
+ */
+const mayResetPhoneLock = async (
+  req: Request,
+  userId: string,
+  employee: { _id: unknown; manager?: unknown } | null
+): Promise<boolean> => {
+  if (await isAdmin(req.user)) return true;
+  const callerId = String(req.user!._id);
+  if (!employee || userId === callerId) return false;
+  const viewer = await loadViewer(callerId);
+  const self = viewer.employee ? String(viewer.employee._id) : undefined;
+  return (!!self && String(employee.manager) === self) || inScope(await scopeFor(viewer), employee._id);
+};
+
+/** Clears the lock and tells the person; false when the account had no phone lock. */
+const clearPhoneLock = async (req: Request, userId: string, employeeId?: unknown): Promise<boolean> => {
+  const result = await User.updateOne(
+    { _id: userId, boundDeviceId: { $exists: true } },
+    { $unset: { boundDeviceId: 1, deviceBoundAt: 1 } }
+  );
+  if (result.modifiedCount === 0) return false;
+  logger.info(`Phone lock for user ${userId} reset by user ${req.user!._id}`);
+  await notifyUsers([userId], {
+    type: 'info',
+    title: 'Phone lock reset',
+    message: `${req.user!.name || 'Your manager'} reset your Ray Site phone lock. Sign in on your new phone.`,
+    metadata: { kind: 'device_reset', id: employeeId ? String(employeeId) : userId }
+  });
+  return true;
+};
+
+const PHONE_LOCK_FORBIDDEN = 'Only the person they report to, or an administrator, can reset this phone lock.';
+
+// POST /api/auth/devices/:employeeId/reset (Ray Site, by employee)
 export const resetDevice = async (req: Request, res: Response) => {
   const { employeeId } = req.params;
   if (!/^[a-f0-9]{24}$/i.test(employeeId)) {
@@ -456,37 +493,41 @@ export const resetDevice = async (req: Request, res: Response) => {
   }
 
   try {
-    const employee = await Employee.findById(employeeId).select('user manager firstName lastName').lean();
+    const employee = await Employee.findById(employeeId).select('user manager').lean();
     if (!employee || !employee.user) {
       return fail(res, 404, 'EMPLOYEE_NOT_FOUND', 'Employee not found.');
     }
-
-    const callerId = String(req.user!._id);
-    if (!(await isAdmin(req.user))) {
-      const viewer = await loadViewer(callerId);
-      const self = viewer.employee ? String(viewer.employee._id) : undefined;
-      // Anyone may be in their own scope; a phone lock is reset by someone else.
-      const allowed =
-        String(employee.user) !== callerId &&
-        ((self && String(employee.manager) === self) || inScope(await scopeFor(viewer), employee._id));
-      if (!allowed) {
-        return fail(res, 403, 'FORBIDDEN', 'Only the person they report to can reset this phone lock.');
-      }
+    const userId = String(employee.user);
+    if (!(await mayResetPhoneLock(req, userId, employee))) {
+      return fail(res, 403, 'FORBIDDEN', PHONE_LOCK_FORBIDDEN);
     }
-
-    await User.updateOne({ _id: employee.user }, { $unset: { boundDeviceId: 1, deviceBoundAt: 1 } });
-    logger.info(`Phone lock for employee ${employeeId} (user ${employee.user}) reset by user ${callerId}`);
-
-    await notifyUsers([String(employee.user)], {
-      type: 'info',
-      title: 'Phone lock reset',
-      message: `${req.user!.name || 'Your manager'} reset your Ray Site phone lock. Sign in on your new phone.`,
-      metadata: { kind: 'device_reset', id: employeeId }
-    });
-
-    return res.status(200).json({ success: true, data: { reset: true } });
+    const hadLock = await clearPhoneLock(req, userId, employee._id);
+    return res.status(200).json({ success: true, data: { reset: true, hadLock } });
   } catch (error: any) {
     logger.error(`Resetting the phone lock for employee ${employeeId} failed: ${error.message}`);
+    return res.status(500).json({ success: false, message: 'Could not reset the phone lock. Please try again.' });
+  }
+};
+
+// POST /api/auth/devices/users/:userId/reset (ERP User Management, by account; works without an Employee, e.g. Root)
+export const resetUserDevice = async (req: Request, res: Response) => {
+  const { userId } = req.params;
+  if (!/^[a-f0-9]{24}$/i.test(userId)) {
+    return fail(res, 400, 'INVALID_ID', 'Invalid user id.');
+  }
+
+  try {
+    if (!(await User.exists({ _id: userId }))) {
+      return fail(res, 404, 'USER_NOT_FOUND', 'User not found.');
+    }
+    const employee = await Employee.findOne({ user: userId }).select('manager').lean();
+    if (!(await mayResetPhoneLock(req, userId, employee))) {
+      return fail(res, 403, 'FORBIDDEN', PHONE_LOCK_FORBIDDEN);
+    }
+    const hadLock = await clearPhoneLock(req, userId, employee?._id);
+    return res.status(200).json({ success: true, data: { reset: true, hadLock } });
+  } catch (error: any) {
+    logger.error(`Resetting the phone lock for user ${userId} failed: ${error.message}`);
     return res.status(500).json({ success: false, message: 'Could not reset the phone lock. Please try again.' });
   }
 };
