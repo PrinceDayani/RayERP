@@ -417,6 +417,14 @@ async function initializeRealTimeSystems() {
       logger.error('Plant jobs could not be started', { message: err.message });
     }
 
+    // Quality and safety: tests due, overdue NCR and safety actions, permits past validity, daily
+    try {
+      const { startQualitySafetyJobs } = await import('./modules/quality/qualityJobs');
+      startQualitySafetyJobs();
+    } catch (err) {
+      logger.error('Quality and safety jobs could not be started', { message: err.message });
+    }
+
     logger.info('✅ Real-time systems initialized');
     logger.info('✅ Budget cron jobs started');
     logger.info('✅ Audit log cleanup initialized');

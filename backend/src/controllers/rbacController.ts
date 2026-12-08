@@ -473,7 +473,7 @@ export const initializePermissions = async () => {
     { name: 'payroll.view', description: 'View pay runs, payslips and advances', category: 'Payroll' },
     { name: 'payroll.manage', description: 'Manage payroll settings, statutory rates and salary structures', category: 'Payroll' },
     { name: 'payroll.run', description: 'Prepare and compute pay runs', category: 'Payroll' },
-    { name: 'payroll.approve', description: 'Approve, post and mark pay runs paid', category: 'Payroll' },
+    { name: 'payroll.approve', description: 'Approve, post and mark paid pay runs and full & final settlements; disburse and cancel salary advances', category: 'Payroll' },
     { name: 'payroll.export', description: 'Export ECR, ESI, PT, TDS and bank transfer files', category: 'Payroll' },
     
 

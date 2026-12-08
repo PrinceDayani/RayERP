@@ -40,7 +40,11 @@ import {
   Gavel,
   ClipboardCheck,
   ShieldCheck,
-  Truck
+  Truck,
+  Package,
+  HardHat,
+  IndianRupee,
+  Receipt
 } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import { usePermissions } from "@/hooks/usePermissions";
@@ -113,6 +117,13 @@ export default function Layout({ children }: LayoutProps) {
   const canViewOrganization = isElevated || hasAnyPermission(['organization.view', 'organization.manage']);
   const hasComplianceAccess = isElevated || hasAnyPermission(['compliance.view', 'compliance.manage']);
   const hasPlantAccess = isElevated || hasAnyPermission(['equipment.view', 'equipment.manage']);
+  const hasSupplyAccess = isElevated || hasAnyPermission([
+    'inventory.view', 'inventory.manage', 'inventory.receive', 'inventory.issue', 'inventory.transfer', 'inventory.adjust',
+    'procurement.view', 'procurement.request', 'procurement.manage', 'procurement.approve',
+  ]);
+  const hasQualityAccess = isElevated || hasAnyPermission(['quality.view']);
+  const hasSafetyAccess = isElevated || hasAnyPermission(['safety.view']);
+  const hasPayrollAccess = isElevated || hasAnyPermission(['payroll.view']);
 
   const menuSections = useMemo(() => [
     {
@@ -135,7 +146,9 @@ export default function Layout({ children }: LayoutProps) {
         { path: "/dashboard/users", name: "User Management", icon: UserCog, description: "System user administration", access: isAdmin || isSuperAdmin || isElevated } as MenuItem & { icon: any; description: string },
         { path: "/dashboard/hr/employees", name: "Employees", icon: UserCheck, description: "Employee management", access: hasEmployeeAccess } as MenuItem & { icon: any; description: string },
         { path: "/dashboard/hr/employees/attendance", name: "Attendance", icon: CalendarCheck, description: "Daily attendance and man-hours", access: hasEmployeeAccess } as MenuItem & { icon: any; description: string },
-        { path: "/dashboard/hr/departments", name: "Departments", icon: Building, description: "Department management", access: hasDepartmentAccess } as MenuItem & { icon: any; description: string }
+        { path: "/dashboard/hr/departments", name: "Departments", icon: Building, description: "Department management", access: hasDepartmentAccess } as MenuItem & { icon: any; description: string },
+        { path: "/dashboard/hr/payroll", name: "Payroll", icon: IndianRupee, description: "Pay runs, payslips, salary structures, advances and settlements", access: hasPayrollAccess } as MenuItem & { icon: any; description: string },
+        { path: "/dashboard/hr/payroll/my", name: "My Payslips", icon: Receipt, description: "Your payslips", access: true } as MenuItem & { icon: any; description: string }
       ]
     },
     {
@@ -152,7 +165,10 @@ export default function Layout({ children }: LayoutProps) {
     {
       title: "Site Operations",
       items: [
+        { path: "/dashboard/supply", name: "Stores & Procurement", icon: Package, description: "Stock, material requests, RFQs, purchase orders and receipts", access: hasSupplyAccess } as MenuItem & { icon: any; description: string },
         { path: "/dashboard/plant", name: "Plant & Machinery", icon: Truck, description: "Equipment, daily logs, hire bills and maintenance", access: hasPlantAccess } as MenuItem & { icon: any; description: string },
+        { path: "/dashboard/quality", name: "Quality (QA/QC)", icon: ClipboardCheck, description: "Inspection plans, inspections, material tests and NCRs", access: hasQualityAccess } as MenuItem & { icon: any; description: string },
+        { path: "/dashboard/safety", name: "Safety (HSE)", icon: HardHat, description: "Incidents, permits, toolbox talks, audits and PPE", access: hasSafetyAccess } as MenuItem & { icon: any; description: string },
         { path: "/dashboard/compliance", name: "Compliance", icon: ShieldCheck, description: "Guarantees, insurance and statutory documents", access: hasComplianceAccess } as MenuItem & { icon: any; description: string },
       ]
     },
@@ -191,7 +207,7 @@ export default function Layout({ children }: LayoutProps) {
         { path: "/dashboard/admin", name: "Admin Panel", icon: Shield, description: "Advanced system controls", access: isAdmin || isSuperAdmin || isElevated } as MenuItem & { icon: any; description: string },
       ]
     }
-  ], [isAdmin, isSuperAdmin, isRoot, isElevated, isManager, hasFinanceAccess, hasEmployeeAccess, hasDepartmentAccess, hasProjectAccess, hasTaskAccess, hasResourceAccess, hasBudgetAccess, hasReportAccess, hasTenderAccess, canViewOrganization, hasComplianceAccess, hasPlantAccess]);
+  ], [isAdmin, isSuperAdmin, isRoot, isElevated, isManager, hasFinanceAccess, hasEmployeeAccess, hasDepartmentAccess, hasProjectAccess, hasTaskAccess, hasResourceAccess, hasBudgetAccess, hasReportAccess, hasTenderAccess, canViewOrganization, hasComplianceAccess, hasPlantAccess, hasSupplyAccess, hasQualityAccess, hasSafetyAccess, hasPayrollAccess]);
 
   useEffect(() => {
     setIsClient(true);
