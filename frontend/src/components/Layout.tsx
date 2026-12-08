@@ -39,7 +39,8 @@ import {
   FileText,
   Gavel,
   ClipboardCheck,
-  ShieldCheck
+  ShieldCheck,
+  Truck
 } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import { usePermissions } from "@/hooks/usePermissions";
@@ -111,6 +112,7 @@ export default function Layout({ children }: LayoutProps) {
   const hasTenderAccess = isElevated || hasAnyPermission(['tenders.view', 'tenders.create', 'tenders.manage']);
   const canViewOrganization = isElevated || hasAnyPermission(['organization.view', 'organization.manage']);
   const hasComplianceAccess = isElevated || hasAnyPermission(['compliance.view', 'compliance.manage']);
+  const hasPlantAccess = isElevated || hasAnyPermission(['equipment.view', 'equipment.manage']);
 
   const menuSections = useMemo(() => [
     {
@@ -150,6 +152,7 @@ export default function Layout({ children }: LayoutProps) {
     {
       title: "Site Operations",
       items: [
+        { path: "/dashboard/plant", name: "Plant & Machinery", icon: Truck, description: "Equipment, daily logs, hire bills and maintenance", access: hasPlantAccess } as MenuItem & { icon: any; description: string },
         { path: "/dashboard/compliance", name: "Compliance", icon: ShieldCheck, description: "Guarantees, insurance and statutory documents", access: hasComplianceAccess } as MenuItem & { icon: any; description: string },
       ]
     },
@@ -188,7 +191,7 @@ export default function Layout({ children }: LayoutProps) {
         { path: "/dashboard/admin", name: "Admin Panel", icon: Shield, description: "Advanced system controls", access: isAdmin || isSuperAdmin || isElevated } as MenuItem & { icon: any; description: string },
       ]
     }
-  ], [isAdmin, isSuperAdmin, isRoot, isElevated, isManager, hasFinanceAccess, hasEmployeeAccess, hasDepartmentAccess, hasProjectAccess, hasTaskAccess, hasResourceAccess, hasBudgetAccess, hasReportAccess, hasTenderAccess, canViewOrganization, hasComplianceAccess]);
+  ], [isAdmin, isSuperAdmin, isRoot, isElevated, isManager, hasFinanceAccess, hasEmployeeAccess, hasDepartmentAccess, hasProjectAccess, hasTaskAccess, hasResourceAccess, hasBudgetAccess, hasReportAccess, hasTenderAccess, canViewOrganization, hasComplianceAccess, hasPlantAccess]);
 
   useEffect(() => {
     setIsClient(true);

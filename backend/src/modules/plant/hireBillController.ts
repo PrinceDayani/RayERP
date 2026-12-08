@@ -4,6 +4,7 @@ import Equipment from './Equipment';
 import EquipmentLog from './EquipmentLog';
 import HireBill from './HireBill';
 import Contact from '../../models/Contact';
+import Project from '../../models/Project';
 import { computeHireBill } from './hireBillService';
 import { generateDocumentNumber } from '../../utils/journalNumberGenerator';
 import { postJournal, reverseJournal, PostingLine } from '../../utils/glPosting';
@@ -158,8 +159,11 @@ export const previewHireBill = async (req: Request, res: Response) => {
     const { equipment } = await loadHiredEquipment(request);
     await assertNoOverlappingBill(request);
     const computed = await computeHireBill(equipment, request.periodFrom, request.periodTo, request.gstRate);
-    const { logIds, ...rest } = computed;
-    res.json({ success: true, data: { ...rest, logCount: logIds.length } });
+    const { logIds, lines, ...rest } = computed;
+    const projects = await Project.find({ _id: { $in: lines.map(line => line.project) } }).select('name').lean();
+    const names = new Map(projects.map(project => [String(project._id), project.name]));
+    const named = lines.map(line => ({ ...line, project: { _id: line.project, name: names.get(String(line.project)) } }));
+    res.json({ success: true, data: { ...rest, lines: named, logCount: logIds.length } });
   } catch (error) {
     fail(res, error, 'Error working out the hire bill');
   }

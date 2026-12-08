@@ -19,6 +19,10 @@ export const formatMonth = (month: string) =>
 export const todayLocal = () => new Date().toLocaleDateString("en-CA");
 export const monthStartLocal = () => `${todayLocal().slice(0, 7)}-01`;
 
+/** Whole days from today (browser timezone) to a YYYY-MM-DD day; negative once it has passed. */
+export const daysUntil = (day: string) =>
+  Math.round((Date.parse(`${day}T00:00:00Z`) - Date.parse(`${todayLocal()}T00:00:00Z`)) / 86400000);
+
 export const CATEGORY_LABELS: Record<EquipmentCategory, string> = {
   excavator: "Excavator",
   loader: "Loader",

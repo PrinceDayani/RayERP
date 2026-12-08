@@ -409,6 +409,14 @@ async function initializeRealTimeSystems() {
       logger.error('Compliance jobs could not be started', { message: err.message });
     }
 
+    // Plant: machine status from deployments, service-due and document-expiry alerts, daily
+    try {
+      const { startPlantJobs } = await import('./modules/plant/plantJobs');
+      startPlantJobs();
+    } catch (err) {
+      logger.error('Plant jobs could not be started', { message: err.message });
+    }
+
     logger.info('✅ Real-time systems initialized');
     logger.info('✅ Budget cron jobs started');
     logger.info('✅ Audit log cleanup initialized');

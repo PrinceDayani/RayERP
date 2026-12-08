@@ -9,11 +9,8 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { DOCUMENT_TYPES, plantAPI, plantError, type DocumentType, type EquipmentDocument } from "@/lib/api/plantAPI";
-import { DOCUMENT_LABELS, formatDay, todayLocal } from "./format";
+import { DOCUMENT_LABELS, daysUntil, formatDay } from "./format";
 import { DueBadge } from "./StatusBadge";
-
-const daysUntil = (day: string) =>
-  Math.round((Date.parse(`${day}T00:00:00Z`) - Date.parse(`${todayLocal()}T00:00:00Z`)) / 86400000);
 
 // Insurance, fitness, PUC and permit for one machine: one current entry per type.
 export function DocumentsPanel({

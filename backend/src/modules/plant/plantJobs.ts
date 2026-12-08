@@ -5,8 +5,10 @@ import { Role } from '../../models/Role';
 import Employee from '../hr/employees/Employee';
 import Department from '../hr/departments/Department';
 import PlantAlert from './PlantAlert';
+import Equipment from './Equipment';
+import EquipmentDeployment from './EquipmentDeployment';
 import { computeDueServices, computeExpiringDocuments } from './maintenanceService';
-import { PLANT_PERMISSIONS } from './plantHelpers';
+import { PLANT_PERMISSIONS, syncDeploymentStatus, today } from './plantHelpers';
 import { cronOptions, exclusive } from '../../utils/jobLock';
 import { logger } from '../../utils/logger';
 
@@ -151,8 +153,28 @@ export const runPlantAlerts = async (): Promise<void> => {
   logger.info('Plant alerts sent', { reminders: claimed.length, recipients: recipients.length });
 };
 
-/** Schedules the plant module's jobs: the daily service and document reminder at 07:30 APP_TIMEZONE. */
+/**
+ * Deploy and release set a machine's status, but a deployment planned ahead starts, and a planned
+ * end date passes, without anyone acting. Once a day, machines marked deployed and machines with a
+ * deployment covering today are brought in line; unchanged machines are not written.
+ */
+export const runDeploymentStatusSync = async (): Promise<void> => {
+  const day = today();
+  const [covered, deployed] = await Promise.all([
+    EquipmentDeployment.distinct('equipment', { fromDate: { $lte: day }, $or: [{ toDate: null }, { toDate: { $gte: day } }] }),
+    Equipment.distinct('_id', { status: 'deployed' })
+  ]);
+  const ids = Array.from(new Set([...covered, ...deployed].map(String)));
+  for (const id of ids) await syncDeploymentStatus(id);
+  logger.info('Plant deployment status synced', { machines: ids.length });
+};
+
+/**
+ * Schedules the plant module's jobs in APP_TIMEZONE: the deployment status sync at 00:10 and the
+ * service and document reminder at 07:30.
+ */
 export const startPlantJobs = (): void => {
+  cron.schedule('10 0 * * *', exclusive('plant-deployment-status', 'day', runDeploymentStatusSync), cronOptions());
   cron.schedule('30 7 * * *', exclusive('plant-alerts', 'day', runPlantAlerts), cronOptions());
   logger.info('Plant jobs scheduled', { timezone: process.env.APP_TIMEZONE || 'Asia/Kolkata' });
 };
