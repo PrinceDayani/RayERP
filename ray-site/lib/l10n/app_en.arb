@@ -72,6 +72,8 @@
   "notCheckedIn": "You haven't checked in today.",
   "checkIn": "Check in",
   "checkOut": "Check out",
+  "checkOutOptional": "Check out (optional)",
+  "checkOutOptionalHint": "You are marked present. Check out only if you want your hours recorded.",
   "checkedInAt": "Checked in at {time}",
   "@checkedInAt": {
     "placeholders": {
@@ -1145,5 +1147,14 @@
   "errorLogEmpty": "No errors recorded on this phone.",
   "joinReportsTo": "Reports to {name}",
   "@joinReportsTo": {"placeholders": {"name": {"type": "String"}}},
-  "errDayAlreadyRecorded": "This day is already recorded. Ask your team leader to correct it."
+  "errDayAlreadyRecorded": "This day is already recorded. Ask your team leader to correct it.",
+  "appUpdateTitle": "Update available",
+  "appUpdateReady": "Version {version} of Ray Site is ready.",
+  "@appUpdateReady": {"placeholders": {"version": {"type": "String"}}},
+  "appUpdateNow": "Update",
+  "appUpdateLater": "Later",
+  "appUpdateDownloading": "Downloading the update… {percent}%",
+  "@appUpdateDownloading": {"placeholders": {"percent": {"type": "int"}}},
+  "appUpdateFailed": "Could not download the update. Please try again.",
+  "appUpdateAllowInstall": "Allow Ray Site to install apps, then tap Update again."
 }

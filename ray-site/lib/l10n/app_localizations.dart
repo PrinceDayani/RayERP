@@ -322,6 +322,18 @@ abstract class AppLocalizations {
   /// **'Check out'**
   String get checkOut;
 
+  /// No description provided for @checkOutOptional.
+  ///
+  /// In en, this message translates to:
+  /// **'Check out (optional)'**
+  String get checkOutOptional;
+
+  /// No description provided for @checkOutOptionalHint.
+  ///
+  /// In en, this message translates to:
+  /// **'You are marked present. Check out only if you want your hours recorded.'**
+  String get checkOutOptionalHint;
+
   /// No description provided for @checkedInAt.
   ///
   /// In en, this message translates to:
@@ -4197,6 +4209,48 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'This day is already recorded. Ask your team leader to correct it.'**
   String get errDayAlreadyRecorded;
+
+  /// No description provided for @appUpdateTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Update available'**
+  String get appUpdateTitle;
+
+  /// No description provided for @appUpdateReady.
+  ///
+  /// In en, this message translates to:
+  /// **'Version {version} of Ray Site is ready.'**
+  String appUpdateReady(String version);
+
+  /// No description provided for @appUpdateNow.
+  ///
+  /// In en, this message translates to:
+  /// **'Update'**
+  String get appUpdateNow;
+
+  /// No description provided for @appUpdateLater.
+  ///
+  /// In en, this message translates to:
+  /// **'Later'**
+  String get appUpdateLater;
+
+  /// No description provided for @appUpdateDownloading.
+  ///
+  /// In en, this message translates to:
+  /// **'Downloading the update… {percent}%'**
+  String appUpdateDownloading(int percent);
+
+  /// No description provided for @appUpdateFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not download the update. Please try again.'**
+  String get appUpdateFailed;
+
+  /// No description provided for @appUpdateAllowInstall.
+  ///
+  /// In en, this message translates to:
+  /// **'Allow Ray Site to install apps, then tap Update again.'**
+  String get appUpdateAllowInstall;
 }
 
 class _AppLocalizationsDelegate

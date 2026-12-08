@@ -815,9 +815,20 @@ class _TodayScreenState extends State<TodayScreen> {
     children.addAll([
       Text(title, style: theme.textTheme.titleMedium),
       if (record != null) ...[const SizedBox(height: 12), RecordDetails(record: record)],
+      // Check-in alone marks the day present; checking out only records the hours.
       if (!_checkedOut) ...[
+        const SizedBox(height: 8),
+        Text(l10n.checkOutOptionalHint, style: theme.textTheme.bodySmall),
         const SizedBox(height: 16),
-        PrimaryButton(icon: Icons.logout, label: l10n.checkOut, onPressed: () => _mark(MarkKind.checkOut)),
+        SizedBox(
+          width: double.infinity,
+          height: 52,
+          child: OutlinedButton.icon(
+            icon: const Icon(Icons.logout),
+            label: Text(l10n.checkOutOptional),
+            onPressed: () => _mark(MarkKind.checkOut),
+          ),
+        ),
       ],
       if (_loading && _data != null)
         const Padding(padding: EdgeInsets.only(top: 12), child: LinearProgressIndicator()),

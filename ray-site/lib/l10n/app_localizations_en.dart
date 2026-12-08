@@ -141,6 +141,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get checkOut => 'Check out';
 
   @override
+  String get checkOutOptional => 'Check out (optional)';
+
+  @override
+  String get checkOutOptionalHint =>
+      'You are marked present. Check out only if you want your hours recorded.';
+
+  @override
   String checkedInAt(String time) {
     return 'Checked in at $time';
   }
@@ -2408,4 +2415,31 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get errDayAlreadyRecorded =>
       'This day is already recorded. Ask your team leader to correct it.';
+
+  @override
+  String get appUpdateTitle => 'Update available';
+
+  @override
+  String appUpdateReady(String version) {
+    return 'Version $version of Ray Site is ready.';
+  }
+
+  @override
+  String get appUpdateNow => 'Update';
+
+  @override
+  String get appUpdateLater => 'Later';
+
+  @override
+  String appUpdateDownloading(int percent) {
+    return 'Downloading the update… $percent%';
+  }
+
+  @override
+  String get appUpdateFailed =>
+      'Could not download the update. Please try again.';
+
+  @override
+  String get appUpdateAllowInstall =>
+      'Allow Ray Site to install apps, then tap Update again.';
 }

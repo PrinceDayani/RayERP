@@ -8,7 +8,9 @@ import '../app_scope.dart';
 import '../config/theme.dart';
 import '../l10n/l10n.dart';
 import '../models/role.dart';
+import '../services/update_service.dart';
 import '../widgets/ui.dart';
+import '../widgets/update_banner.dart';
 import 'approvals_screen.dart';
 import 'leave_screen.dart';
 import 'more_screen.dart';
@@ -34,6 +36,8 @@ class _HomeShellState extends State<HomeShell> {
   Timer? _retryTimer;
   MyRole _role = MyRole.unknown;
   String _tab = 'today';
+  late final UpdateService _updates = UpdateService(_scope.api);
+  AppUpdate? _update;
 
   @override
   void initState() {
@@ -61,7 +65,16 @@ class _HomeShellState extends State<HomeShell> {
     await _scope.offlineQueue.loadFor(_scope.session.user!.id);
     await _scope.reports.photoUploads.loadFor(_scope.session.user!.id);
     // A slow photo upload must not keep a manager's tabs waiting
-    await Future.wait([_syncOffline(force: true), _loadRole()]);
+    await Future.wait([_syncOffline(force: true), _loadRole(), _checkForUpdate()]);
+  }
+
+  Future<void> _checkForUpdate() async {
+    try {
+      final update = await _updates.check();
+      if (update != null && mounted) setState(() => _update = update);
+    } on Exception {
+      // Offline or the server is unreachable: the next launch or resume checks again.
+    }
   }
 
   Future<void> _loadRole() async {
@@ -113,6 +126,7 @@ class _HomeShellState extends State<HomeShell> {
     _syncOffline(force: true);
     _scope.notifications.refresh();
     _loadRole();
+    _checkForUpdate();
   }
 
   /// Sends check-ins recorded without network and photos waiting to upload. Runs at launch, when
@@ -231,7 +245,13 @@ class _HomeShellState extends State<HomeShell> {
           const SizedBox(width: 4),
         ],
       ),
-      body: IndexedStack(index: index, children: [for (final tab in tabs) tab.page]),
+      body: Column(
+        children: [
+          if (_update case final update?)
+            UpdateBanner(update: update, service: _updates, onClosed: () => setState(() => _update = null)),
+          Expanded(child: IndexedStack(index: index, children: [for (final tab in tabs) tab.page])),
+        ],
+      ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: index,
         onDestinationSelected: (value) => setState(() => _tab = tabs[value].id),

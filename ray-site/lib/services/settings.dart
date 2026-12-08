@@ -13,7 +13,7 @@ class Settings extends ChangeNotifier {
 
   /// `system` follows the phone's language; otherwise one of [supportedLanguages].
   String languageCode = 'system';
-  bool checkoutReminder = true;
+  bool checkoutReminder = false;
   bool checkinReminder = false;
   int checkinMinuteOfDay = 9 * 60;
 
@@ -48,7 +48,7 @@ class Settings extends ChangeNotifier {
 
   void _readAccount(SharedPreferences prefs) {
     bool? flag(String name) => prefs.getBool(_key(name)) ?? prefs.getBool('ray_site.$name');
-    checkoutReminder = flag(_checkoutReminder) ?? true;
+    checkoutReminder = flag(_checkoutReminder) ?? false;
     checkinReminder = flag(_checkinReminder) ?? false;
     checkinMinuteOfDay = prefs.getInt(_key(_checkinMinute)) ?? prefs.getInt('ray_site.$_checkinMinute') ?? 9 * 60;
     notificationsAsked = prefs.getBool(_key(_notificationsAsked)) ?? false;

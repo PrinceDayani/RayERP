@@ -37,6 +37,8 @@
   "notCheckedIn": "आज आपने अभी तक चेक इन नहीं किया है।",
   "checkIn": "चेक इन",
   "checkOut": "चेक आउट",
+  "checkOutOptional": "चेक आउट (वैकल्पिक)",
+  "checkOutOptionalHint": "आपकी हाज़िरी लग गई है। घंटे दर्ज करवाने हों तो ही चेक आउट करें।",
   "checkedInAt": "{time} पर चेक इन किया",
   "checkedInOfflineAt": "{time} पर चेक इन किया (ऑफ़लाइन, सिंक बाकी)",
   "doneForToday": "आज का काम पूरा",
@@ -682,5 +684,12 @@
   "shareErrorLogHint": "ऐप में गड़बड़ी हो तो इसे सपोर्ट को भेजें। इसमें केवल ऐप की गड़बड़ियाँ होती हैं।",
   "errorLogEmpty": "इस फ़ोन पर कोई गड़बड़ी दर्ज नहीं है।",
   "joinReportsTo": "{name} को रिपोर्ट करते हैं",
-  "errDayAlreadyRecorded": "यह दिन पहले से दर्ज है। इसे सही करवाने के लिए अपने टीम लीडर से कहें।"
+  "errDayAlreadyRecorded": "यह दिन पहले से दर्ज है। इसे सही करवाने के लिए अपने टीम लीडर से कहें।",
+  "appUpdateTitle": "अपडेट उपलब्ध है",
+  "appUpdateReady": "Ray Site का वर्ज़न {version} तैयार है।",
+  "appUpdateNow": "अपडेट करें",
+  "appUpdateLater": "बाद में",
+  "appUpdateDownloading": "अपडेट डाउनलोड हो रहा है… {percent}%",
+  "appUpdateFailed": "अपडेट डाउनलोड नहीं हो सका। कृपया फिर से कोशिश करें।",
+  "appUpdateAllowInstall": "Ray Site को ऐप इंस्टॉल करने की अनुमति दें, फिर से अपडेट दबाएँ।"
 }

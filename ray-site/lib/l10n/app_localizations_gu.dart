@@ -141,6 +141,13 @@ class AppLocalizationsGu extends AppLocalizations {
   String get checkOut => 'ચેક આઉટ';
 
   @override
+  String get checkOutOptional => 'ચેક આઉટ (વૈકલ્પિક)';
+
+  @override
+  String get checkOutOptionalHint =>
+      'તમારી હાજરી પુરાઈ ગઈ છે. કલાકો નોંધાવવા હોય તો જ ચેક આઉટ કરો.';
+
+  @override
   String checkedInAt(String time) {
     return '$time વાગ્યે ચેક ઇન કર્યું';
   }
@@ -2398,4 +2405,30 @@ class AppLocalizationsGu extends AppLocalizations {
   @override
   String get errDayAlreadyRecorded =>
       'આ દિવસ પહેલેથી નોંધાયેલો છે. તેને સુધારવા માટે તમારા ટીમ લીડરને કહો.';
+
+  @override
+  String get appUpdateTitle => 'અપડેટ ઉપલબ્ધ છે';
+
+  @override
+  String appUpdateReady(String version) {
+    return 'Ray Site નું વર્ઝન $version તૈયાર છે.';
+  }
+
+  @override
+  String get appUpdateNow => 'અપડેટ કરો';
+
+  @override
+  String get appUpdateLater => 'પછી';
+
+  @override
+  String appUpdateDownloading(int percent) {
+    return 'અપડેટ ડાઉનલોડ થઈ રહ્યું છે… $percent%';
+  }
+
+  @override
+  String get appUpdateFailed => 'અપડેટ ડાઉનલોડ ન થઈ શક્યું. ફરી પ્રયાસ કરો.';
+
+  @override
+  String get appUpdateAllowInstall =>
+      'Ray Site ને એપ્સ ઇન્સ્ટોલ કરવાની મંજૂરી આપો, પછી ફરી અપડેટ દબાવો.';
 }

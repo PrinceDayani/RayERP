@@ -141,6 +141,13 @@ class AppLocalizationsHi extends AppLocalizations {
   String get checkOut => 'चेक आउट';
 
   @override
+  String get checkOutOptional => 'चेक आउट (वैकल्पिक)';
+
+  @override
+  String get checkOutOptionalHint =>
+      'आपकी हाज़िरी लग गई है। घंटे दर्ज करवाने हों तो ही चेक आउट करें।';
+
+  @override
   String checkedInAt(String time) {
     return '$time पर चेक इन किया';
   }
@@ -2405,4 +2412,31 @@ class AppLocalizationsHi extends AppLocalizations {
   @override
   String get errDayAlreadyRecorded =>
       'यह दिन पहले से दर्ज है। इसे सही करवाने के लिए अपने टीम लीडर से कहें।';
+
+  @override
+  String get appUpdateTitle => 'अपडेट उपलब्ध है';
+
+  @override
+  String appUpdateReady(String version) {
+    return 'Ray Site का वर्ज़न $version तैयार है।';
+  }
+
+  @override
+  String get appUpdateNow => 'अपडेट करें';
+
+  @override
+  String get appUpdateLater => 'बाद में';
+
+  @override
+  String appUpdateDownloading(int percent) {
+    return 'अपडेट डाउनलोड हो रहा है… $percent%';
+  }
+
+  @override
+  String get appUpdateFailed =>
+      'अपडेट डाउनलोड नहीं हो सका। कृपया फिर से कोशिश करें।';
+
+  @override
+  String get appUpdateAllowInstall =>
+      'Ray Site को ऐप इंस्टॉल करने की अनुमति दें, फिर से अपडेट दबाएँ।';
 }

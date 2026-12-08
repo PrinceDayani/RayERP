@@ -63,6 +63,7 @@ storePassword=<keystore password>
 keyPassword=<key password>
 keyAlias=ray-site
 storeFile=<absolute path to ray-site-release.jks>
+publishToken=<the backend's APP_PUBLISH_TOKEN, for tool/publish_release.sh>
 ```
 
 SMS sign-in needs the Firebase Android app values (a build without them sends the login code by email instead) (Firebase console > Project settings > Your apps) in `firebase_options.json` next to `pubspec.yaml` (gitignored):
@@ -85,6 +86,15 @@ flutter build apk --release --dart-define-from-file=firebase_options.json     # 
 Push notifications use the same `firebase_options.json` (all four values; no `google-services.json`) and the same `--dart-define-from-file=firebase_options.json` build. The backend also needs `FIREBASE_SERVICE_ACCOUNT`: the JSON of a service-account key from the same Firebase project (Project settings > Service accounts > Generate new private key), on one line. Without either, the app and server behave as before and notifications arrive by polling while the app is open.
 
 Bump `version` in `pubspec.yaml` (the `+N` build number) for every APK you hand out, or Android refuses the update.
+
+## Updates
+
+Phones update without anyone handing out an APK, and nothing is forced:
+
+- **Dart-only changes** (screens, logic, text): `shorebird patch android`. Phones download the patch in the background and run it the next time the app opens.
+- **Full releases** (Android manifest, Kotlin, plugins, or anything a patch cannot carry): raise `version` in `pubspec.yaml`, then `tool/publish_release.sh "What changed"`. It builds with Shorebird and uploads the APKs to the backend (`/api/app-releases`); phones on an older build show "Update available" and install it with two taps, or choose Later (hidden for a day).
+
+Both need `shorebird login` once. Publishing also needs `publishToken` in `android/key.properties`, equal to the backend's `APP_PUBLISH_TOKEN`. Releases must be built with Shorebird (the script does), or later patches cannot reach them.
 
 ## Backend endpoints used
 
@@ -118,7 +128,7 @@ The employee's department needs `attendance.mark` (check-in, requests), `leaves.
 
 ## Permissions
 
-- Android: `INTERNET`, `ACCESS_FINE_LOCATION`, `ACCESS_COARSE_LOCATION`, `RECEIVE_BOOT_COMPLETED` (restore reminders after reboot), `POST_NOTIFICATIONS` (from the notifications plugin). The camera opens through the system camera app, so no `CAMERA` permission.
+- Android: `INTERNET`, `ACCESS_FINE_LOCATION`, `ACCESS_COARSE_LOCATION`, `RECEIVE_BOOT_COMPLETED` (restore reminders after reboot), `REQUEST_INSTALL_PACKAGES` (hand a downloaded update to the installer), `POST_NOTIFICATIONS` (from the notifications plugin). The camera opens through the system camera app, so no `CAMERA` permission.
 - iOS: `NSLocationWhenInUseUsageDescription`, `NSCameraUsageDescription`, `NSPhotoLibraryAddUsageDescription`.
 
 ## Translations
