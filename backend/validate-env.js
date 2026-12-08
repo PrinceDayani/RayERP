@@ -89,8 +89,7 @@ function validateEnvironment() {
 
   // Optional: lets the Ray Site publish script upload new app versions for in-app updates
   if (!process.env.APP_PUBLISH_TOKEN) {
-    console.warn('⚠️  APP_PUBLISH_TOKEN not set: new app versions cannot be published for in-app updates.
-');
+    console.warn('⚠️  APP_PUBLISH_TOKEN not set: new app versions cannot be published for in-app updates.\n');
   }
 
   // Optional: SMTP sends the email login code (SMS OTP fallback) and invoices
