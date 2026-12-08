@@ -1,5 +1,9 @@
 import { io } from '../server';
 import { logger } from './logger';
+import { sendPush } from './pushSender';
+
+// A room named after one user (`user:<id>` or `user-<id>`), whose phones also get a push.
+const USER_ROOM = /^user[:-]([0-9a-f]{24})$/i;
 
 export interface NotificationData {
   id?: string;
@@ -38,6 +42,7 @@ export class NotificationEmitter {
 
       io.to(`user:${userId}`).emit('notification:received', notificationWithId);
       io.to(`user-${userId}`).emit('notification:received', notificationWithId);
+      void sendPush(userId, { ...notification, notificationId: notificationWithId.id });
       logger.info(`Notification sent to user ${userId}: ${notification.title}`);
     } catch (error) {
       logger.error('Error saving notification:', error);
@@ -87,6 +92,8 @@ export class NotificationEmitter {
     };
 
     io.to(room).emit('notification:received', notificationWithId);
+    const userId = room.match(USER_ROOM)?.[1];
+    if (userId) void sendPush(userId, { ...notification, notificationId: notification.id });
     logger.info(`Notification sent to room ${room}: ${notification.title}`);
   }
 

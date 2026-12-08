@@ -9,6 +9,7 @@ import 'services/leave_service.dart';
 import 'services/location_service.dart';
 import 'services/notification_service.dart';
 import 'services/offline_queue.dart';
+import 'services/push_service.dart';
 import 'services/reminder_service.dart';
 import 'services/report_service.dart';
 import 'services/session.dart';
@@ -31,6 +32,7 @@ class AppScope extends InheritedWidget {
     required this.team,
     required this.siteRequests,
     required this.notifications,
+    required this.push,
     required this.location,
     required this.offlineQueue,
     required this.reminders,
@@ -50,6 +52,7 @@ class AppScope extends InheritedWidget {
   final TeamService team;
   final SiteRequestsService siteRequests;
   final NotificationService notifications;
+  final PushService push;
   final LocationService location;
   final OfflineQueue offlineQueue;
   final ReminderService reminders;

@@ -13,8 +13,10 @@ import '../l10n/app_localizations.dart';
 /// stays quiet on their days off.
 ///
 /// Reminders and alerts (new approvals, decisions, announcements) use separate Android channels, so
-/// people can silence one without the other. The small icon is the launcher icon: the app has no
-/// monochrome notification icon yet, so Android shows it as a plain silhouette.
+/// people can silence one without the other. Push messages from the server use the alerts channel
+/// too (backend utils/pushSender.ts and AndroidManifest.xml name it, so keep the ids in step). The
+/// small icon is the launcher icon: the app has no monochrome notification icon yet, so Android
+/// shows it as a plain silhouette.
 class ReminderService {
   /// The daily repeating check-in reminder of earlier builds; cancelled whenever reminders change.
   static const _legacyCheckInId = 1;
@@ -50,11 +52,16 @@ class ReminderService {
   }
 
   /// Channel names are shown in the phone's settings, so they follow the app language
-  /// (MaterialApp keeps [Intl.defaultLocale] in step with it); `update` renames an existing channel.
-  static NotificationDetails _details({required bool alert}) {
+  /// (MaterialApp keeps [Intl.defaultLocale] in step with it).
+  static AppLocalizations _l10n() {
     final code = (Intl.defaultLocale ?? 'en').split(RegExp('[-_]')).first;
     final supported = AppLocalizations.supportedLocales.any((locale) => locale.languageCode == code);
-    final l10n = lookupAppLocalizations(Locale(supported ? code : 'en'));
+    return lookupAppLocalizations(Locale(supported ? code : 'en'));
+  }
+
+  /// `update` renames an existing channel when the app language changes.
+  static NotificationDetails _details({required bool alert}) {
+    final l10n = _l10n();
     return NotificationDetails(
       android: AndroidNotificationDetails(
         alert ? _alertsChannel : _remindersChannel,
@@ -140,6 +147,21 @@ class ReminderService {
   /// Everything this app scheduled or is showing. Call at sign-out (or when the session expires) so
   /// the next person on a shared phone gets none of the previous one's reminders.
   Future<void> cancelAll() => _plugin.cancelAll();
+
+  /// Push messages that arrive while the app is closed are shown by Android itself on the alerts
+  /// channel, which has to exist by then.
+  Future<void> createAlertsChannel() async {
+    final android = _plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+    final l10n = _l10n();
+    await android?.createNotificationChannel(
+      AndroidNotificationChannel(
+        _alertsChannel,
+        l10n.channelAlerts,
+        description: l10n.channelAlertsDescription,
+        importance: Importance.high,
+      ),
+    );
+  }
 
   /// Immediate phone notification for a new in-app notification, on the alerts channel.
   Future<void> showNow({required int id, required String title, required String body}) =>

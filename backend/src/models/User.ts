@@ -18,6 +18,12 @@ export interface IJoinClaim {
   previousEmail: string;
 }
 
+export interface IPushToken {
+  token: string;
+  platform: string;
+  updatedAt: Date;
+}
+
 export interface IUser extends Document {
   _id: mongoose.Types.ObjectId;
   userId?: mongoose.Types.ObjectId;
@@ -39,6 +45,7 @@ export interface IUser extends Document {
   deviceBoundAt?: Date;
   joinedAt?: Date;
   joinClaim?: IJoinClaim;
+  pushTokens?: IPushToken[];
   createdAt: Date;
   updatedAt: Date;
   comparePassword(candidatePassword: string): Promise<boolean>;
@@ -64,6 +71,16 @@ const joinClaimSchema = new Schema<IJoinClaim>(
     requestedAt: { type: Date, required: true },
     deviceId: { type: String, required: true },
     previousEmail: { type: String, required: true },
+  },
+  { _id: false }
+);
+
+// FCM registration token of a phone that receives this user's push notifications.
+const pushTokenSchema = new Schema<IPushToken>(
+  {
+    token: { type: String, required: true },
+    platform: { type: String, required: true },
+    updatedAt: { type: Date, required: true },
   },
   { _id: false }
 );
@@ -149,6 +166,12 @@ const userSchema = new Schema<IUser>(
       type: joinClaimSchema,
       select: false,
     },
+    // Newest first, at most 5 (see pushController); a token belongs to one user at a time.
+    pushTokens: {
+      type: [pushTokenSchema],
+      default: undefined,
+      select: false,
+    },
   },
   { timestamps: true }
 );
@@ -158,6 +181,8 @@ userSchema.index({ phone: 1 }, { unique: true, partialFilterExpression: { phone:
 // One account per phone handset; accounts without a bound device are not indexed. Always $unset the
 // field rather than writing null, or the second null would collide.
 userSchema.index({ boundDeviceId: 1 }, { unique: true, sparse: true });
+// Registering a push token takes it away from whoever else had it.
+userSchema.index({ 'pushTokens.token': 1 }, { sparse: true });
 
 // Hash password before saving
 userSchema.pre('save', async function (next) {

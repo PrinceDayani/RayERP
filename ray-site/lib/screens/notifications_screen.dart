@@ -15,6 +15,26 @@ import 'incidents_screen.dart';
 import 'leave_screen.dart';
 import 'material_requests_screen.dart';
 
+/// The screen a notification is about, from its `metadata.kind`; null when there is none to open.
+/// Review items open Approvals for people who approve ([role]). Tapped push messages use it too.
+Widget? notificationDestination(BuildContext context, {required String? kind, required bool forReview, MyRole? role}) {
+  final l10n = context.l10n;
+  final reviewing = forReview && (role?.isApprover ?? false);
+  Widget titled(String title, Widget body) => Scaffold(appBar: AppBar(title: Text(title)), body: body);
+  return switch (kind) {
+    'leave' when reviewing => titled(l10n.tabApprovals, const ApprovalsScreen(initialTab: ApprovalsScreen.leaveTab)),
+    'leave' => titled(l10n.myLeave, const LeaveScreen()),
+    'attendance' when reviewing =>
+      titled(l10n.tabApprovals, const ApprovalsScreen(initialTab: ApprovalsScreen.attendanceTab)),
+    'attendance' => titled(l10n.tabHistory, const HistoryScreen()),
+    'join_claim' => titled(l10n.tabApprovals, const ApprovalsScreen(initialTab: ApprovalsScreen.newJoinersTab)),
+    'incident' => const IncidentsScreen(),
+    'material' => const MaterialRequestsScreen(),
+    'announcement' => const AnnouncementsScreen(),
+    _ => null,
+  };
+}
+
 class NotificationsScreen extends StatefulWidget {
   const NotificationsScreen({super.key});
 
@@ -76,25 +96,8 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     }
   }
 
-  /// The screen a notification is about, from its `metadata.kind`; null when there is none to open.
-  Widget? _destination(AppNotification item) {
-    final l10n = context.l10n;
-    final reviewing = item.forReview && (_role?.isApprover ?? false);
-    Widget titled(String title, Widget body) => Scaffold(appBar: AppBar(title: Text(title)), body: body);
-    return switch (item.kind) {
-      'leave' when reviewing =>
-        titled(l10n.tabApprovals, const ApprovalsScreen(initialTab: ApprovalsScreen.leaveTab)),
-      'leave' => titled(l10n.myLeave, const LeaveScreen()),
-      'attendance' when reviewing =>
-        titled(l10n.tabApprovals, const ApprovalsScreen(initialTab: ApprovalsScreen.attendanceTab)),
-      'attendance' => titled(l10n.tabHistory, const HistoryScreen()),
-      'join_claim' => titled(l10n.tabApprovals, const ApprovalsScreen(initialTab: ApprovalsScreen.newJoinersTab)),
-      'incident' => const IncidentsScreen(),
-      'material' => const MaterialRequestsScreen(),
-      'announcement' => const AnnouncementsScreen(),
-      _ => null,
-    };
-  }
+  Widget? _destination(AppNotification item) =>
+      notificationDestination(context, kind: item.kind, forReview: item.forReview, role: _role);
 
   IconData _icon(String type) => switch (type) {
         'success' => Icons.check_circle_outline,

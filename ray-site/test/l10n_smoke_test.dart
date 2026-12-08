@@ -17,6 +17,7 @@ import 'package:ray_site/services/leave_service.dart';
 import 'package:ray_site/services/location_service.dart';
 import 'package:ray_site/services/notification_service.dart';
 import 'package:ray_site/services/offline_queue.dart';
+import 'package:ray_site/services/push_service.dart';
 import 'package:ray_site/services/camera_recovery.dart';
 import 'package:ray_site/services/join_service.dart';
 import 'package:ray_site/services/reminder_service.dart';
@@ -33,6 +34,7 @@ Widget harness(Locale locale, Widget child, {http.Client? httpClient}) {
   final session = Session();
   final api = ApiClient(session, httpClient: httpClient);
   final reminders = ReminderService();
+  final notifications = NotificationService(api, reminders);
   return AppScope(
     session: session,
     settings: Settings(),
@@ -43,7 +45,8 @@ Widget harness(Locale locale, Widget child, {http.Client? httpClient}) {
     account: AccountService(api),
     team: TeamService(api),
     siteRequests: SiteRequestsService(api),
-    notifications: NotificationService(api, reminders),
+    notifications: notifications,
+    push: PushService(api, notifications, reminders),
     location: LocationService(),
     offlineQueue: OfflineQueue(),
     reminders: reminders,

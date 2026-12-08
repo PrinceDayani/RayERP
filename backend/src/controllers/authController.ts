@@ -647,7 +647,9 @@ export const login = async (req: Request, res: Response) => {
 
 const ACCOUNT_LOCKED_MESSAGE = 'Account temporarily locked after too many failed attempts. Try again later.';
 
-const firebaseAuth = () => getAuth(getApps()[0] ?? initializeApp({ projectId: process.env.FIREBASE_PROJECT_ID }));
+// The default app only: push notifications use their own named app (utils/pushSender).
+const firebaseAuth = () =>
+  getAuth(getApps().find(app => app.name === '[DEFAULT]') ?? initializeApp({ projectId: process.env.FIREBASE_PROJECT_ID }));
 
 // The SMS code must have been entered just now; an older (still unexpired) ID token is not accepted.
 const PHONE_AUTH_MAX_AGE_SECONDS = 10 * 60;

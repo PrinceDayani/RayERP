@@ -57,6 +57,7 @@ class _HomeShellState extends State<HomeShell> {
 
   Future<void> _start() async {
     _scope.notifications.start();
+    unawaited(_scope.push.start(onOpen: _openPush));
     await _scope.offlineQueue.loadFor(_scope.session.user!.id);
     await _scope.reports.photoUploads.loadFor(_scope.session.user!.id);
     // A slow photo upload must not keep a manager's tabs waiting
@@ -74,6 +75,37 @@ class _HomeShellState extends State<HomeShell> {
     } on Exception {
       // Offline at launch: keep the personal tabs; the role is fetched again on resume.
     }
+  }
+
+  /// A tapped push opens the screen its notification is about and marks it read, as a tap in the
+  /// notification list does.
+  Future<void> _openPush(Map<String, dynamic> data) async {
+    MyRole? role;
+    try {
+      role = await _scope.team.myRole();
+    } on Exception {
+      role = null;
+    }
+    final id = data['notificationId'];
+    if (id is String) {
+      try {
+        await _scope.notifications.markRead(id);
+      } on Exception {
+        // Marking read is cosmetic; the screen still opens.
+      }
+    }
+    if (!mounted) return;
+    final kind = data['kind'];
+    final destination = notificationDestination(
+      context,
+      kind: kind is String ? kind : null,
+      forReview: data['review'] == 'true',
+      role: role,
+    );
+    if (destination != null) {
+      await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => destination));
+    }
+    _scope.notifications.refresh();
   }
 
   void _onResume() {
@@ -139,6 +171,8 @@ class _HomeShellState extends State<HomeShell> {
       );
       if (proceed != true) return;
     }
+    // While the session is still valid; logging out ends it on the server.
+    await _scope.push.unregister();
     try {
       await _scope.api.logout();
     } on Exception {

@@ -19,6 +19,7 @@ import 'services/leave_service.dart';
 import 'services/location_service.dart';
 import 'services/notification_service.dart';
 import 'services/offline_queue.dart';
+import 'services/push_service.dart';
 import 'services/reminder_service.dart';
 import 'services/report_service.dart';
 import 'services/session.dart';
@@ -56,6 +57,7 @@ Future<void> main() async {
   // Also covers a sign-out whose clean-up was cut short by the app closing.
   if (!session.isSignedIn) unawaited(deleteSessionFiles());
   final api = ApiClient(session);
+  final notifications = NotificationService(api, reminders);
   runApp(
     AppScope(
       session: session,
@@ -67,7 +69,8 @@ Future<void> main() async {
       account: AccountService(api),
       team: TeamService(api),
       siteRequests: SiteRequestsService(api),
-      notifications: NotificationService(api, reminders),
+      notifications: notifications,
+      push: PushService(api, notifications, reminders),
       location: LocationService(),
       offlineQueue: OfflineQueue(),
       reminders: reminders,
@@ -146,6 +149,8 @@ class _AuthGateState extends State<_AuthGate> {
       unawaited(deleteSessionFiles());
       // The next person on this phone must not get this person's reminders or settings
       unawaited(scope.reminders.cancelAll());
+      // Nor their push messages: the token is deleted (the server copy was removed before sign-out)
+      unawaited(scope.push.stop());
       unawaited(scope.settings.useAccount(null));
     } else {
       unawaited(scope.settings.useAccount(_session.user!.id));

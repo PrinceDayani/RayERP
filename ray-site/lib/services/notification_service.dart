@@ -10,7 +10,8 @@ import 'reminder_service.dart';
 /// In-app notifications (approvals, requests, safety, announcements) from the RayERP notification
 /// centre. While the app is in the foreground it checks every minute, and again whenever it comes
 /// back; nothing runs in the background. New items also raise a phone notification. Delivery while
-/// the app is closed needs Firebase Cloud Messaging (not set up).
+/// the app is closed comes from push messages (PushService) when the build has Firebase; this
+/// polling stays on either way.
 class NotificationService {
   NotificationService(this._api, this._reminders) {
     // The check-in reminder stays quiet on the signed-in person's days off.
@@ -25,6 +26,11 @@ class NotificationService {
   final ReminderService _reminders;
 
   final ValueNotifier<int> unread = ValueNotifier(0);
+
+  /// Set while this phone is registered for push: what arrived while the app was away was already
+  /// shown by Android, so coming back only updates the badge.
+  bool pushActive = false;
+
   AppLifecycleListener? _lifecycle;
   Timer? _timer;
   int? _lastSeen;
@@ -33,8 +39,21 @@ class NotificationService {
   /// Starts polling for the signed-in person; polling pauses while the app is in the background.
   void start() {
     _lifecycle?.dispose();
-    _lifecycle = AppLifecycleListener(onShow: _poll, onHide: _pause);
+    _lifecycle = AppLifecycleListener(onShow: _resume, onHide: _pause);
     _poll();
+  }
+
+  void _resume() {
+    if (pushActive) _lastSeen = null;
+    _poll();
+  }
+
+  /// A push that arrived while the app is open: Android does not show those, so it is shown here
+  /// and the badge updated without showing it a second time.
+  Future<void> showPush({required String title, required String body}) async {
+    await _reminders.showNow(id: _alertId, title: title, body: body);
+    _lastSeen = null;
+    await refresh();
   }
 
   /// At sign-out: stops polling and forgets the person's badge and working calendar.

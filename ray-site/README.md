@@ -30,7 +30,7 @@ Nobody approves their own attendance, leave, material request or incident. Emplo
 | Material requests | Items, quantities, needed-by date, urgency; management approves, rejects or marks fulfilled; the requester can cancel while pending and mark received. |
 | Safety incidents | Category, severity, project, GPS location, up to 3 stamped photos uploaded to the ERP; the team leader or management acknowledges, investigates and resolves. High and critical are sent as urgent. |
 | Announcements | Management posts to everyone or one team; team leaders post to their own team. |
-| Notifications | In-app list and bell badge, polled every minute while the app is open and on resume; tapping one opens the matching screen. New items also raise a phone notification. |
+| Notifications | In-app list and bell badge, polled every minute while the app is open and on resume; tapping one opens the matching screen. New items also raise a phone notification. With Firebase set up (see Release APK), push messages arrive while the app is closed and a tap opens the same screen; polling stays on as a fallback. Sign-out removes the phone's push token. |
 | Reminders | Local notifications: "still checked in?" 9 h after your own check-in; optional check-in reminder on working days only (skips weekly offs, holidays and approved leave). |
 | Team (leaders, management) | Dashboard, today board (who is in, on leave or off; mark or correct a member's attendance with a reason; reset a member's phone), month attendance grid, work hours, site reports feed. |
 | Approvals | One hub for attendance (with check-in and site photos), timesheets, leave, materials, safety and new joiners, scoped by the hierarchy, with bulk approve and pending counts. |
@@ -82,6 +82,8 @@ Register the SHA-1 and SHA-256 of both the debug and the release key on that Fir
 flutter build apk --release --dart-define-from-file=firebase_options.json     # build/app/outputs/flutter-apk/app-release.apk
 ```
 
+Push notifications use the same `firebase_options.json` (all four values; no `google-services.json`) and the same `--dart-define-from-file=firebase_options.json` build. The backend also needs `FIREBASE_SERVICE_ACCOUNT`: the JSON of a service-account key from the same Firebase project (Project settings > Service accounts > Generate new private key), on one line. Without either, the app and server behave as before and notifications arrive by polling while the app is open.
+
 Bump `version` in `pubspec.yaml` (the `+N` build number) for every APK you hand out, or Android refuses the update.
 
 ## Backend endpoints used
@@ -110,10 +112,9 @@ Bump `version` in `pubspec.yaml` (the `+N` build number) for every APK you hand 
 | `POST /incidents`, `GET /incidents/mine`, `GET /incidents`, `PUT /incidents/:id/status` | Safety incidents |
 | `GET /announcements`, `GET /announcements/teams`, `POST /announcements`, `DELETE /announcements/:id` | Announcements |
 | `GET /notifications`, `GET /notifications/unread-count`, `PATCH /notifications/:id/read`, `PATCH /notifications/mark-all-read` | Notifications |
+| `POST /push/token`, `DELETE /push/token` | Register or remove this phone's push token |
 
 The employee's department needs `attendance.mark` (check-in, requests), `leaves.apply` and `projects.view`. Attendance days use the backend's `APP_TIMEZONE` (default `Asia/Kolkata`); office staff are marked late from their Organization timings (web: Organization > Work schedule).
-
-Push notifications while the app is closed need Firebase Cloud Messaging (a Firebase project, `google-services.json`, APNs key); until then notifications arrive when the app is opened or resumed.
 
 ## Permissions
 

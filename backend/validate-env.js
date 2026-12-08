@@ -70,6 +70,18 @@ function validateEnvironment() {
     console.warn('⚠️  FIREBASE_PROJECT_ID not set: SMS sign-in is off (email codes and passwords still work).\n');
   }
 
+  // Optional: Firebase service-account key (JSON) for push notifications to the Ray Site app
+  const pushKey = process.env.FIREBASE_SERVICE_ACCOUNT;
+  if (!pushKey) {
+    console.warn('⚠️  FIREBASE_SERVICE_ACCOUNT not set: push notifications are off (the app still checks every minute while open).\n');
+  } else {
+    try {
+      JSON.parse(pushKey);
+    } catch {
+      console.warn('⚠️  FIREBASE_SERVICE_ACCOUNT is not valid JSON: push notifications are off.\n');
+    }
+  }
+
   // Optional: the shared joining login for new Ray Site users
   if (!process.env.JOIN_EMAIL || !process.env.JOIN_PASSWORD) {
     console.warn('⚠️  JOIN_EMAIL / JOIN_PASSWORD not set: Ray Site joining is off.\n');

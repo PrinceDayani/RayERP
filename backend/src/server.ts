@@ -35,6 +35,7 @@ if (isNaN(Number(process.env.PORT))) {
 
 import { logger } from "./utils/logger";
 import { countRequest } from "./utils/processMetrics";
+import { logPushStatus } from "./utils/pushSender";
 import routes from "./routes/index";
 import assignmentRoutes from "./routes/assignment.routes";
 import errorMiddleware from "./middleware/error.middleware";
@@ -476,6 +477,7 @@ connectDB()
       logger.info(`🚀 Server running on port ${PORT}`);
       logger.info(`📊 Environment: ${process.env.NODE_ENV}`);
       logger.info(`🔗 CORS Origins: ${allowedOrigins.join(', ')}`);
+      logPushStatus();
     });
 
     // Initialize real-time systems after server starts

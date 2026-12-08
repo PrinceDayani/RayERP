@@ -4,12 +4,24 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 
 /// Firebase project values, passed at build time: --dart-define-from-file=firebase_options.json
-const _firebaseOptions = FirebaseOptions(
+const firebaseOptions = FirebaseOptions(
   apiKey: String.fromEnvironment('FIREBASE_API_KEY'),
   appId: String.fromEnvironment('FIREBASE_APP_ID'),
   messagingSenderId: String.fromEnvironment('FIREBASE_MESSAGING_SENDER_ID'),
   projectId: String.fromEnvironment('FIREBASE_PROJECT_ID'),
 );
+
+Future<void>? _firebaseReady;
+
+/// The one Firebase app, shared by SMS sign-in and push; set up on first use.
+Future<void> ensureFirebase() => _firebaseReady ??= (Firebase.apps.isEmpty
+        ? Firebase.initializeApp(options: firebaseOptions).then((_) {})
+        : Future<void>.value())
+    .catchError((Object error, StackTrace stack) {
+  // A failed start (e.g. no Play services) may be tried again later.
+  _firebaseReady = null;
+  Error.throwWithStackTrace(error, stack);
+});
 
 /// The SMS went out; [resendToken] lets "Resend code" skip a second device check.
 class SmsCodeSent {
@@ -23,10 +35,10 @@ class SmsCodeSent {
 /// POST /auth/login/phone with the Firebase ID token; the Firebase session is dropped right away.
 class PhoneAuth {
   /// SMS sign-in is on only when the build was given the Firebase values; otherwise the code goes by email.
-  static bool get available => _firebaseOptions.apiKey.isNotEmpty && _firebaseOptions.projectId.isNotEmpty;
+  static bool get available => firebaseOptions.apiKey.isNotEmpty && firebaseOptions.projectId.isNotEmpty;
 
   Future<FirebaseAuth> _auth() async {
-    if (Firebase.apps.isEmpty) await Firebase.initializeApp(options: _firebaseOptions);
+    await ensureFirebase();
     return FirebaseAuth.instance;
   }
 

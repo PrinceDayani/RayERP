@@ -86,6 +86,7 @@ import currencyRoutes from './currency.routes';
 
 import backupRoutes from './backupRoutes';
 import notificationRoutes from './notification.routes';
+import pushRoutes from './push.routes';
 import auditTrailRoutes from './auditTrail.routes';
 import systemLogsRoutes from './systemLogs.routes';
 import notificationSettingsRoutes from './notificationSettings.routes';
@@ -163,6 +164,7 @@ router.use('/chat', chatRoutes);
 router.use('/broadcast', broadcastRoutes);
 router.use('/backup', backupRoutes);
 router.use('/notifications', notificationRoutes);
+router.use('/push', pushRoutes);
 router.use('/audit-trail', auditTrailRoutes);
 router.use('/system-logs', systemLogsRoutes);
 router.use('/notification-settings', notificationSettingsRoutes);
