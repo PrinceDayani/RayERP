@@ -10,7 +10,7 @@ import RequestForQuotation from '../procurement/RequestForQuotation';
 import MaterialRequest from '../../../models/MaterialRequest';
 import { projectFilter, projectScope, storeCondition, storeFilter } from '../shared/access';
 import { badRequest, handler, optionalDate, pagination, queryEnum, queryId, searchRegex } from '../shared/http';
-import { hasAnyPermission } from '../../../utils/effectivePermissions';
+import { hasAnyPermission, hasPermission } from '../../../utils/effectivePermissions';
 
 /** Quantity, value and average cost per store and item, flagged when at or below the item's reorder level. */
 export const stockSummary = handler('build the stock summary', async (req: Request, res: Response) => {
@@ -117,9 +117,10 @@ export const pendingPurchaseOrders = handler('list pending purchase orders', asy
 /** Counts for the supply landing page; each block only for users who can see it. */
 export const supplySummary = handler('load the supply summary', async (req: Request, res: Response) => {
   const user = req.user;
-  const [canInventory, canProcurement] = await Promise.all([
-    hasAnyPermission(user, ['inventory.view', 'inventory.manage']),
-    hasAnyPermission(user, ['procurement.view', 'procurement.manage', 'procurement.approve'])
+  const [canInventory, canProcurement, canRequest] = await Promise.all([
+    hasAnyPermission(user, ['inventory.view', 'inventory.manage', 'inventory.receive', 'inventory.issue', 'inventory.transfer', 'inventory.adjust']),
+    hasAnyPermission(user, ['procurement.view', 'procurement.manage', 'procurement.approve']),
+    hasPermission(user, 'procurement.request')
   ]);
   const data: Record<string, unknown> = {};
 
@@ -161,6 +162,13 @@ export const supplySummary = handler('load the supply summary', async (req: Requ
       PurchaseOrder.countDocuments({ ...scoped, status: { $in: ['approved', 'partially_received'] } })
     ]);
     Object.assign(data, { materialRequestsPending: mrPending, materialRequestsApproved: mrApproved, rfqsOpen, posAwaitingApproval, posAwaitingReceipt });
+  } else if (canRequest) {
+    // Requesters see their own material requests only
+    const [mrPending, mrApproved] = await Promise.all([
+      MaterialRequest.countDocuments({ requestedBy: user._id, status: 'pending' }),
+      MaterialRequest.countDocuments({ requestedBy: user._id, status: 'approved' })
+    ]);
+    Object.assign(data, { materialRequestsPending: mrPending, materialRequestsApproved: mrApproved });
   }
 
   res.json({ success: true, data });

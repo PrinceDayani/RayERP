@@ -4,12 +4,13 @@ import PurchaseOrder, { PO_STATUSES } from './PurchaseOrder';
 import GoodsReceipt from './GoodsReceipt';
 import InventoryStore from '../stores/InventoryStore';
 import Project from '../../../models/Project';
+import Contact from '../../../models/Contact';
 import {
   buildPoLines, companyTaxState, loadVendor, readPoLines, readVendorTax, requireCompanyStateCode, totalsOf, vendorDisplayName
 } from './purchaseOrderService';
 import { loadItems } from '../stock/documentHelpers';
 import { assertProjectAccess, inTransaction, projectFilter, projectScope } from '../shared/access';
-import { taxTypeFor } from '../shared/gst';
+import { stateFromText, stateName, taxTypeFor } from '../shared/gst';
 import {
   badRequest, businessDate, conflict, forbidden, handler, notFound, objectId, optionalDate, optionalObjectId,
   pagination, paramId, queryId, sameId, searchRegex, text
@@ -217,18 +218,25 @@ export const closePurchaseOrder = handler('close the purchase order', async (req
   res.json({ success: true, data: po });
 });
 
-/** The vendor's GSTIN and state from their latest PO, and the company's GST state, to pre-fill a new PO. */
+/**
+ * The vendor's GSTIN and state to pre-fill a new PO: from their latest PO, else the state named in
+ * the vendor contact's address. Also the company's GST state.
+ */
 export const getVendorTaxProfile = handler('load the vendor tax profile', async (req: Request, res: Response) => {
   const vendor = paramId(req, 'Vendor');
-  const [last, company] = await Promise.all([
+  const [last, contact, company] = await Promise.all([
     PurchaseOrder.findOne({ vendor }).sort({ createdAt: -1 }).select('vendorGstin vendorState').lean(),
+    Contact.findOne({ _id: vendor, isVendor: true }).select('address').lean(),
     companyTaxState()
   ]);
+  if (!contact) throw notFound('Vendor');
+  const addressState = last?.vendorState ? undefined : stateName(stateFromText(contact.address));
   res.json({
     success: true,
     data: {
       vendorGstin: last?.vendorGstin || '',
-      vendorState: last?.vendorState || '',
+      vendorState: last?.vendorState || addressState || '',
+      source: last?.vendorState ? 'previous_po' : addressState ? 'contact_address' : 'none',
       company: { stateCode: company.code || '', state: company.name || '', gstin: company.gstin }
     }
   });

@@ -76,6 +76,29 @@ export const resolveStateCode = (input: { gstin?: string | null; state?: string 
   return BY_NAME.get(normalise(state));
 };
 
+/**
+ * State code named somewhere in free text such as a postal address, or undefined. A GSTIN in the
+ * text wins; otherwise the longest state name or alias found, so "Andhra Pradesh" is not read as
+ * another "Pradesh". Only a suggestion: the user confirms the vendor state on the PO.
+ */
+export const stateFromText = (value: string | null | undefined): string | undefined => {
+  if (!value) return undefined;
+  const gstin = value.toUpperCase().match(/\b\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]\b/);
+  if (gstin) {
+    const code = resolveStateCode({ gstin: gstin[0] });
+    if (code) return code;
+  }
+  const haystack = normalise(value);
+  const words = new Set(value.toLowerCase().split(/[^a-z]+/));
+  let best: { code: string; length: number } | undefined;
+  for (const [name, code] of BY_NAME) {
+    // Short names such as "goa" must stand as a word, not sit inside another one
+    const found = name.length >= 4 ? haystack.includes(name) : words.has(name);
+    if (found && (!best || name.length > best.length)) best = { code, length: name.length };
+  }
+  return best?.code;
+};
+
 export type TaxType = 'INTRA' | 'INTER';
 
 /** Same state: CGST + SGST. Different states: IGST. */
