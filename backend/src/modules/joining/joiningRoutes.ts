@@ -51,14 +51,13 @@ const claimLimiter = rateLimit({
 
 export const joinRoutes = Router();
 
-joinRoutes.use(requireJoiningEnabled);
-
+// The starter's steps close when joining is off; reviewers can still decide requests already sent.
 // Sign in with the shared joining login; returns a 30-minute join token (not a session)
-joinRoutes.post('/start', startLimiter, startJoin);
+joinRoutes.post('/start', requireJoiningEnabled, startLimiter, startJoin);
 // Unclaimed active staff whose name matches q (3+ letters); join token required
-joinRoutes.get('/people', peopleLimiter, requireJoinToken, searchPeople);
+joinRoutes.get('/people', requireJoiningEnabled, peopleLimiter, requireJoinToken, searchPeople);
 // Claim a name with the starter's own email, password and phone; waits for their reviewer's approval
-joinRoutes.post('/claim', requireJoinToken, claimLimiter, claimEmployee);
+joinRoutes.post('/claim', requireJoiningEnabled, requireJoinToken, claimLimiter, claimEmployee);
 // Pending joining requests from people in the caller's reporting scope (all for admins)
 joinRoutes.get('/claims', protect, listClaims);
 // Approve (activates the account and binds the phone) or reject (frees the name again) a joining request

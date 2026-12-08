@@ -68,6 +68,16 @@ interface User {
   lastLogin?: string;
 }
 
+// A Ray Site joining request, as GET /api/auth/join/claims returns it
+interface JoinClaim {
+  userId: string;
+  employeeId: string;
+  name: string;
+  designation?: string;
+  email: string;
+  requestedAt: string;
+}
+
 interface EmployeeDetails {
   _id: string;
   employeeId: string;
@@ -143,6 +153,7 @@ const UserManagement = () => {
   const [pendingUsers, setPendingUsers] = useState<User[]>([]);
   const [approvalRole, setApprovalRole] = useState<Record<string, string>>({});
   const [decidingId, setDecidingId] = useState<string | null>(null);
+  const [joinClaims, setJoinClaims] = useState<JoinClaim[]>([]);
 
   const authHeaders = () => ({
     'Content-Type': 'application/json',
@@ -217,6 +228,53 @@ const UserManagement = () => {
 
       toast({ title: "Signup rejected", description: "The account has been disabled." });
       await Promise.all([fetchPendingUsers(), fetchUsers()]);
+    } catch (err: any) {
+      toast({ title: "Error", description: err.message, variant: "destructive" });
+    } finally {
+      setDecidingId(null);
+    }
+  };
+
+  // Ray Site joining requests the signed-in user may decide (all of them for administrators)
+  const fetchJoinClaims = async () => {
+    try {
+      const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/auth/join/claims`, {
+        headers: authHeaders()
+      });
+      // Not an approver: there is nothing to show
+      if (response.status === 403) {
+        setJoinClaims([]);
+        return;
+      }
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data.message || 'Could not load joining requests');
+      }
+      setJoinClaims(data.data || []);
+    } catch (err: any) {
+      toast({ title: "Error", description: err.message, variant: "destructive" });
+    }
+  };
+
+  const handleDecideJoin = async (claim: JoinClaim, action: 'approve' | 'reject') => {
+    try {
+      setDecidingId(claim.userId);
+      const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/auth/join/claims/${claim.userId}/decide`, {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify({ action })
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data.message || 'Could not save the decision');
+      }
+      toast({
+        title: action === 'approve' ? "Joining approved" : "Joining rejected",
+        description: action === 'approve'
+          ? `${claim.name} can now sign in to Ray Site.`
+          : `${claim.name}'s name is back on the joining list.`
+      });
+      await Promise.all([fetchJoinClaims(), fetchUsers()]);
     } catch (err: any) {
       toast({ title: "Error", description: err.message, variant: "destructive" });
     } finally {
@@ -516,6 +574,7 @@ const UserManagement = () => {
     fetchUsers();
     fetchPendingRequests();
     fetchPendingUsers();
+    fetchJoinClaims();
   }, []);
 
   // Get role name from role object or string
@@ -729,9 +788,9 @@ const UserManagement = () => {
                   <TabsTrigger value="pending" className="rounded-lg data-[state=active]:bg-primary data-[state=active]:text-primary-foreground transition-all duration-300 flex items-center gap-2">
                     <Clock className="h-4 w-4" />
                     Pending Approval
-                    {pendingUsers.length > 0 && (
+                    {pendingUsers.length + joinClaims.length > 0 && (
                       <Badge variant="destructive" className="ml-1 h-5 min-w-5 px-1.5">
-                        {pendingUsers.length}
+                        {pendingUsers.length + joinClaims.length}
                       </Badge>
                     )}
                   </TabsTrigger>
@@ -744,11 +803,57 @@ const UserManagement = () => {
                 </TabsList>
 
                 <TabsContent value="pending" className="space-y-6">
-                  {pendingUsers.length === 0 ? (
-                    <div className="text-center py-16 text-muted-foreground">
-                      <Clock className="h-10 w-10 mx-auto mb-4 opacity-40" />
-                      <p className="text-sm">No accounts are awaiting approval.</p>
+                  {joinClaims.length > 0 && (
+                    <div className="space-y-4">
+                      <h3 className="text-sm font-semibold text-muted-foreground">Ray Site joining requests</h3>
+                      {joinClaims.map((claim) => (
+                        <div
+                          key={claim.userId}
+                          className="flex flex-col gap-4 rounded-xl border border-border/50 bg-muted/20 p-5 sm:flex-row sm:items-center sm:justify-between"
+                        >
+                          <div className="min-w-0">
+                            <p className="font-medium truncate">{claim.name}</p>
+                            <p className="text-sm text-muted-foreground truncate">
+                              {[claim.designation, claim.email].filter(Boolean).join(' · ')}
+                            </p>
+                            <p className="text-xs text-muted-foreground mt-1">
+                              Requested {new Date(claim.requestedAt).toLocaleString()}
+                            </p>
+                          </div>
+
+                          <div className="flex gap-2 shrink-0">
+                            <Button
+                              size="sm"
+                              className="rounded-lg"
+                              disabled={decidingId === claim.userId}
+                              onClick={() => handleDecideJoin(claim, 'approve')}
+                            >
+                              <Check className="h-4 w-4 mr-1" />
+                              Approve
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="rounded-lg"
+                              disabled={decidingId === claim.userId}
+                              onClick={() => handleDecideJoin(claim, 'reject')}
+                            >
+                              <X className="h-4 w-4 mr-1" />
+                              Reject
+                            </Button>
+                          </div>
+                        </div>
+                      ))}
                     </div>
+                  )}
+
+                  {pendingUsers.length === 0 ? (
+                    joinClaims.length === 0 && (
+                      <div className="text-center py-16 text-muted-foreground">
+                        <Clock className="h-10 w-10 mx-auto mb-4 opacity-40" />
+                        <p className="text-sm">No accounts are awaiting approval.</p>
+                      </div>
+                    )
                   ) : (
                     <div className="space-y-4">
                       {pendingUsers.map((pending) => (
