@@ -31,7 +31,7 @@ import { getCurrency } from "@/utils/currency";
 import {
   ArrowLeft, Calendar, Users, Coins, BarChart3, Edit, Settings, Layers,
   CheckSquare, FileText, ShieldCheck, Activity, GanttChartSquare, Receipt,
-  ClipboardList, AlertTriangle, Wallet, TrendingUp, MapPin, Timer
+  ClipboardList, AlertTriangle, Wallet, TrendingUp, MapPin, Timer, Ruler, FileSpreadsheet, FileSignature
 } from "lucide-react";
 import { getProjectById, recalculateProjectManHours, type Project } from "@/lib/api/projectsAPI";
 import { toast } from "@/components/ui/use-toast";
@@ -55,7 +55,39 @@ const LEGACY_TAB_MAP: Record<string, string> = {
   permissions: 'permissions',
   activity: 'activity',
   reporting: 'reporting',
-  phases: 'phases'
+  phases: 'phases',
+  measurements: 'measurements',
+  'ra-bills': 'ra-bills',
+  'work-orders': 'work-orders',
+  subcontract: 'subcontract'
+};
+
+// Commercial workspaces that live on their own pages under /dashboard/projects/<id>/
+const WORKSPACES: Record<string, { title: string; description: string; icon: React.ReactNode; action: string }> = {
+  measurements: {
+    title: 'Measurement Book',
+    description: 'Measured quantities against BOQ items, verified before they can be billed',
+    icon: <Ruler className="h-10 w-10" />,
+    action: 'Open measurements'
+  },
+  'ra-bills': {
+    title: 'Client RA Bills',
+    description: 'Running-account bills from verified measurements, with deductions, certification and receipts',
+    icon: <FileSpreadsheet className="h-10 w-10" />,
+    action: 'Open RA bills'
+  },
+  'work-orders': {
+    title: 'Work Orders',
+    description: 'Subcontract work orders, their items, rates and payments',
+    icon: <FileSignature className="h-10 w-10" />,
+    action: 'Open work orders'
+  },
+  subcontract: {
+    title: 'Subcontract',
+    description: 'Subcontractor RA bills and daily contract labour, per work order',
+    icon: <Users className="h-10 w-10" />,
+    action: 'Open subcontract'
+  }
 };
 
 const ProjectDetailPage = () => {
@@ -221,7 +253,11 @@ const ProjectDetailPage = () => {
         sections: [
           { id: 'budget', label: 'Budget', icon: <Coins className="h-3.5 w-3.5" /> },
           { id: 'boq', label: 'BOQ', icon: <ClipboardList className="h-3.5 w-3.5" /> },
+          { id: 'measurements', label: 'Measurements', icon: <Ruler className="h-3.5 w-3.5" /> },
+          { id: 'ra-bills', label: 'RA Bills', icon: <FileSpreadsheet className="h-3.5 w-3.5" /> },
           { id: 'billing', label: 'Billing', icon: <Receipt className="h-3.5 w-3.5" /> },
+          { id: 'work-orders', label: 'Work Orders', icon: <FileSignature className="h-3.5 w-3.5" /> },
+          { id: 'subcontract', label: 'Subcontract', icon: <Users className="h-3.5 w-3.5" /> },
           { id: 'accounting', label: 'Accounting', icon: <TrendingUp className="h-3.5 w-3.5" /> }
         ]
       },
@@ -679,6 +715,29 @@ const ProjectDetailPage = () => {
               action={
                 <Button variant="outline" onClick={() => router.push(`/dashboard/projects/${projectId}/boq`)}>
                   Go to BOQ
+                </Button>
+              }
+            />
+          </Panel>
+        )}
+
+        {WORKSPACES[section] && (
+          <Panel
+            title={WORKSPACES[section].title}
+            description={WORKSPACES[section].description}
+            actions={
+              <Button size="sm" onClick={() => router.push(`/dashboard/projects/${projectId}/${section}`)}>
+                {WORKSPACES[section].action}
+              </Button>
+            }
+          >
+            <EmptyState
+              icon={WORKSPACES[section].icon}
+              title="This opens in its own workspace"
+              description={WORKSPACES[section].description}
+              action={
+                <Button variant="outline" onClick={() => router.push(`/dashboard/projects/${projectId}/${section}`)}>
+                  {WORKSPACES[section].action}
                 </Button>
               }
             />
