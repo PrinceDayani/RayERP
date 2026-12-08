@@ -29,19 +29,16 @@ version="${full%%+*}"
 build="${full##*+}"
 echo "Releasing Ray Site $version (build $build)"
 
-# Only this build's APKs may be uploaded
+# Only this build's APK may be uploaded
 rm -f "$out"/*.apk
-"$shorebird" release android --artifact apk -- --split-per-abi
+# One universal APK: Shorebird also builds an app bundle, which cannot be split per CPU type
+"$shorebird" release android --artifact apk
 
-files=()
-for abi in arm64-v8a armeabi-v7a x86_64; do
-  if [ -f "$out/app-$abi-release.apk" ]; then files+=(-F "$abi=@$out/app-$abi-release.apk"); fi
-done
-if [ -f "$out/app-release.apk" ]; then files+=(-F "universal=@$out/app-release.apk"); fi
-if [ ${#files[@]} -eq 0 ]; then
+if [ ! -f "$out/app-release.apk" ]; then
   echo "No APK was built in $out" >&2
   exit 1
 fi
+files=(-F "universal=@$out/app-release.apk")
 
 curl --fail-with-body -sS -X POST "$api/app-releases/ray-site" \
   -H "X-Publish-Token: $token" \
