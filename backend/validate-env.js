@@ -87,6 +87,12 @@ function validateEnvironment() {
     console.warn('⚠️  JOIN_EMAIL / JOIN_PASSWORD not set: Ray Site joining is off.\n');
   }
 
+  // Optional: lets the Ray Site publish script upload new app versions for in-app updates
+  if (!process.env.APP_PUBLISH_TOKEN) {
+    console.warn('⚠️  APP_PUBLISH_TOKEN not set: new app versions cannot be published for in-app updates.
+');
+  }
+
   // Optional: SMTP sends the email login code (SMS OTP fallback) and invoices
   if (!process.env.SMTP_USER || !process.env.SMTP_PASS) {
     console.warn('⚠️  SMTP_USER / SMTP_PASS not set: email login codes cannot be sent.\n');
