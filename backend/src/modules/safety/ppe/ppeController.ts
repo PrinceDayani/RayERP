@@ -3,7 +3,7 @@ import mongoose from 'mongoose';
 import PpeIssue, { PPE_ITEMS } from './PpeIssue';
 import Employee from '../../hr/employees/Employee';
 import { logger } from '../../../utils/logger';
-import { projectFilter, requireProject } from '../../quality/shared/access';
+import { assertProjectAccess, projectFilter, requireProject } from '../../quality/shared/access';
 import {
   badRequest,
   day,
@@ -87,6 +87,7 @@ export const createPpeIssue = handle('record the PPE issue', async (req: Request
 export const updatePpeIssue = handle('update the PPE issue', async (req: Request, res: Response) => {
   const issue = await PpeIssue.findById(paramId(req));
   if (!issue) throw notFound('PPE issue not found');
+  await assertProjectAccess(req.user, issue.project, MANAGE);
   issue.set(await readIssue(req, true));
   if (issue.item === 'other' && !issue.itemDescription) throw badRequest('Describe the item');
   await issue.save();

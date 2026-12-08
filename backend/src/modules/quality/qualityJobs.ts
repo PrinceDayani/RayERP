@@ -1,6 +1,9 @@
+import cron from 'node-cron';
 import MaterialTest from './tests/MaterialTest';
 import NonConformanceReport from './ncr/NonConformanceReport';
+import { flagExpiredPermits, remindOverdueSafetyActions } from '../safety/safetyJobs';
 import { addZonedDays, startOfZonedDay } from '../../utils/timezoneHelper';
+import { cronOptions, exclusive } from '../../utils/jobLock';
 import { logger } from '../../utils/logger';
 import { notify, projectRecipients } from './shared/notify';
 
@@ -90,4 +93,17 @@ export const remindOverdueNcrActions = async () => {
     });
   }
   logger.info('NCR overdue reminders sent', { ncrs: ncrs.length, owners: owners.size });
+};
+
+/**
+ * Daily quality and safety reminders in APP_TIMEZONE, each run once across instances: material
+ * tests due (08:00), overdue NCR actions (08:05), permits open past validity (08:10) and overdue
+ * safety actions (08:15).
+ */
+export const startQualitySafetyJobs = (): void => {
+  cron.schedule('0 8 * * *', exclusive('quality-tests-due', 'day', remindDueTests), cronOptions());
+  cron.schedule('5 8 * * *', exclusive('quality-ncr-actions-overdue', 'day', remindOverdueNcrActions), cronOptions());
+  cron.schedule('10 8 * * *', exclusive('safety-permits-expired', 'day', flagExpiredPermits), cronOptions());
+  cron.schedule('15 8 * * *', exclusive('safety-actions-overdue', 'day', remindOverdueSafetyActions), cronOptions());
+  logger.info('Quality and safety jobs scheduled: daily reminders from 08:00');
 };

@@ -12,6 +12,7 @@ import Project from '../../../models/Project';
 import User from '../../../models/User';
 import { hasPermission } from '../../../utils/effectivePermissions';
 import { logger } from '../../../utils/logger';
+import { startOfZonedDay } from '../../../utils/timezoneHelper';
 import { accessibleProjectIds, canUseProject } from '../../quality/shared/access';
 import {
   badRequest,
@@ -91,7 +92,8 @@ const notifyReporter = async (incident: ISafetyIncident, actorId: string, title:
   });
 };
 
-// ?project ?status (or 'active' = not closed) ?classification ?severity ?category ?from ?to (occurred) ?q
+// ?project ?status (or 'active' = not closed) ?classification ?severity ?category ?from ?to (occurred)
+// ?mine=actions (open investigation actions owned by the caller) ?overdue=true (open actions past due) ?q
 export const listIncidents = handle('load incidents', async (req: Request, res: Response) => {
   const page = pageOf(req);
   const conditions: Record<string, unknown>[] = [await visibilityFilter(req.user), dayRange(req, 'occurredAt')];
@@ -107,6 +109,10 @@ export const listIncidents = handle('load incidents', async (req: Request, res: 
   if (severity) conditions.push({ severity });
   const category = optionalOneOf(queryString(req, 'category'), INCIDENT_CATEGORIES, 'category');
   if (category) conditions.push({ category });
+  const openActions: Record<string, unknown> = { status: 'open' };
+  if (queryString(req, 'mine') === 'actions') openActions.owner = req.user._id;
+  if (queryString(req, 'overdue') === 'true') openActions.dueDate = { $lt: startOfZonedDay() };
+  if (Object.keys(openActions).length > 1) conditions.push({ 'investigation.actions': { $elemMatch: openActions } });
   const q = queryString(req, 'q');
   if (q) conditions.push({ description: { $regex: escapeRegex(q.slice(0, 100)), $options: 'i' } });
   const used = conditions.filter(c => Object.keys(c).length);

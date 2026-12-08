@@ -5,6 +5,7 @@ import User from '../../../models/User';
 import { generateDocumentNumber } from '../../../utils/journalNumberGenerator';
 import { hasPermission } from '../../../utils/effectivePermissions';
 import { logger } from '../../../utils/logger';
+import { startOfZonedDay } from '../../../utils/timezoneHelper';
 import { assertProjectAccess, projectFilter, requireProject } from '../../quality/shared/access';
 import {
   badRequest,
@@ -84,7 +85,8 @@ const reply = async (res: Response, audit: ISafetyAudit, status = 200) => {
   res.status(status).json({ success: true, data: audit });
 };
 
-// ?project ?status ?type ?from ?to (audit day) ?q
+// ?project ?status ?type ?from ?to (audit day) ?mine=actions (open corrective actions owned by the caller)
+// ?overdue=true (open corrective actions past due) ?q
 export const listAudits = handle('load audits', async (req: Request, res: Response) => {
   const page = pageOf(req);
   const filter: Record<string, unknown> = {
@@ -95,6 +97,10 @@ export const listAudits = handle('load audits', async (req: Request, res: Respon
   if (status) filter.status = status;
   const type = optionalOneOf(queryString(req, 'type'), AUDIT_TYPES, 'type');
   if (type) filter.type = type;
+  const openAction: Record<string, unknown> = { 'action.status': 'open' };
+  if (queryString(req, 'mine') === 'actions') openAction['action.owner'] = req.user._id;
+  if (queryString(req, 'overdue') === 'true') openAction['action.dueDate'] = { $lt: startOfZonedDay() };
+  if (Object.keys(openAction).length > 1) filter.items = { $elemMatch: openAction };
   const q = queryString(req, 'q');
   if (q) {
     const pattern = { $regex: escapeRegex(q.slice(0, 100)), $options: 'i' };
