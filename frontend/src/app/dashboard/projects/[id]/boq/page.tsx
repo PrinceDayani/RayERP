@@ -10,8 +10,12 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import BOQList from '@/components/boq/BOQList';
 import BOQItemsTable from '@/components/boq/BOQItemsTable';
-import { Plus, TrendingUp, DollarSign, Package } from 'lucide-react';
+import { Plus, TrendingUp, DollarSign, Package, PencilRuler } from 'lucide-react';
 import { useGlobalCurrency } from '@/hooks/useGlobalCurrency';
+import { ContractsHeader } from '@/components/contracts/ContractsHeader';
+import { ProgressEVPanel } from '@/components/contracts/ProgressEVPanel';
+import { ExecutedQtyCorrectionDialog } from '@/components/contracts/ExecutedQtyCorrectionDialog';
+import { useContractsPermissions } from '@/components/contracts/useContracts';
 
 export default function ProjectBOQPage() {
   const params = useParams();
@@ -19,8 +23,11 @@ export default function ProjectBOQPage() {
   const projectId = params.id as string;
   const { formatAmount } = useGlobalCurrency();
   const [selectedBOQ, setSelectedBOQ] = useState<IBOQ | null>(null);
+  const [correcting, setCorrecting] = useState(false);
+  const [progressKey, setProgressKey] = useState(0);
+  const { isAdmin } = useContractsPermissions();
 
-  const { data: boqsData } = useBOQsByProject(projectId, { status: 'active' });
+  const { data: boqsData, refetch } = useBOQsByProject(projectId, { status: 'active' });
   const activeBOQ = boqsData?.boqs?.[0];
 
   const { useCostForecast, useCategoryBreakdown, useVarianceAnalysis } = useBOQAnalytics();
@@ -33,17 +40,29 @@ export default function ProjectBOQPage() {
   };
 
   return (
+    <div className="min-h-full bg-background">
+      <ContractsHeader
+        projectId={projectId}
+        projectName={typeof activeBOQ?.project === 'object' ? activeBOQ.project.name : undefined}
+        current="boq"
+        title="Bill of Quantities (BOQ)"
+        description="Executed quantities come from verified measurements in the measurement book."
+        actions={
+          <>
+            {isAdmin && activeBOQ && (
+              <Button variant="outline" size="sm" onClick={() => setCorrecting(true)}>
+                <PencilRuler className="h-4 w-4 mr-2" />
+                Correct executed qty
+              </Button>
+            )}
+            <Button size="sm" onClick={handleCreateBOQ}>
+              <Plus className="h-4 w-4 mr-2" />
+              Create BOQ
+            </Button>
+          </>
+        }
+      />
     <div className="container mx-auto py-6 space-y-6">
-      <div className="flex justify-between items-center">
-        <div>
-          <h1 className="text-3xl font-bold">Bill of Quantities (BOQ)</h1>
-          <p className="text-muted-foreground">Manage project BOQ and track progress</p>
-        </div>
-        <Button onClick={handleCreateBOQ}>
-          <Plus className="h-4 w-4 mr-2" />
-          Create BOQ
-        </Button>
-      </div>
 
       {activeBOQ && (
         <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
@@ -61,7 +80,7 @@ export default function ProjectBOQPage() {
 
           <Card>
             <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-sm font-medium">Total Actual</CardTitle>
+              <CardTitle className="text-sm font-medium">Total Executed</CardTitle>
               <DollarSign className="h-4 w-4 text-muted-foreground" />
             </CardHeader>
             <CardContent>
@@ -93,6 +112,8 @@ export default function ProjectBOQPage() {
         </div>
       )}
 
+      <ProgressEVPanel key={progressKey} projectId={projectId} />
+
       {forecastData && (
         <Card>
           <CardHeader>
@@ -103,13 +124,13 @@ export default function ProjectBOQPage() {
               <div>
                 <p className="text-sm text-muted-foreground">Estimated Cost at Completion</p>
                 <p className="text-2xl font-bold">
-                  {formatAmount(forecastData.forecast.estimatedCostAtCompletion, activeBOQ?.currency || 'USD')}
+                  {formatAmount(forecastData.forecast.estimatedCostAtCompletion, activeBOQ?.currency || 'INR')}
                 </p>
               </div>
               <div>
                 <p className="text-sm text-muted-foreground">Cost to Complete</p>
                 <p className="text-2xl font-bold">
-                  {formatAmount(forecastData.forecast.estimatedCostToComplete, activeBOQ?.currency || 'USD')}
+                  {formatAmount(forecastData.forecast.estimatedCostToComplete, activeBOQ?.currency || 'INR')}
                 </p>
               </div>
               <div>
@@ -167,19 +188,19 @@ export default function ProjectBOQPage() {
                     <div className="flex justify-between text-sm">
                       <span>Planned:</span>
                       <span className="font-medium">
-                        {formatAmount(cat.plannedAmount, activeBOQ?.currency || 'USD')}
+                        {formatAmount(cat.plannedAmount, activeBOQ?.currency || 'INR')}
                       </span>
                     </div>
                     <div className="flex justify-between text-sm">
                       <span>Actual:</span>
                       <span className="font-medium">
-                        {formatAmount(cat.actualAmount, activeBOQ?.currency || 'USD')}
+                        {formatAmount(cat.actualAmount, activeBOQ?.currency || 'INR')}
                       </span>
                     </div>
                     <div className="flex justify-between text-sm">
                       <span>Variance:</span>
                       <span className={`font-medium ${cat.variance > 0 ? 'text-red-600' : 'text-green-600'}`}>
-                        {formatAmount(cat.variance, activeBOQ?.currency || 'USD')}
+                        {formatAmount(cat.variance, activeBOQ?.currency || 'INR')}
                       </span>
                     </div>
                     <div className="flex justify-between text-sm">
@@ -228,7 +249,7 @@ export default function ProjectBOQPage() {
                         <div>
                           <p className="text-muted-foreground">Cost Variance</p>
                           <p className="font-medium">
-                            {formatAmount(item.costVariance, activeBOQ?.currency || 'USD')}
+                            {formatAmount(item.costVariance, activeBOQ?.currency || 'INR')}
                           </p>
                         </div>
                         <div>
@@ -244,6 +265,16 @@ export default function ProjectBOQPage() {
           </TabsContent>
         )}
       </Tabs>
+    </div>
+
+      {activeBOQ && (
+        <ExecutedQtyCorrectionDialog
+          open={correcting}
+          boq={activeBOQ}
+          onClose={() => setCorrecting(false)}
+          onSaved={() => { setCorrecting(false); refetch(); setProgressKey(k => k + 1); }}
+        />
+      )}
     </div>
   );
 }

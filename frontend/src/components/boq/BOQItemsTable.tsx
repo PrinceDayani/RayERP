@@ -4,7 +4,6 @@ import { useState } from 'react';
 import { useUpdateBOQItem, useDeleteBOQItem } from '@/hooks/useBOQ';
 import { IBOQItem } from '@/types/boq';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import {
   Table,
   TableBody,
@@ -42,7 +41,6 @@ export default function BOQItemsTable({ boqId, items, currency, readonly = false
   const handleEdit = (item: IBOQItem) => {
     setEditingId(item._id || null);
     setEditData({
-      actualQuantity: item.actualQuantity,
       status: item.status,
       notes: item.notes
     });
@@ -53,7 +51,6 @@ export default function BOQItemsTable({ boqId, items, currency, readonly = false
       boqId,
       itemId,
       data: {
-        actualQuantity: editData.actualQuantity,
         status: editData.status,
         notes: editData.notes
       }
@@ -104,10 +101,10 @@ export default function BOQItemsTable({ boqId, items, currency, readonly = false
             <TableHead>Category</TableHead>
             <TableHead>Unit</TableHead>
             <TableHead className="text-right">Planned Qty</TableHead>
-            <TableHead className="text-right">Actual Qty</TableHead>
+            <TableHead className="text-right" title="Verified measurements">Executed Qty</TableHead>
             <TableHead className="text-right">Unit Rate</TableHead>
             <TableHead className="text-right">Planned Amount</TableHead>
-            <TableHead className="text-right">Actual Amount</TableHead>
+            <TableHead className="text-right">Executed Amount</TableHead>
             <TableHead>Progress</TableHead>
             <TableHead>Status</TableHead>
             {!readonly && <TableHead>Actions</TableHead>}
@@ -128,18 +125,7 @@ export default function BOQItemsTable({ boqId, items, currency, readonly = false
                 </TableCell>
                 <TableCell>{item.unit}</TableCell>
                 <TableCell className="text-right">{item.plannedQuantity}</TableCell>
-                <TableCell className="text-right">
-                  {isEditing ? (
-                    <Input
-                      type="number"
-                      value={editData.actualQuantity}
-                      onChange={(e) => setEditData({ ...editData, actualQuantity: parseFloat(e.target.value) })}
-                      className="w-24"
-                    />
-                  ) : (
-                    item.actualQuantity
-                  )}
-                </TableCell>
+                <TableCell className="text-right">{item.actualQuantity}</TableCell>
                 <TableCell className="text-right">
                   {formatAmount(item.unitRate, currency)}
                 </TableCell>

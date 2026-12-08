@@ -1,6 +1,7 @@
 export type WorkOrderStatus = 'draft' | 'pending-approval' | 'approved' | 'issued' | 'in-progress' | 'completed' | 'closed' | 'cancelled';
 export type WOApprovalStatus = 'pending' | 'approved' | 'rejected';
 export type PaymentMethod = 'bank-transfer' | 'cheque' | 'cash' | 'upi' | 'other';
+export type WOPaymentKind = 'on-account' | 'advance' | 'bill';
 
 export interface IWorkOrderItem {
   _id?: string;
@@ -18,6 +19,9 @@ export interface IWorkOrderPayment {
   paymentDate: string;
   paymentReference?: string;
   paymentMethod?: PaymentMethod;
+  kind?: WOPaymentKind;
+  subcontractBill?: string;
+  journalEntry?: string;
   notes?: string;
   recordedBy: { _id: string; name: string; email: string };
   createdAt?: string;
@@ -92,4 +96,7 @@ export interface RecordWOPaymentRequest {
   paymentReference?: string;
   paymentMethod?: PaymentMethod;
   notes?: string;
+  /** on-account (default) or advance; ignored when subcontractBillId is given */
+  kind?: 'on-account' | 'advance';
+  subcontractBillId?: string;
 }

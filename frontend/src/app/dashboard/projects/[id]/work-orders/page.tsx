@@ -4,7 +4,13 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { useParams } from 'next/navigation';
 import { workOrderApi } from '@/lib/api/workOrderAPI';
 import { filterContacts, Contact } from '@/lib/api/contactsAPI';
+import { contractsAPI, type LookupBoq, type SubBill } from '@/lib/api/contractsAPI';
 import { IWorkOrder, IWorkOrderAnalytics, WorkOrderStatus } from '@/types/workOrder';
+import { ContractsHeader } from '@/components/contracts/ContractsHeader';
+import {
+  WorkOrderItemsEditor, workOrderItemsPayload, workOrderItemsTotal, type WorkOrderItemDraft
+} from '@/components/contracts/WorkOrderItemsEditor';
+import { useContractsPermissions } from '@/components/contracts/useContracts';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -53,13 +59,20 @@ export default function ProjectWorkOrdersPage() {
   const [rejectionReason, setRejectionReason] = useState('');
 
   const [vendors, setVendors] = useState<Contact[]>([]);
+  const [projectName, setProjectName] = useState('');
+  const [boqs, setBoqs] = useState<LookupBoq[]>([]);
+  const [createItems, setCreateItems] = useState<WorkOrderItemDraft[]>([]);
   const [createForm, setCreateForm] = useState({
     title: '', subcontractorId: '', totalAmount: '', retentionPercentage: '0',
     currency: 'INR', startDate: '', endDate: '', paymentTerms: '', notes: '', description: ''
   });
   const [paymentForm, setPaymentForm] = useState({
-    amount: '', paymentDate: '', paymentReference: '', paymentMethod: 'bank-transfer' as const, notes: ''
+    amount: '', paymentDate: '', paymentReference: '', paymentMethod: 'bank-transfer' as IWorkOrder['payments'][number]['paymentMethod'],
+    notes: '', kind: 'bill' as 'bill' | 'on-account' | 'advance', subcontractBillId: ''
   });
+  const [approvedBills, setApprovedBills] = useState<SubBill[]>([]);
+  const perms = useContractsPermissions();
+  const activeBoq = boqs.find(b => b.status === 'active') ?? boqs.find(b => b.status === 'approved');
 
   const fetchData = useCallback(async () => {
     try {
@@ -82,6 +95,29 @@ export default function ProjectWorkOrdersPage() {
   useEffect(() => { fetchData(); }, [fetchData]);
 
   useEffect(() => {
+    contractsAPI.lookups(projectId)
+      .then(data => { setProjectName(data.project.name); setBoqs(data.boqs); })
+      .catch(() => setBoqs([]));
+  }, [projectId]);
+
+  // Approved subcontractor bills of the work order being paid, to pay against
+  useEffect(() => {
+    if (!showPaymentDialog || !selectedWO || !perms.canApproveSub) { setApprovedBills([]); return; }
+    contractsAPI.listSubBills({ project: projectId, workOrder: selectedWO._id, status: 'approved', limit: 100 })
+      .then(page => {
+        setApprovedBills(page.items);
+        const first = page.items[0];
+        setPaymentForm(f => ({
+          ...f,
+          kind: first ? 'bill' : 'on-account',
+          subcontractBillId: first?._id ?? '',
+          amount: first ? String(Math.round((first.totals.netPayable - first.paidAmount) * 100) / 100) : f.amount
+        }));
+      })
+      .catch(() => setApprovedBills([]));
+  }, [showPaymentDialog, selectedWO, projectId, perms.canApproveSub]);
+
+  useEffect(() => {
     if (!showCreateDialog) return;
     filterContacts({ contactType: 'vendor', status: 'active', limit: 100 })
       .then(res => setVendors(res.contacts))
@@ -90,12 +126,15 @@ export default function ProjectWorkOrdersPage() {
 
   const handleCreate = async () => {
     try {
+      const items = workOrderItemsPayload(createItems);
       await workOrderApi.create({
         projectId,
         subcontractorId: createForm.subcontractorId,
+        boqId: items.some(item => item.boqItemId) ? activeBoq?._id : undefined,
         title: createForm.title,
         description: createForm.description || undefined,
-        totalAmount: Number(createForm.totalAmount),
+        items,
+        totalAmount: createForm.totalAmount === '' ? (items.length ? workOrderItemsTotal(createItems) : 0) : Number(createForm.totalAmount),
         retentionPercentage: Number(createForm.retentionPercentage),
         currency: createForm.currency,
         startDate: createForm.startDate || undefined,
@@ -106,6 +145,7 @@ export default function ProjectWorkOrdersPage() {
       toast({ title: 'Success', description: 'Work order created' });
       setShowCreateDialog(false);
       setCreateForm({ title: '', subcontractorId: '', totalAmount: '', retentionPercentage: '0', currency: 'INR', startDate: '', endDate: '', paymentTerms: '', notes: '', description: '' });
+      setCreateItems([]);
       fetchData();
     } catch (err: any) {
       toast({ title: 'Error', description: err.response?.data?.message || 'Failed to create', variant: 'destructive' });
@@ -147,7 +187,10 @@ export default function ProjectWorkOrdersPage() {
         paymentDate: paymentForm.paymentDate || undefined,
         paymentReference: paymentForm.paymentReference || undefined,
         paymentMethod: paymentForm.paymentMethod,
-        notes: paymentForm.notes || undefined
+        notes: paymentForm.notes || undefined,
+        ...(paymentForm.kind === 'bill'
+          ? { subcontractBillId: paymentForm.subcontractBillId }
+          : { kind: paymentForm.kind })
       });
       toast({ title: 'Success', description: 'Payment recorded' });
       closePaymentDialog();
@@ -159,7 +202,7 @@ export default function ProjectWorkOrdersPage() {
 
   const closePaymentDialog = () => {
     setShowPaymentDialog(false);
-    setPaymentForm({ amount: '', paymentDate: '', paymentReference: '', paymentMethod: 'bank-transfer', notes: '' });
+    setPaymentForm({ amount: '', paymentDate: '', paymentReference: '', paymentMethod: 'bank-transfer', notes: '', kind: 'bill', subcontractBillId: '' });
     setSelectedWO(null);
   };
 
@@ -184,7 +227,7 @@ export default function ProjectWorkOrdersPage() {
     if (wo.status === 'completed') actions.push(
       <Button key="close" size="sm" variant="outline" onClick={() => handleAction(wo._id, 'closed')}><X className="h-3 w-3 mr-1" />Close</Button>
     );
-    if (['issued', 'in-progress', 'completed'].includes(wo.status)) {
+    if (perms.canApproveSub && ['approved', 'issued', 'in-progress', 'completed'].includes(wo.status)) {
       actions.push(
         <Button key="pay" size="sm" variant="default" onClick={() => { setSelectedWO(wo); setShowPaymentDialog(true); }}>
           <CreditCard className="h-3 w-3 mr-1" />Pay
@@ -238,16 +281,20 @@ export default function ProjectWorkOrdersPage() {
   );
 
   return (
+    <div className="min-h-full bg-background">
+      <ContractsHeader
+        projectId={projectId}
+        projectName={projectName}
+        current="work-orders"
+        title="Subcontractor work orders"
+        description="Work orders with item rates; subcontract measurements and bills are made against their items. Payments post to the ledger."
+        actions={
+          <Button size="sm" onClick={() => setShowCreateDialog(true)}>
+            <Plus className="h-4 w-4 mr-2" />New Work Order
+          </Button>
+        }
+      />
     <div className="container mx-auto py-6 space-y-6">
-      <div className="flex justify-between items-center">
-        <div>
-          <h1 className="text-3xl font-bold">Subcontractor Work Orders</h1>
-          <p className="text-muted-foreground">Manage work orders and payments</p>
-        </div>
-        <Button onClick={() => setShowCreateDialog(true)}>
-          <Plus className="h-4 w-4 mr-2" />New Work Order
-        </Button>
-      </div>
 
       {analytics && (
         <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
@@ -311,7 +358,7 @@ export default function ProjectWorkOrdersPage() {
 
       {/* Create Work Order Dialog */}
       <Dialog open={showCreateDialog} onOpenChange={setShowCreateDialog}>
-        <DialogContent className="max-w-lg">
+        <DialogContent className="max-h-[92vh] max-w-3xl overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Create Work Order</DialogTitle>
           </DialogHeader>
@@ -334,9 +381,17 @@ export default function ProjectWorkOrdersPage() {
                 </SelectContent>
               </Select>
             </div>
+            <div>
+              <Label>Items</Label>
+              <p className="text-xs text-muted-foreground mb-2">
+                Subcontract measurements and bills are made against these items, at these rates.
+                {activeBoq ? ` Links point to BOQ version ${activeBoq.version}.` : ''}
+              </p>
+              <WorkOrderItemsEditor items={createItems} boqItems={activeBoq?.items ?? []} onChange={setCreateItems} />
+            </div>
             <div className="grid grid-cols-2 gap-4">
               <div>
-                <Label>Total Amount *</Label>
+                <Label>Total Amount {createItems.length ? '(blank = items total)' : '*'}</Label>
                 <Input type="number" value={createForm.totalAmount} onChange={(e) => setCreateForm(f => ({ ...f, totalAmount: e.target.value }))} />
               </div>
               <div>
@@ -369,7 +424,7 @@ export default function ProjectWorkOrdersPage() {
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setShowCreateDialog(false)}>Cancel</Button>
-            <Button onClick={handleCreate} disabled={!createForm.title || !createForm.subcontractorId || !createForm.totalAmount}>Create</Button>
+            <Button onClick={handleCreate} disabled={!createForm.title || !createForm.subcontractorId || (!createForm.totalAmount && workOrderItemsPayload(createItems).length === 0)}>Create</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -385,6 +440,35 @@ export default function ProjectWorkOrdersPage() {
               <div className="text-sm text-muted-foreground">
                 Outstanding: <span className="font-bold text-red-600">{formatAmount(selectedWO.totalOutstanding, selectedWO.currency)}</span>
               </div>
+              <div>
+                <Label>Payment against</Label>
+                <Select value={paymentForm.kind} onValueChange={(v: 'bill' | 'on-account' | 'advance') => setPaymentForm(f => ({ ...f, kind: v }))}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="bill" disabled={!approvedBills.length}>An approved subcontractor bill</SelectItem>
+                    <SelectItem value="on-account">On account (Dr Accounts Payable)</SelectItem>
+                    <SelectItem value="advance">Advance, recovered from later bills</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              {paymentForm.kind === 'bill' && (
+                <div>
+                  <Label>Bill</Label>
+                  <Select value={paymentForm.subcontractBillId} onValueChange={(v) => {
+                    const bill = approvedBills.find(b => b._id === v);
+                    setPaymentForm(f => ({ ...f, subcontractBillId: v, amount: bill ? String(Math.round((bill.totals.netPayable - bill.paidAmount) * 100) / 100) : f.amount }));
+                  }}>
+                    <SelectTrigger><SelectValue placeholder="Select bill" /></SelectTrigger>
+                    <SelectContent>
+                      {approvedBills.map(b => (
+                        <SelectItem key={b._id} value={b._id}>
+                          {b.billNumber} — due {formatAmount(b.totals.netPayable - b.paidAmount, selectedWO.currency)}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
               <div>
                 <Label>Amount *</Label>
                 <Input type="number" value={paymentForm.amount} onChange={(e) => setPaymentForm(f => ({ ...f, amount: e.target.value }))} />
@@ -418,7 +502,7 @@ export default function ProjectWorkOrdersPage() {
           )}
           <DialogFooter>
             <Button variant="outline" onClick={closePaymentDialog}>Cancel</Button>
-            <Button onClick={handleRecordPayment} disabled={!paymentForm.amount || Number(paymentForm.amount) <= 0}>Record Payment</Button>
+            <Button onClick={handleRecordPayment} disabled={!paymentForm.amount || Number(paymentForm.amount) <= 0 || (paymentForm.kind === 'bill' && !paymentForm.subcontractBillId)}>Record Payment</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -441,6 +525,7 @@ export default function ProjectWorkOrdersPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+    </div>
     </div>
   );
 }

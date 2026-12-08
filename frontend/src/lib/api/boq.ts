@@ -64,6 +64,16 @@ export const boqApi = {
     return response.data;
   },
 
+  // Administrator correction of an item's executed (measured) quantity, with a reason for the audit trail
+  correctExecutedQuantity: async (
+    boqId: string,
+    itemId: string,
+    data: { actualQuantity: number; reason: string }
+  ): Promise<{ boq: IBOQ }> => {
+    const response = await api.post(`/boq/${boqId}/items/${itemId}/correct-actual`, data);
+    return response.data;
+  },
+
   // Approve BOQ
   approveBOQ: async (id: string): Promise<{ boq: IBOQ }> => {
     const response = await api.post(`/boq/${id}/approve`);

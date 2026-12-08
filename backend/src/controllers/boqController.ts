@@ -16,6 +16,29 @@ import {
   getCategoryBreakdown,
   validateBOQItem
 } from '../utils/boqCalculations';
+import { isAdmin } from '../utils/effectivePermissions';
+import { logger } from '../utils/logger';
+
+const ITEM_FIELDS = [
+  'itemCode', 'description', 'category', 'unit', 'plannedQuantity', 'unitRate', 'currency',
+  'startDate', 'endDate', 'status', 'milestone', 'notes', 'attachments'
+] as const;
+
+/**
+ * The item fields a request may set. The executed quantity (actualQuantity) follows verified
+ * measurements; only an administrator may enter it directly, as a correction.
+ */
+const pickItemFields = (input: any, allowActual: boolean): Partial<IBOQItem> => {
+  const picked: any = {};
+  if (!input || typeof input !== 'object') return picked;
+  for (const key of ITEM_FIELDS) {
+    if (input[key] !== undefined) picked[key] = input[key];
+  }
+  if (allowActual && input.actualQuantity !== undefined) picked.actualQuantity = input.actualQuantity;
+  return picked;
+};
+
+const ACTUAL_IS_MEASURED = 'The executed quantity follows verified measurements; record a measurement, or ask an administrator to correct it';
 
 export const getAllBOQs = async (req: Request, res: Response) => {
   try {
@@ -74,7 +97,12 @@ export const createBOQ = async (req: Request, res: Response) => {
       return res.status(403).json({ message: 'Access denied: You do not have permission to create BOQ for this project' });
     }
     
-    const boqCurrency = currency || project.currency || 'USD';
+    if (!Array.isArray(items)) {
+      await session.abortTransaction();
+      return res.status(400).json({ message: 'items must be a list' });
+    }
+
+    const boqCurrency = currency || project.currency || 'INR';
     if (project.currency && boqCurrency !== project.currency) {
       await session.abortTransaction();
       return res.status(400).json({ 
@@ -85,8 +113,10 @@ export const createBOQ = async (req: Request, res: Response) => {
     const latestBOQ = await BOQ.findOne({ project: projectId }).sort({ version: -1 }).session(session);
     const version = latestBOQ ? latestBOQ.version + 1 : 1;
     
+    const allowActual = await isAdmin(req.user);
     const itemCodes = new Set<string>();
-    const processedItems = items.map((item: Partial<IBOQItem>) => {
+    const processedItems = items.map((raw: Partial<IBOQItem>) => {
+      const item = pickItemFields(raw, allowActual);
       const errors = validateBOQItem(item);
       if (errors.length > 0) {
         throw new Error(`Validation failed: ${errors.join(', ')}`);
@@ -212,7 +242,12 @@ export const updateBOQItem = async (req: Request, res: Response) => {
   
   try {
     const { id, itemId } = req.params;
-    const updates = req.body;
+    const allowActual = await isAdmin(req.user);
+    if (req.body?.actualQuantity !== undefined && !allowActual) {
+      await session.abortTransaction();
+      return res.status(403).json({ message: ACTUAL_IS_MEASURED });
+    }
+    const updates = pickItemFields(req.body, allowActual);
     
     const boq = await BOQ.findById(id).session(session);
     if (!boq) {
@@ -253,7 +288,8 @@ export const updateBOQItem = async (req: Request, res: Response) => {
     const oldItem = { ...(item as any).toObject() };
     Object.assign(item, updates);
     
-    if (updates.actualQuantity !== undefined || updates.unitRate !== undefined) {
+    if (updates.actualQuantity !== undefined || updates.unitRate !== undefined || updates.plannedQuantity !== undefined) {
+      item.plannedAmount = calculateItemAmount(item.plannedQuantity, item.unitRate);
       item.actualAmount = calculateItemAmount(item.actualQuantity, item.unitRate);
       item.completionPercentage = calculateItemProgress(item);
     }
@@ -284,7 +320,7 @@ export const addBOQItem = async (req: Request, res: Response) => {
   
   try {
     const { id } = req.params;
-    const itemData = req.body;
+    const itemData = pickItemFields(req.body, await isAdmin(req.user)) as any;
     
     const boq = await BOQ.findById(id).session(session);
     if (!boq) {
@@ -402,6 +438,59 @@ export const deleteBOQItem = async (req: Request, res: Response) => {
     res.status(500).json({ message: 'Error deleting BOQ item', error: error.message });
   } finally {
     session.endSession();
+  }
+};
+
+/**
+ * Administrator correction of an item's executed quantity on any BOQ that is not closed, with
+ * the reason in the audit trail. Verified measurements add to (or reopened ones take from) the
+ * corrected figure afterwards.
+ */
+export const correctBOQItemActual = async (req: Request, res: Response) => {
+  try {
+    if (!(await isAdmin(req.user))) {
+      return res.status(403).json({ message: 'Only an administrator can correct an executed quantity' });
+    }
+    const { id, itemId } = req.params;
+    if (!/^[a-f\d]{24}$/i.test(id) || !/^[a-f\d]{24}$/i.test(itemId)) {
+      return res.status(404).json({ message: 'BOQ item not found' });
+    }
+    const actualQuantity = Number(req.body?.actualQuantity);
+    if (req.body?.actualQuantity === undefined || req.body?.actualQuantity === '' || !Number.isFinite(actualQuantity) || actualQuantity < 0) {
+      return res.status(400).json({ message: 'actualQuantity must be a number of 0 or more' });
+    }
+    const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim() : '';
+    if (!reason || reason.length > 500) {
+      return res.status(400).json({ message: 'A reason of up to 500 characters is required' });
+    }
+
+    const boq = await BOQ.findById(id);
+    if (!boq) return res.status(404).json({ message: 'BOQ not found' });
+    if (!(await ensureProjectAccess(req, res, boq.project))) return;
+    if (boq.status === 'closed') return res.status(400).json({ message: 'Cannot correct a closed BOQ' });
+
+    const item = boq.items.find(i => (i as any)._id?.toString() === itemId);
+    if (!item) return res.status(404).json({ message: 'BOQ item not found' });
+
+    const previous = item.actualQuantity;
+    item.actualQuantity = actualQuantity;
+    item.actualAmount = calculateItemAmount(item.actualQuantity, item.unitRate);
+    item.completionPercentage = calculateItemProgress(item);
+    boq.auditTrail.push({
+      action: 'actual_corrected',
+      performedBy: req.user?._id,
+      timestamp: new Date(),
+      itemId,
+      changes: { old: { actualQuantity: previous }, new: { actualQuantity } },
+      notes: reason
+    });
+    await boq.save();
+
+    logger.info('BOQ executed quantity corrected', { boqId: id, itemId, previous, actualQuantity, by: String(req.user?._id) });
+    res.json({ message: 'Executed quantity corrected', boq });
+  } catch (error: any) {
+    logger.error('BOQ executed quantity correction failed', { message: error?.message });
+    res.status(500).json({ message: 'Error correcting the executed quantity' });
   }
 };
 

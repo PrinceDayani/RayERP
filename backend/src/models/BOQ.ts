@@ -21,7 +21,7 @@ export interface IBOQItem {
 }
 
 export interface IBOQAuditEntry {
-  action: 'created' | 'updated' | 'approved' | 'activated' | 'item_added' | 'item_updated' | 'item_deleted';
+  action: 'created' | 'updated' | 'approved' | 'activated' | 'item_added' | 'item_updated' | 'item_deleted' | 'actual_corrected';
   performedBy: mongoose.Types.ObjectId;
   timestamp: Date;
   changes?: any;
@@ -50,7 +50,8 @@ export interface IBOQ extends Document {
 const boqAuditEntrySchema = new Schema({
   action: { 
     type: String, 
-    enum: ['created', 'updated', 'approved', 'activated', 'item_added', 'item_updated', 'item_deleted'], 
+    // actual_corrected: an administrator overrode the measured (executed) quantity of an item
+    enum: ['created', 'updated', 'approved', 'activated', 'item_added', 'item_updated', 'item_deleted', 'actual_corrected'],
     required: true 
   },
   performedBy: { type: Schema.Types.ObjectId, ref: 'User', required: true },
@@ -72,7 +73,7 @@ const boqItemSchema = new Schema({
   plannedQuantity: { type: Number, required: true, min: 0 },
   actualQuantity: { type: Number, default: 0, min: 0 },
   unitRate: { type: Number, required: true, min: 0 },
-  currency: { type: String, default: 'USD', trim: true, uppercase: true },
+  currency: { type: String, default: 'INR', trim: true, uppercase: true },
   plannedAmount: { type: Number, required: true, min: 0 },
   actualAmount: { type: Number, default: 0, min: 0 },
   completionPercentage: { type: Number, default: 0, min: 0, max: 100 },
@@ -101,7 +102,7 @@ const boqSchema = new Schema<IBOQ>({
   totalPlannedAmount: { type: Number, default: 0, min: 0 },
   totalActualAmount: { type: Number, default: 0, min: 0 },
   overallProgress: { type: Number, default: 0, min: 0, max: 100 },
-  currency: { type: String, default: 'USD', trim: true, uppercase: true, required: true },
+  currency: { type: String, default: 'INR', trim: true, uppercase: true, required: true },
   approvedBy: { type: Schema.Types.ObjectId, ref: 'User' },
   approvedDate: Date,
   revisionNotes: String,

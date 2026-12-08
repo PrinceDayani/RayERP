@@ -24,7 +24,7 @@ interface BOQFormProps {
 export default function BOQForm({ projectId }: BOQFormProps) {
   const router = useRouter();
   const createBOQ = useCreateBOQ();
-  const [currency, setCurrency] = useState('USD');
+  const [currency, setCurrency] = useState('INR');
   const [items, setItems] = useState<Partial<IBOQItem>[]>([
     {
       itemCode: '',

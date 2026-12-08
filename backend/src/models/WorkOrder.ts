@@ -1,10 +1,16 @@
 import mongoose, { Document, Schema } from 'mongoose';
 
+export type WorkOrderPaymentKind = 'on-account' | 'advance' | 'bill';
+
 export interface IWorkOrderPayment {
   amount: number;
   paymentDate: Date;
   paymentReference?: string;
   paymentMethod?: 'bank-transfer' | 'cheque' | 'cash' | 'upi' | 'other';
+  /** on-account and bill payments settle Accounts Payable; an advance is recovered through later bills. */
+  kind?: WorkOrderPaymentKind;
+  subcontractBill?: mongoose.Types.ObjectId;
+  journalEntry?: mongoose.Types.ObjectId;
   notes?: string;
   recordedBy: mongoose.Types.ObjectId;
 }
@@ -73,6 +79,9 @@ const workOrderPaymentSchema = new Schema({
     enum: ['bank-transfer', 'cheque', 'cash', 'upi', 'other'],
     default: 'bank-transfer'
   },
+  kind: { type: String, enum: ['on-account', 'advance', 'bill'], default: 'on-account' },
+  subcontractBill: { type: Schema.Types.ObjectId, ref: 'SubcontractBill' },
+  journalEntry: { type: Schema.Types.ObjectId, ref: 'JournalEntry' },
   notes: String,
   recordedBy: { type: Schema.Types.ObjectId, ref: 'User', required: true }
 }, { _id: true, timestamps: true });
@@ -126,7 +135,8 @@ workOrderSchema.index({ woNumber: 1 });
 workOrderSchema.index({ createdAt: -1 });
 
 workOrderSchema.pre('save', function (next) {
-  this.totalOutstanding = this.totalAmount - this.totalPaid;
+  // Bill payments include GST, so cash paid can exceed the work order value
+  this.totalOutstanding = Math.max(0, this.totalAmount - this.totalPaid);
   if (this.retentionPercentage > 0) {
     this.retentionAmount = (this.totalAmount * this.retentionPercentage) / 100;
   }

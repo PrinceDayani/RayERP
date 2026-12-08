@@ -3,7 +3,7 @@ import MilestoneBilling from '../models/MilestoneBilling';
 import BOQ from '../models/BOQ';
 import Project from '../models/Project';
 import InvoiceSequence from '../models/InvoiceSequence';
-import JournalEntry from '../models/JournalEntry';
+import ChartOfAccount from '../models/ChartOfAccount';
 import {
   accessibleProjectsFilter,
   checkProjectApproval,
@@ -11,6 +11,30 @@ import {
   hasProjectAccess
 } from '../modules/projects/permissions/permissionController';
 import { calculateMilestoneProgress } from '../utils/boqCalculations';
+import { GlPostingError, postJournal } from '../utils/glPosting';
+import { ensureSystemAccounts } from '../modules/contracts/contractsHelpers';
+import { logger } from '../utils/logger';
+
+// Fields a draft billing may change; status, amounts paid and invoice details follow the workflow.
+const BILLING_UPDATE_FIELDS = [
+  'milestoneName', 'billingType', 'paymentSchedules', 'billingItems', 'totalContractValue',
+  'retentionPercentage', 'currency', 'paymentTerms', 'notes'
+] as const;
+const SCHEDULE_UPDATE_FIELDS = ['milestoneName', 'dueDate', 'percentage', 'amount', 'notes'] as const;
+const SCHEDULE_MANUAL_STATUSES = ['pending', 'overdue', 'cancelled'];
+
+/**
+ * The asset account a receipt lands in: the given chart-of-accounts id when it is an active,
+ * postable asset account, else Cash for cash receipts and Bank otherwise. Null when the id is unusable.
+ */
+const receiptAccount = async (bankAccount: unknown, paymentMethod: string): Promise<string | null> => {
+  if (bankAccount === undefined || bankAccount === null || bankAccount === '') return paymentMethod === 'cash' ? 'CASH' : 'BANK';
+  if (typeof bankAccount !== 'string' || !/^[a-f\d]{24}$/i.test(bankAccount)) return null;
+  const account = await ChartOfAccount.findOne({
+    _id: bankAccount, type: 'ASSET', isGroup: { $ne: true }, isActive: { $ne: false }, allowPosting: { $ne: false }
+  }).select('_id').lean();
+  return account ? String(account._id) : null;
+};
 
 export const getAllBillings = async (req: Request, res: Response) => {
   try {
@@ -105,7 +129,7 @@ export const createMilestoneBilling = async (req: Request, res: Response) => {
       billingItems: billingItems || [],
       totalContractValue,
       retentionPercentage: retentionPercentage || 0,
-      currency: currency || boq.currency || 'USD',
+      currency: currency || boq.currency || 'INR',
       paymentTerms,
       notes,
       createdBy: req.user?._id,
@@ -197,7 +221,10 @@ export const getBillingById = async (req: Request, res: Response) => {
 export const updateBilling = async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
-    const updates = req.body;
+    const updates: Record<string, unknown> = {};
+    for (const key of BILLING_UPDATE_FIELDS) {
+      if (req.body?.[key] !== undefined) updates[key] = req.body[key];
+    }
     
     const billing = await MilestoneBilling.findById(id);
     if (!billing) {
@@ -209,8 +236,9 @@ export const updateBilling = async (req: Request, res: Response) => {
       return res.status(403).json({ message: 'Access denied: You do not have permission to update this billing' });
     }
     
-    if (billing.status === 'paid' || billing.status === 'cancelled') {
-      return res.status(400).json({ message: 'Cannot update paid or cancelled billing' });
+    // Approved and invoiced billings change only through the workflow, so approval cannot be bypassed
+    if (billing.status !== 'draft') {
+      return res.status(400).json({ message: 'Only a draft billing can be edited' });
     }
     
     Object.assign(billing, updates);
@@ -336,6 +364,8 @@ export const generateInvoice = async (req: Request, res: Response) => {
   session.startTransaction();
   
   try {
+    // Outside the transaction, so a retried or aborted transaction cannot cache a rolled-back account
+    await ensureSystemAccounts(['RECEIVABLES', 'CONTRACT_REVENUE']);
     const { id } = req.params;
     const { invoiceDate, dueDate, prefix = 'INV' } = req.body;
     
@@ -381,6 +411,24 @@ export const generateInvoice = async (req: Request, res: Response) => {
     billing.dueDate = dueDate ? new Date(dueDate) : new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
     billing.totalBilledAmount = calculatedTotal;
     
+    // The invoice raises the receivable that its payments later settle
+    if (calculatedTotal > 0) {
+      const entry = await postJournal({
+        date: billing.invoiceDate,
+        description: `Milestone invoice ${invoiceNumber}: ${billing.milestoneName}`,
+        reference: invoiceNumber,
+        sourceType: 'INVOICE',
+        sourceId: billing._id as any,
+        createdBy: req.user?._id,
+        session,
+        lines: [
+          { account: 'RECEIVABLES', debit: calculatedTotal, project: billing.project, description: `Invoice ${invoiceNumber}` },
+          { account: 'CONTRACT_REVENUE', credit: calculatedTotal, project: billing.project, description: `Invoice ${invoiceNumber}: ${billing.milestoneName}` }
+        ]
+      });
+      billing.journalEntryId = entry._id;
+    }
+
     billing.auditTrail.push({
       action: 'invoiced',
       performedBy: req.user?._id,
@@ -394,6 +442,10 @@ export const generateInvoice = async (req: Request, res: Response) => {
     res.json({ message: 'Invoice generated successfully', billing });
   } catch (error: any) {
     await session.abortTransaction();
+    if (error instanceof GlPostingError) {
+      return res.status(error.status).json({ message: error.message });
+    }
+    logger.error('Milestone invoice generation failed', { message: error?.message });
     res.status(500).json({ message: 'Error generating invoice', error: error.message });
   } finally {
     session.endSession();
@@ -405,8 +457,10 @@ export const recordPayment = async (req: Request, res: Response) => {
   session.startTransaction();
   
   try {
+    // Outside the transaction, so a retried or aborted transaction cannot cache a rolled-back account
+    await ensureSystemAccounts(['BANK', 'CASH', 'RECEIVABLES', 'CONTRACT_REVENUE']);
     const { id } = req.params;
-    const { amount, paymentReference, paymentDate, paymentMethod, bankAccount, createJournalEntry = true } = req.body;
+    const { amount, paymentReference, paymentDate, paymentMethod, bankAccount } = req.body;
     
     if (!amount || amount <= 0 || !isFinite(amount)) {
       await session.abortTransaction();
@@ -445,48 +499,31 @@ export const recordPayment = async (req: Request, res: Response) => {
       });
     }
     
-    const paymentId = `PAY-${Date.now()}-${Math.random().toString(36).substring(2, 8).toUpperCase()}`;
-    
-    let journalEntryId;
-    if (createJournalEntry) {
-      const journalEntry = new JournalEntry({
-        entryNumber: `JE-${Date.now()}`,
-        entryType: 'MANUAL',
-        status: 'POSTED',
-        entryDate: paymentDate ? new Date(paymentDate) : new Date(),
-        postingDate: new Date(),
-        periodYear: new Date().getFullYear(),
-        periodMonth: new Date().getMonth() + 1,
-        description: `Payment received for invoice ${billing.invoiceNumber}`,
-        reference: paymentReference,
-        isPosted: true,
-        lines: [
-          {
-            account: bankAccount,
-            debit: amount,
-            credit: 0,
-            description: `Payment received - ${paymentMethod}`,
-            project: billing.project
-          },
-          {
-            account: billing.project,
-            debit: 0,
-            credit: amount,
-            description: `Payment for ${billing.milestoneName}`,
-            project: billing.project
-          }
-        ],
-        totalDebit: amount,
-        totalCredit: amount,
-        sourceType: 'INVOICE',
-        sourceId: billing._id,
-        createdBy: req.user?._id,
-        approvalStatus: 'APPROVED'
-      });
-      
-      await journalEntry.save({ session });
-      journalEntryId = journalEntry._id;
+    const debitAccount = await receiptAccount(bankAccount, paymentMethod);
+    if (!debitAccount) {
+      await session.abortTransaction();
+      return res.status(400).json({ message: 'bankAccount must be an active asset account in the chart of accounts' });
     }
+
+    const paymentId = `PAY-${Date.now()}-${Math.random().toString(36).substring(2, 8).toUpperCase()}`;
+
+    // Dr Bank (or the chosen asset account), Cr Receivables raised by the invoice. Invoices generated
+    // before invoices posted a receivable have none to settle, so their receipts are recognised as revenue.
+    const creditAccount = billing.journalEntryId ? 'RECEIVABLES' : 'CONTRACT_REVENUE';
+    const journalEntry = await postJournal({
+      date: paymentDate ? new Date(paymentDate) : new Date(),
+      description: `Payment received for invoice ${billing.invoiceNumber}`,
+      reference: paymentReference || billing.invoiceNumber || paymentId,
+      sourceType: 'VOUCHER',
+      sourceId: billing._id as any,
+      createdBy: req.user?._id,
+      session,
+      lines: [
+        { account: debitAccount, debit: amount, project: billing.project, description: `Payment received - ${paymentMethod}` },
+        { account: creditAccount, credit: amount, project: billing.project, description: `Payment for ${billing.milestoneName}` }
+      ]
+    });
+    const journalEntryId = journalEntry._id;
     
     billing.paymentRecords.push({
       paymentId,
@@ -529,6 +566,10 @@ export const recordPayment = async (req: Request, res: Response) => {
     res.json({ message: 'Payment recorded successfully', billing, paymentId });
   } catch (error: any) {
     await session.abortTransaction();
+    if (error instanceof GlPostingError) {
+      return res.status(error.status).json({ message: error.message });
+    }
+    logger.error('Milestone billing payment failed', { message: error?.message });
     res.status(500).json({ message: 'Error recording payment', error: error.message });
   } finally {
     session.endSession();
@@ -558,8 +599,18 @@ export const addPaymentSchedule = async (req: Request, res: Response) => {
 export const updatePaymentSchedule = async (req: Request, res: Response) => {
   try {
     const { id, scheduleId } = req.params;
-    const updates = req.body;
-    
+    const updates: Record<string, unknown> = {};
+    for (const key of SCHEDULE_UPDATE_FIELDS) {
+      if (req.body?.[key] !== undefined) updates[key] = req.body[key];
+    }
+    // invoiced and paid are set by invoicing and payment recording, not by hand
+    if (req.body?.status !== undefined) {
+      if (!SCHEDULE_MANUAL_STATUSES.includes(req.body.status)) {
+        return res.status(400).json({ message: `status can be set only to ${SCHEDULE_MANUAL_STATUSES.join(', ')}` });
+      }
+      updates.status = req.body.status;
+    }
+
     const billing = await MilestoneBilling.findById(id);
     if (!billing) {
       return res.status(404).json({ message: 'Billing not found' });

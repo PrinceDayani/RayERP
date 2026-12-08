@@ -5,6 +5,7 @@ import Project from '../models/Project';
 import Task from '../models/Task';
 import mongoose from 'mongoose';
 import { logger } from '../utils/logger';
+import { boqEarnedValue } from '../modules/contracts/progressService';
 
 export const getBurndownChart = async (req: Request, res: Response) => {
   try {
@@ -139,15 +140,25 @@ export const getPerformanceIndices = async (req: Request, res: Response) => {
       return res.status(404).json({ message: 'Project not found' });
     }
 
-    const tasks = await Task.find({ project: req.params.id });
-    const completedTasks = tasks.filter(t => t.status === 'completed');
-    
-    if (tasks.length === 0) {
-      return res.json({ cpi: 0, spi: 0, costVariance: 0, scheduleVariance: 0, plannedValue: project.budget, earnedValue: 0, actualCost: project.spentBudget || 0, status: 'no-data' });
+    // An active BOQ with planned amounts gives quantity-based EV (executed qty x rate);
+    // otherwise EV is the share of completed tasks applied to the budget
+    const boqValue = await boqEarnedValue(project._id as mongoose.Types.ObjectId);
+    let plannedValue: number;
+    let earnedValue: number;
+    if (boqValue) {
+      plannedValue = boqValue.plannedValue;
+      earnedValue = boqValue.earnedValue;
+    } else {
+      const tasks = await Task.find({ project: req.params.id });
+      const completedTasks = tasks.filter(t => t.status === 'completed');
+
+      if (tasks.length === 0) {
+        return res.json({ cpi: 0, spi: 0, costVariance: 0, scheduleVariance: 0, plannedValue: project.budget, earnedValue: 0, actualCost: project.spentBudget || 0, status: 'no-data' });
+      }
+
+      plannedValue = project.budget || 0;
+      earnedValue = (completedTasks.length / tasks.length) * plannedValue;
     }
-    
-    const plannedValue = project.budget || 0;
-    const earnedValue = (completedTasks.length / tasks.length) * plannedValue;
     const actualCost = project.spentBudget || 0;
     
     const cpi = actualCost > 0 ? earnedValue / actualCost : earnedValue > 0 ? 1 : 0;
@@ -163,7 +174,7 @@ export const getPerformanceIndices = async (req: Request, res: Response) => {
     const spi = plannedProgress > 0 ? actualProgress / plannedProgress : actualProgress > 0 ? 1 : 0;
     
     const costVariance = earnedValue - actualCost;
-    const scheduleVariance = earnedValue - (plannedProgress / 100) * project.budget;
+    const scheduleVariance = earnedValue - (plannedProgress / 100) * plannedValue;
     
     res.json({
       cpi: parseFloat(cpi.toFixed(2)),

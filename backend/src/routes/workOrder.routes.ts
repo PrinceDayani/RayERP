@@ -1,5 +1,6 @@
 import express from 'express';
 import { protect } from '../middleware/auth.middleware';
+import { requireAnyPermission, requirePermission } from '../middleware/rbac.middleware';
 import {
   createWorkOrder,
   getWorkOrdersByProject,
@@ -16,16 +17,21 @@ import {
 
 const router = express.Router();
 
-router.post('/', protect, createWorkOrder);
-router.get('/project/:projectId', protect, getWorkOrdersByProject);
-router.get('/project/:projectId/analytics', protect, getWorkOrderAnalytics);
-router.get('/:id', protect, getWorkOrderById);
-router.put('/:id', protect, updateWorkOrder);
-router.post('/:id/submit', protect, submitWorkOrderForApproval);
-router.post('/:id/approve', protect, approveWorkOrder);
-router.post('/:id/reject', protect, rejectWorkOrder);
-router.post('/:id/issue', protect, issueWorkOrder);
-router.patch('/:id/status', protect, updateWorkOrderStatus);
-router.post('/:id/payments', protect, recordWorkOrderPayment);
+const view = requirePermission('projects.view');
+const manage = requireAnyPermission(['subcontract.manage', 'projects.edit']);
+const approve = requireAnyPermission(['workorders.approve', 'projects.edit']);
+
+router.post('/', protect, manage, createWorkOrder);
+router.get('/project/:projectId', protect, view, getWorkOrdersByProject);
+router.get('/project/:projectId/analytics', protect, view, getWorkOrderAnalytics);
+router.get('/:id', protect, view, getWorkOrderById);
+router.put('/:id', protect, manage, updateWorkOrder);
+router.post('/:id/submit', protect, manage, submitWorkOrderForApproval);
+router.post('/:id/approve', protect, approve, approveWorkOrder);
+router.post('/:id/reject', protect, approve, rejectWorkOrder);
+router.post('/:id/issue', protect, manage, issueWorkOrder);
+router.patch('/:id/status', protect, manage, updateWorkOrderStatus);
+// Pays the subcontractor (on account, as an advance, or against an approved bill) and posts it to the ledger
+router.post('/:id/payments', protect, requirePermission('subcontract.approve'), recordWorkOrderPayment);
 
 export default router;
