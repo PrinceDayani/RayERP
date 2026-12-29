@@ -109,7 +109,7 @@ jobs:
           SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
           # The app asks for location only while in use; this leaves out geolocator's "always" request
           BYPASS_PERMISSION_LOCATION_ALWAYS: '1'
-        run: shorebird release ios --flutter-version=3.47.6 --export-options-plist "$RUNNER_TEMP/ExportOptions.plist"
+        run: shorebird release ios --export-options-plist "$RUNNER_TEMP/ExportOptions.plist"
 
       - name: Upload to App Store Connect
         env:

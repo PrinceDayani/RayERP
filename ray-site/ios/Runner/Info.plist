@@ -69,9 +69,9 @@
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>Ray Site records your location when you check in or check out.</string>
+	<string>Ray Site records your location when you check in or out, take a site report photo or report a safety incident.</string>
 	<key>NSCameraUsageDescription</key>
-	<string>Ray Site takes a site photo or selfie as proof of attendance.</string>
+	<string>Ray Site uses the camera for attendance photos or selfies, site report photos and safety incident photos.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Ray Site uses only the photos you take in the app. It does not read your photo library.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
