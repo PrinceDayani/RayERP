@@ -104,6 +104,16 @@ class AttendanceService {
     );
   }
 
+  /// Attendance photos of the days the server keeps: the user's own and, unless [mine], their team's.
+  Future<AttendancePhotoPage> photoGallery({required int page, required bool mine}) async {
+    final data = await _api.get('/attendance/photos', query: {'page': '$page', if (mine) 'mine': 'true'});
+    return AttendancePhotoPage.fromJson(data as Map<String, dynamic>);
+  }
+
+  /// A stored photo as JPEG; [thumb] asks for a small copy.
+  Future<Uint8List> photoBytes(AttendancePhoto photo, {bool thumb = false}) =>
+      _api.getBytes(thumb ? '${photo.path}?size=thumb' : photo.path);
+
   /// An extra site photo on a record, for approvers.
   Future<Uint8List> sitePhoto(String recordId, String photoId) => _api.getBytes('/attendance/$recordId/site-photos/$photoId');
 

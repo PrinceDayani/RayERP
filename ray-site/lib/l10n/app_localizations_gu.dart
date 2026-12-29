@@ -2510,4 +2510,61 @@ class AppLocalizationsGu extends AppLocalizations {
 
   @override
   String get deleteAccountWithdrawn => 'એકાઉન્ટ કાઢી નાખવાની વિનંતી રદ થઈ.';
+
+  @override
+  String get photoGallery => 'ફોટો ગેલેરી';
+
+  @override
+  String get photoGalleryHint => 'છેલ્લા 7 દિવસના હાજરીના ફોટા';
+
+  @override
+  String photoGalleryNote(int days) {
+    return 'ફોટા $days દિવસ રાખવામાં આવે છે, પછી કાઢી નાખવામાં આવે છે.';
+  }
+
+  @override
+  String photoGalleryEmpty(int days) {
+    return 'છેલ્લા $days દિવસમાં હાજરીનો કોઈ ફોટો નથી.';
+  }
+
+  @override
+  String get myPhotos => 'મારા ફોટા';
+
+  @override
+  String get teamPhotos => 'ટીમના ફોટા';
+
+  @override
+  String get selectPhotos => 'પસંદ કરો';
+
+  @override
+  String photosSelected(int count) {
+    return '$count પસંદ કર્યા';
+  }
+
+  @override
+  String photoSelectLimit(int count) {
+    return 'એક વખતે $count સુધી ફોટા પસંદ કરો.';
+  }
+
+  @override
+  String get viewTogether => 'સાથે જુઓ';
+
+  @override
+  String get sharePhotos => 'શેર કરો';
+
+  @override
+  String get preparingPhotos => 'ફોટા તૈયાર થઈ રહ્યા છે...';
+
+  @override
+  String get sitePhoto => 'સાઇટ ફોટો';
+
+  @override
+  String photosCount(int count) {
+    return 'ફોટા ($count)';
+  }
+
+  @override
+  String addSitePhotos(int count, int max) {
+    return 'સાઇટ ફોટા ઉમેરો ($count/$max)';
+  }
 }

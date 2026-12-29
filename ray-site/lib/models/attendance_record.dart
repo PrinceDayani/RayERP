@@ -52,6 +52,68 @@ class AttendanceLocation {
       'https://www.google.com/maps/search/?api=1&query=${lat.toStringAsFixed(6)},${lng.toStringAsFixed(6)}';
 }
 
+/// One stored attendance photo: a check-in or check-out photo, or an extra site photo ([photoId] set).
+class AttendancePhoto {
+  final String attendanceId;
+  final MarkKind kind;
+  final String? photoId;
+  final DateTime at;
+  final DateTime day;
+  final String personName;
+
+  const AttendancePhoto({
+    required this.attendanceId,
+    required this.kind,
+    this.photoId,
+    required this.at,
+    required this.day,
+    required this.personName,
+  });
+
+  String get key => '$attendanceId-${photoId ?? kind.name}';
+
+  /// The API path of the photo itself.
+  String get path => photoId != null
+      ? '/attendance/$attendanceId/site-photos/$photoId'
+      : '/attendance/$attendanceId/photo/${kind == MarkKind.checkIn ? 'checkin' : 'checkout'}';
+
+  static MarkKind kindFrom(Object? value) => value == 'checkout' ? MarkKind.checkOut : MarkKind.checkIn;
+}
+
+/// A page of the photo gallery, newest day first.
+class AttendancePhotoPage {
+  final List<AttendancePhoto> photos;
+
+  /// Days the server keeps photos for.
+  final int retentionDays;
+  final bool hasMore;
+
+  const AttendancePhotoPage({required this.photos, required this.retentionDays, required this.hasMore});
+
+  factory AttendancePhotoPage.fromJson(Map<String, dynamic> json) {
+    final pagination = json['pagination'] as Map<String, dynamic>;
+    return AttendancePhotoPage(
+      photos: [
+        for (final record in (json['data'] as List).cast<Map<String, dynamic>>())
+          for (final photo in (record['photos'] as List).cast<Map<String, dynamic>>())
+            AttendancePhoto(
+              attendanceId: record['attendanceId'] as String,
+              kind: AttendancePhoto.kindFrom(photo['kind']),
+              photoId: photo['photoId'] as String?,
+              at: DateTime.parse((photo['at'] ?? record['date']) as String).toLocal(),
+              day: serverDay(record['date'] as String),
+              personName: switch (record['employee']) {
+                final Map<String, dynamic> e => '${e['firstName'] ?? ''} ${e['lastName'] ?? ''}'.trim(),
+                _ => '',
+              },
+            ),
+      ],
+      retentionDays: (json['retentionDays'] as num).toInt(),
+      hasMore: (pagination['page'] as int) < (pagination['pages'] as int),
+    );
+  }
+}
+
 class AttendanceRecord {
   final String id;
 
@@ -78,8 +140,12 @@ class AttendanceRecord {
   final bool hasCheckInPhoto;
   final bool hasCheckOutPhoto;
 
-  /// Ids of extra site photos added after the check-in/out, for approvers.
-  final List<String> sitePhotoIds;
+  /// Extra site photos added after the check-in/out.
+  final List<({String id, MarkKind kind, DateTime at})> sitePhotos;
+
+  /// The keys the check-in and check-out were sent with; more site photos are added under them.
+  final String? checkInRequestId;
+  final String? checkOutRequestId;
 
   const AttendanceRecord({
     required this.id,
@@ -99,7 +165,9 @@ class AttendanceRecord {
     this.employeeRef,
     this.hasCheckInPhoto = false,
     this.hasCheckOutPhoto = false,
-    this.sitePhotoIds = const [],
+    this.sitePhotos = const [],
+    this.checkInRequestId,
+    this.checkOutRequestId,
   });
 
   factory AttendanceRecord.fromJson(Map<String, dynamic> json) {
@@ -128,11 +196,38 @@ class AttendanceRecord {
       employeeRef: hasEmployee ? employee['_id'] as String? : null,
       hasCheckInPhoto: json['checkInPhoto'] is String,
       hasCheckOutPhoto: json['checkOutPhoto'] is String,
-      sitePhotoIds: [
+      sitePhotos: [
         for (final photo in (json['sitePhotos'] as List? ?? const []))
-          if (photo is Map && photo['photoId'] is String) photo['photoId'] as String,
+          if (photo is Map && photo['photoId'] is String)
+            (
+              id: photo['photoId'] as String,
+              kind: AttendancePhoto.kindFrom(photo['kind']),
+              at: DateTime.parse((photo['uploadedAt'] ?? json['checkIn']) as String).toLocal(),
+            ),
       ],
+      checkInRequestId: json['checkInRequestId'] as String?,
+      checkOutRequestId: json['checkOutRequestId'] as String?,
     );
+  }
+
+  List<String> get sitePhotoIds => [for (final photo in sitePhotos) photo.id];
+
+  /// Every photo of the day, in the order they were taken; [personName] when the server did not
+  /// send the employee (the user's own records).
+  List<AttendancePhoto> photos(String personName) {
+    AttendancePhoto photo(MarkKind kind, DateTime at, [String? photoId]) => AttendancePhoto(
+          attendanceId: id,
+          kind: kind,
+          photoId: photoId,
+          at: at,
+          day: day,
+          personName: employeeName.isEmpty ? personName : employeeName,
+        );
+    return [
+      if (hasCheckInPhoto) photo(MarkKind.checkIn, checkIn),
+      for (final extra in sitePhotos) photo(extra.kind, extra.at, extra.id),
+      if (hasCheckOutPhoto) photo(MarkKind.checkOut, checkOut ?? checkIn),
+    ];
   }
 
   bool get isCheckedOut => checkOut != null;

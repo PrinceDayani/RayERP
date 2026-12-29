@@ -11,7 +11,7 @@ export default function PrivacyPage() {
   return (
     <LegalDocument
       title="Privacy Policy"
-      effectiveDate="29 December 2026"
+      effectiveDate="30 December 2026"
       intro={
         <>
           <p>
@@ -42,7 +42,8 @@ export default function PrivacyPage() {
           <li>
             <strong>Photos:</strong> the selfie or site photo you take when marking attendance, and photos you add to site
             reports and safety incidents. The app stamps them with your name, the time and the location. We do not run
-            facial recognition on them. The app does not read your photo library.
+            facial recognition on them. Attendance photos also carry a hidden code, so a shared copy can be traced back to
+            its record. The app does not read your photo library.
           </li>
           <li>
             <strong>Work records you enter:</strong> attendance and correction requests, timesheets, leave requests and
@@ -154,9 +155,12 @@ export default function PrivacyPage() {
       <Section id="retention" title="How long we keep it">
         <ul>
           <li>
-            <strong>Account, attendance and employment records,</strong> including attendance locations and photos: while
+            <strong>Account, attendance and employment records,</strong> including attendance locations: while
             you work with us, and afterwards for as long as they are needed for payroll, tax, audit, safety, disputes or
             other legal duties.
+          </li>
+          <li>
+            <strong>Attendance photos:</strong> 7 days, then deleted. We keep only the code that identifies each photo.
           </li>
           <li>
             <strong>Activity logs:</strong> 90 days.

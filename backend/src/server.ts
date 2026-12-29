@@ -375,6 +375,15 @@ async function initializeRealTimeSystems() {
       logger.warn('⚠️ File cleanup could not be started:', err.message);
     }
 
+    // Initialize attendance photo cleanup
+    try {
+      const { startAttendancePhotoCleanup } = await import('./modules/hr/attendance/photoStore');
+      startAttendancePhotoCleanup();
+      logger.info('✅ Attendance photo cleanup cron job started (daily at 00:20, 7-day retention)');
+    } catch (err) {
+      logger.warn('⚠️ Attendance photo cleanup could not be started:', err.message);
+    }
+
     // Initialize activity log cleanup
     try {
       const { startActivityLogCleanup } = await import('./jobs/activityLogCleanup');

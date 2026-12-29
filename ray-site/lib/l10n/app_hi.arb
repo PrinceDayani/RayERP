@@ -715,5 +715,20 @@
   "deleteAccountSent": "खाता हटाने का अनुरोध भेज दिया गया।",
   "deleteAccountPending": "आपने {date} को अपना खाता हटाने का अनुरोध किया था। काम पूरा होने पर हम आपको ईमेल करेंगे।",
   "deleteAccountWithdraw": "मेरा अनुरोध रद्द करें",
-  "deleteAccountWithdrawn": "खाता हटाने का अनुरोध रद्द हो गया।"
+  "deleteAccountWithdrawn": "खाता हटाने का अनुरोध रद्द हो गया।",
+  "photoGallery": "फ़ोटो गैलरी",
+  "photoGalleryHint": "पिछले 7 दिनों की हाज़िरी की फ़ोटो",
+  "photoGalleryNote": "फ़ोटो {days} दिन रखी जाती हैं, फिर हटा दी जाती हैं।",
+  "photoGalleryEmpty": "पिछले {days} दिनों में हाज़िरी की कोई फ़ोटो नहीं।",
+  "myPhotos": "मेरी फ़ोटो",
+  "teamPhotos": "टीम की फ़ोटो",
+  "selectPhotos": "चुनें",
+  "photosSelected": "{count} चुनी गईं",
+  "photoSelectLimit": "एक बार में {count} तक फ़ोटो चुनें।",
+  "viewTogether": "साथ में देखें",
+  "sharePhotos": "शेयर करें",
+  "preparingPhotos": "फ़ोटो तैयार हो रही हैं...",
+  "sitePhoto": "साइट फ़ोटो",
+  "photosCount": "फ़ोटो ({count})",
+  "addSitePhotos": "साइट फ़ोटो जोड़ें ({count}/{max})"
 }

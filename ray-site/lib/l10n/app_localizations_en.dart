@@ -2521,4 +2521,61 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get deleteAccountWithdrawn => 'Your deletion request was cancelled.';
+
+  @override
+  String get photoGallery => 'Photo gallery';
+
+  @override
+  String get photoGalleryHint => 'Attendance photos of the last 7 days';
+
+  @override
+  String photoGalleryNote(int days) {
+    return 'Photos are kept for $days days, then deleted.';
+  }
+
+  @override
+  String photoGalleryEmpty(int days) {
+    return 'No attendance photos in the last $days days.';
+  }
+
+  @override
+  String get myPhotos => 'My photos';
+
+  @override
+  String get teamPhotos => 'Team photos';
+
+  @override
+  String get selectPhotos => 'Select';
+
+  @override
+  String photosSelected(int count) {
+    return '$count selected';
+  }
+
+  @override
+  String photoSelectLimit(int count) {
+    return 'Select up to $count photos at a time.';
+  }
+
+  @override
+  String get viewTogether => 'View together';
+
+  @override
+  String get sharePhotos => 'Share';
+
+  @override
+  String get preparingPhotos => 'Preparing photos...';
+
+  @override
+  String get sitePhoto => 'Site photo';
+
+  @override
+  String photosCount(int count) {
+    return 'Photos ($count)';
+  }
+
+  @override
+  String addSitePhotos(int count, int max) {
+    return 'Add site photos ($count/$max)';
+  }
 }

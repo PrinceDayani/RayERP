@@ -4395,6 +4395,96 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Your deletion request was cancelled.'**
   String get deleteAccountWithdrawn;
+
+  /// No description provided for @photoGallery.
+  ///
+  /// In en, this message translates to:
+  /// **'Photo gallery'**
+  String get photoGallery;
+
+  /// No description provided for @photoGalleryHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Attendance photos of the last 7 days'**
+  String get photoGalleryHint;
+
+  /// No description provided for @photoGalleryNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Photos are kept for {days} days, then deleted.'**
+  String photoGalleryNote(int days);
+
+  /// No description provided for @photoGalleryEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No attendance photos in the last {days} days.'**
+  String photoGalleryEmpty(int days);
+
+  /// No description provided for @myPhotos.
+  ///
+  /// In en, this message translates to:
+  /// **'My photos'**
+  String get myPhotos;
+
+  /// No description provided for @teamPhotos.
+  ///
+  /// In en, this message translates to:
+  /// **'Team photos'**
+  String get teamPhotos;
+
+  /// No description provided for @selectPhotos.
+  ///
+  /// In en, this message translates to:
+  /// **'Select'**
+  String get selectPhotos;
+
+  /// No description provided for @photosSelected.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} selected'**
+  String photosSelected(int count);
+
+  /// No description provided for @photoSelectLimit.
+  ///
+  /// In en, this message translates to:
+  /// **'Select up to {count} photos at a time.'**
+  String photoSelectLimit(int count);
+
+  /// No description provided for @viewTogether.
+  ///
+  /// In en, this message translates to:
+  /// **'View together'**
+  String get viewTogether;
+
+  /// No description provided for @sharePhotos.
+  ///
+  /// In en, this message translates to:
+  /// **'Share'**
+  String get sharePhotos;
+
+  /// No description provided for @preparingPhotos.
+  ///
+  /// In en, this message translates to:
+  /// **'Preparing photos...'**
+  String get preparingPhotos;
+
+  /// No description provided for @sitePhoto.
+  ///
+  /// In en, this message translates to:
+  /// **'Site photo'**
+  String get sitePhoto;
+
+  /// No description provided for @photosCount.
+  ///
+  /// In en, this message translates to:
+  /// **'Photos ({count})'**
+  String photosCount(int count);
+
+  /// No description provided for @addSitePhotos.
+  ///
+  /// In en, this message translates to:
+  /// **'Add site photos ({count}/{max})'**
+  String addSitePhotos(int count, int max);
 }
 
 class _AppLocalizationsDelegate

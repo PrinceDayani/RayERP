@@ -254,6 +254,7 @@ class OfflineQueue extends ChangeNotifier {
     var synced = 0;
     var requested = 0;
     var parked = 0;
+    var photosUploaded = false;
     final rejectedPhotos = <String>[];
     final now = DateTime.now();
     bool due(QueuedMark m) => force || m.retryAt == null || !m.retryAt!.isAfter(now);
@@ -306,6 +307,7 @@ class OfflineQueue extends ChangeNotifier {
             } else {
               await attendance.uploadPhoto(photo.path, requestId: entry.id);
             }
+            photosUploaded = true;
           }
           await _remove(entry.id);
         } on Object catch (error) {
@@ -320,6 +322,8 @@ class OfflineQueue extends ChangeNotifier {
       }
     } finally {
       _syncing = false;
+      // Open screens show the new photos.
+      if (photosUploaded) attendance.revision.value++;
     }
     return _outcome(synced, requested, parked, rejectedPhotos);
   }

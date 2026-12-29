@@ -715,5 +715,20 @@
   "deleteAccountSent": "એકાઉન્ટ કાઢી નાખવાની વિનંતી મોકલાઈ ગઈ.",
   "deleteAccountPending": "તમે {date} ના રોજ તમારું એકાઉન્ટ કાઢી નાખવાની વિનંતી કરી હતી. કામ પૂરું થાય ત્યારે અમે તમને ઈમેલ કરીશું.",
   "deleteAccountWithdraw": "મારી વિનંતી રદ કરો",
-  "deleteAccountWithdrawn": "એકાઉન્ટ કાઢી નાખવાની વિનંતી રદ થઈ."
+  "deleteAccountWithdrawn": "એકાઉન્ટ કાઢી નાખવાની વિનંતી રદ થઈ.",
+  "photoGallery": "ફોટો ગેલેરી",
+  "photoGalleryHint": "છેલ્લા 7 દિવસના હાજરીના ફોટા",
+  "photoGalleryNote": "ફોટા {days} દિવસ રાખવામાં આવે છે, પછી કાઢી નાખવામાં આવે છે.",
+  "photoGalleryEmpty": "છેલ્લા {days} દિવસમાં હાજરીનો કોઈ ફોટો નથી.",
+  "myPhotos": "મારા ફોટા",
+  "teamPhotos": "ટીમના ફોટા",
+  "selectPhotos": "પસંદ કરો",
+  "photosSelected": "{count} પસંદ કર્યા",
+  "photoSelectLimit": "એક વખતે {count} સુધી ફોટા પસંદ કરો.",
+  "viewTogether": "સાથે જુઓ",
+  "sharePhotos": "શેર કરો",
+  "preparingPhotos": "ફોટા તૈયાર થઈ રહ્યા છે...",
+  "sitePhoto": "સાઇટ ફોટો",
+  "photosCount": "ફોટા ({count})",
+  "addSitePhotos": "સાઇટ ફોટા ઉમેરો ({count}/{max})"
 }

@@ -32,6 +32,8 @@ import employeeAPI from '@/lib/api/hr/employeesAPI';
 import { getProjectsMinimal } from '@/lib/api/projectsAPI';
 import { organizationAPI } from '@/lib/api/organizationAPI';
 import AttendanceDashboard from '@/components/hr/employee/AttendanceDashboard';
+import AttendanceHistory from '@/components/hr/attendance/AttendanceHistory';
+import AttendancePhotoGallery from '@/components/hr/attendance/AttendancePhotoGallery';
 import { format } from 'date-fns';
 
 interface AttendanceRecord {
@@ -547,6 +549,8 @@ const AttendanceManagement = () => {
           <TabsList>
             <TabsTrigger value="today">Today's Attendance</TabsTrigger>
             <TabsTrigger value="records">Attendance Records</TabsTrigger>
+            <TabsTrigger value="history">History</TabsTrigger>
+            <TabsTrigger value="photos">Photos</TabsTrigger>
             <TabsTrigger value="checkin">Quick Check-in/out</TabsTrigger>
             {canReview && (
               <TabsTrigger value="pending">
@@ -621,6 +625,14 @@ const AttendanceManagement = () => {
               onCheckIn={handleCheckIn}
               onCheckOut={handleCheckOut}
             />
+          </TabsContent>
+
+          <TabsContent value="history">
+            <AttendanceHistory employees={employees} statusColor={getStatusColor} />
+          </TabsContent>
+
+          <TabsContent value="photos">
+            <AttendancePhotoGallery employees={employees} canCheck={canReview} />
           </TabsContent>
 
           <TabsContent value="checkin">

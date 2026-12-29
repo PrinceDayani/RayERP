@@ -8,6 +8,7 @@ import 'announcements_screen.dart';
 import 'incidents_screen.dart';
 import 'leave_screen.dart';
 import 'material_requests_screen.dart';
+import 'photo_gallery_screen.dart';
 import 'profile_screen.dart';
 
 String tierLabel(AppLocalizations l10n, String? tier) => switch (tier) {
@@ -91,6 +92,15 @@ class MoreScreen extends StatelessWidget {
                         : l10n.announcementsHint,
                 onTap: () => _open(context, const AnnouncementsScreen()),
               ),
+              if (role.isApprover || role.hasEmployee) ...[
+                const Divider(height: 1),
+                _Item(
+                  icon: Icons.photo_library_outlined,
+                  title: l10n.photoGallery,
+                  subtitle: l10n.photoGalleryHint,
+                  onTap: () => _open(context, PhotoGalleryScreen(canSeeTeam: role.isApprover, hasOwn: role.hasEmployee)),
+                ),
+              ],
               if (role.isApprover && role.hasEmployee) ...[
                 const Divider(height: 1),
                 _Item(

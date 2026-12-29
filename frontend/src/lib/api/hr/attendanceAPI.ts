@@ -57,6 +57,44 @@ export interface Attendance {
   updatedAt: string;
 }
 
+export type PhotoKind = 'checkin' | 'checkout';
+
+// A day in the attendance history, with what is needed to open its photos.
+export interface AttendanceHistoryRecord extends Omit<Attendance, 'employee'> {
+  employee: Attendance['employee'] | null;
+  approvalStatus: 'pending' | 'approved' | 'rejected' | 'auto-approved';
+  checkInPhoto?: string;
+  checkOutPhoto?: string;
+  sitePhotos?: { photoId: string; kind: PhotoKind; uploadedAt: string }[];
+}
+
+export interface PageInfo {
+  page: number;
+  limit: number;
+  total: number;
+  pages: number;
+}
+
+// One attendance day in the photo gallery. photoId is set on extra site photos.
+export interface PhotoGalleryDay {
+  attendanceId: string;
+  employee: Attendance['employee'] | null;
+  date: string;
+  photos: { kind: PhotoKind; photoId?: string; at: string }[];
+}
+
+// original: an untouched copy. copy: recompressed or edited since. unknown: no mark of ours.
+export type PhotoCheck =
+  | { result: 'unknown' }
+  | {
+      result: 'original' | 'copy';
+      hash: string;
+      kind: PhotoKind;
+      uploadedAt: string;
+      date?: string;
+      employee: { firstName: string; lastName: string; employeeId: string } | null;
+    };
+
 export interface AttendanceStats {
   totalDays: number;
   presentDays: number;
@@ -110,6 +148,47 @@ export const attendanceAPI = {
   getPhoto: async (id: string, kind: 'checkin' | 'checkout'): Promise<Blob> => {
     const response = await api.get(`/attendance/${id}/photo/${kind}`, { responseType: 'blob', timeout: 30000 });
     return response.data;
+  },
+
+  getHistory: async (params: {
+    startDate: string;
+    endDate: string;
+    employee?: string;
+    page: number;
+    limit: number;
+  }): Promise<{ data: AttendanceHistoryRecord[]; pagination: PageInfo }> => {
+    const response = await api.get('/attendance', { params });
+    return { data: response.data.data || [], pagination: response.data.pagination };
+  },
+
+  // Photos of the last retentionDays days the caller may see
+  getPhotoGallery: async (params: { page: number; employee?: string }): Promise<{
+    data: PhotoGalleryDay[];
+    retentionDays: number;
+    pagination: PageInfo;
+  }> => {
+    const response = await api.get('/attendance/photos', { params });
+    return response.data;
+  },
+
+  getPhotoFile: async (photo: { attendanceId: string; kind: PhotoKind; photoId?: string }, thumb = false): Promise<Blob> => {
+    const path = photo.photoId ? `site-photos/${photo.photoId}` : `photo/${photo.kind}`;
+    const response = await api.get(`/attendance/${photo.attendanceId}/${path}`, {
+      params: thumb ? { size: 'thumb' } : undefined,
+      responseType: 'blob',
+      timeout: 30000
+    });
+    return response.data;
+  },
+
+  checkPhoto: async (file: File): Promise<PhotoCheck> => {
+    const body = new FormData();
+    body.append('photo', file);
+    const response = await api.post('/attendance/photos/check', body, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      timeout: 60000
+    });
+    return unwrapResponse(response.data);
   },
 
   getStats: async (params: { employeeId?: string; month: string; year: string }): Promise<AttendanceStats> => {

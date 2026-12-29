@@ -1,9 +1,12 @@
 import { NextFunction, Request, Response } from 'express';
-import crypto from 'crypto';
 import { promises as fs } from 'fs';
 import path from 'path';
 import mongoose from 'mongoose';
 import multer from 'multer';
+import sharp from 'sharp';
+import AttendancePhotoHash from './AttendancePhotoHash';
+import { markPhoto, readMark, sha256 } from './photoMark';
+import { HAS_PHOTOS, PHOTO_RETENTION_DAYS, STORED_PHOTO, UPLOAD_ROOT, photosKeptFrom, storePhoto } from './photoStore';
 import Attendance, { IAttendance, IAttendanceLocation } from './Attendance';
 import Employee from '../employees/Employee';
 import Location from '../../organization/locations/Location';
@@ -13,6 +16,7 @@ import {
   Viewer,
   hasFlexibleHours,
   inScope,
+  isApprover,
   loadViewer,
   notifyUsers,
   reviewFilter,
@@ -49,21 +53,18 @@ const REQUEST_ID = /^[A-Za-z0-9_-]{16,64}$/;
 const EARTH_RADIUS_M = 6_371_000;
 const PHOTO_MAX_BYTES = 5 * 1024 * 1024;
 
-// Attendance photos are personal data: they live under the private uploads root (the persistent
-// volume in production), never under the statically served public/uploads, and are read back
-// only through getAttendancePhoto.
-const UPLOAD_ROOT = path.join(process.cwd(), 'uploads');
-const PHOTO_DIR = 'attendance';
-const STORED_PHOTO = /^attendance\/[a-f\d]{24}-(in|out|x)-[a-f\d]{16}\.(jpg|png|webp)$/;
 // Extra site photos a person may add to one day's attendance
 const MAX_SITE_PHOTOS = 10;
+// Attendance days per page of the photo gallery
+const PHOTO_PAGE_DAYS = 40;
+const THUMB_SIDE = 360;
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
 // The file's own bytes decide its type; the client's declared content type is not trusted.
-const PHOTO_TYPES: { ext: string; matches: (b: Buffer) => boolean }[] = [
-  { ext: 'jpg', matches: b => b.length > 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff },
-  { ext: 'png', matches: b => b.length > 8 && b.subarray(0, 8).equals(PNG_SIGNATURE) },
-  { ext: 'webp', matches: b => b.length > 12 && b.toString('ascii', 0, 4) === 'RIFF' && b.toString('ascii', 8, 12) === 'WEBP' }
+const PHOTO_TYPES: ((b: Buffer) => boolean)[] = [
+  b => b.length > 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff,
+  b => b.length > 8 && b.subarray(0, 8).equals(PNG_SIGNATURE),
+  b => b.length > 12 && b.toString('ascii', 0, 4) === 'RIFF' && b.toString('ascii', 8, 12) === 'WEBP'
 ];
 
 type Parsed<T> = { ok: true; value?: T } | { ok: false; message: string; code?: string };
@@ -700,6 +701,17 @@ export const receiveAttendancePhoto = (req: Request, res: Response, next: NextFu
   });
 };
 
+// Runs [read] on an uploaded photo; null when the file is not a photo that can be opened.
+const readUpload = async <T>(file: Buffer, read: (photo: Buffer) => Promise<T>): Promise<{ value: T } | null> => {
+  if (!PHOTO_TYPES.some(matches => matches(file))) return null;
+  try {
+    return { value: await read(file) };
+  } catch (error) {
+    logger.warn('Uploaded photo could not be read', { bytes: file.length, message: (error as Error)?.message });
+    return null;
+  }
+};
+
 // Stamped photo for the caller's own check-in or check-out, matched by the Idempotency-Key that
 // mark was sent with, so it can follow later from the phone's offline queue. A repeat is a no-op.
 export const uploadAttendancePhoto = async (req: Request, res: Response) => {
@@ -714,10 +726,6 @@ export const uploadAttendancePhoto = async (req: Request, res: Response) => {
     const file = req.file;
     if (!file) {
       return res.status(400).json({ message: 'photo file is required' });
-    }
-    const type = PHOTO_TYPES.find(t => t.matches(file.buffer));
-    if (!type) {
-      return res.status(415).json({ message: 'Photo must be a JPEG, PNG or WebP image' });
     }
 
     const own = await Employee.findOne({ user: req.user._id }).select('_id').lean();
@@ -737,10 +745,14 @@ export const uploadAttendancePhoto = async (req: Request, res: Response) => {
       return res.json({ message: 'Photo already uploaded', attendance });
     }
 
-    const stored = `${PHOTO_DIR}/${attendance._id}-${slot === 'checkInPhoto' ? 'in' : 'out'}-${crypto.randomBytes(8).toString('hex')}.${type.ext}`;
-    await fs.mkdir(path.join(UPLOAD_ROOT, PHOTO_DIR), { recursive: true });
-    await fs.writeFile(path.join(UPLOAD_ROOT, stored), file.buffer, { flag: 'wx' });
-
+    const marked = await readUpload(file.buffer, markPhoto);
+    if (!marked) return res.status(415).json({ message: 'Photo must be a JPEG, PNG or WebP image' });
+    const isCheckIn = slot === 'checkInPhoto';
+    const { stored, bytes, discard } = await storePhoto(marked.value, isCheckIn ? 'in' : 'out', {
+      attendance: attendance._id as mongoose.Types.ObjectId,
+      employee: own._id as mongoose.Types.ObjectId,
+      kind: isCheckIn ? 'checkin' : 'checkout'
+    });
     const updated = await Attendance.findOneAndUpdate(
       { _id: attendance._id, [slot]: { $exists: false } },
       { $set: { [slot]: stored } },
@@ -748,11 +760,11 @@ export const uploadAttendancePhoto = async (req: Request, res: Response) => {
     ).select('checkInPhoto checkOutPhoto');
     if (!updated) {
       // A concurrent copy of this upload got there first; keep its file.
-      await fs.unlink(path.join(UPLOAD_ROOT, stored));
+      await discard();
       return res.json({ message: 'Photo already uploaded', attendance });
     }
 
-    logger.info('Attendance photo stored', { attendanceId: String(attendance._id), slot, bytes: file.size });
+    logger.info('Attendance photo stored', { attendanceId: String(attendance._id), slot, bytes });
     res.status(201).json({ message: 'Photo uploaded', attendance: updated });
   } catch (error) {
     logger.error('Attendance photo upload error', { message: (error as Error)?.message });
@@ -775,8 +787,6 @@ export const uploadSitePhoto = async (req: Request, res: Response) => {
     }
     const file = req.file;
     if (!file) return res.status(400).json({ message: 'photo file is required' });
-    const type = PHOTO_TYPES.find(t => t.matches(file.buffer));
-    if (!type) return res.status(415).json({ message: 'Photo must be a JPEG, PNG or WebP image' });
 
     const own = await Employee.findOne({ user: req.user._id }).select('_id').lean();
     if (!own) return res.status(403).json({ message: 'Employee record not found' });
@@ -792,20 +802,25 @@ export const uploadSitePhoto = async (req: Request, res: Response) => {
       return res.status(409).json({ message: `At most ${MAX_SITE_PHOTOS} extra photos per day`, code: 'SITE_PHOTO_LIMIT' });
     }
 
-    const stored = `${PHOTO_DIR}/${attendance._id}-x-${crypto.randomBytes(8).toString('hex')}.${type.ext}`;
-    await fs.mkdir(path.join(UPLOAD_ROOT, PHOTO_DIR), { recursive: true });
-    await fs.writeFile(path.join(UPLOAD_ROOT, stored), file.buffer, { flag: 'wx' });
     const kind = attendance.checkInRequestId === markKey.value ? 'checkin' : 'checkout';
+    const marked = await readUpload(file.buffer, markPhoto);
+    if (!marked) return res.status(415).json({ message: 'Photo must be a JPEG, PNG or WebP image' });
+    const { stored, bytes, discard } = await storePhoto(marked.value, 'x', {
+      attendance: attendance._id as mongoose.Types.ObjectId,
+      employee: own._id as mongoose.Types.ObjectId,
+      kind,
+      photoId
+    });
     const updated = await Attendance.updateOne(
       { _id: attendance._id, 'sitePhotos.photoId': { $ne: photoId }, [`sitePhotos.${MAX_SITE_PHOTOS - 1}`]: { $exists: false } },
       { $push: { sitePhotos: { photoId, path: stored, kind, uploadedAt: new Date() } } }
     );
     if (updated.modifiedCount === 0) {
       // A concurrent copy got there first, or the day filled up meanwhile; keep nothing of ours.
-      await fs.unlink(path.join(UPLOAD_ROOT, stored));
+      await discard();
       return res.json({ message: 'Photo already uploaded' });
     }
-    logger.info('Attendance site photo stored', { attendanceId: String(attendance._id), kind, bytes: file.size });
+    logger.info('Attendance site photo stored', { attendanceId: String(attendance._id), kind, bytes });
     res.status(201).json({ message: 'Photo uploaded' });
   } catch (error) {
     logger.error('Attendance site photo upload error', { message: (error as Error)?.message });
@@ -813,27 +828,56 @@ export const uploadSitePhoto = async (req: Request, res: Response) => {
   }
 };
 
-// Approvers view an extra site photo of someone in their scope.
+// Whose attendance photos the caller may see: their own, and their team's when they approve attendance.
+const photoScopeOf = async (req: Request): Promise<Scope> => {
+  const viewer = await loadViewer(String(req.user._id));
+  const scope = await scopeFor(viewer);
+  if (await isApprover(viewer)) return scope;
+  return { all: false, employeeIds: scope.selfEmployeeId ? [scope.selfEmployeeId] : [], selfEmployeeId: scope.selfEmployeeId };
+};
+
+// Sends a stored photo; ?size=thumb sends a small copy for galleries.
+const sendPhoto = async (req: Request, res: Response, stored: string | undefined) => {
+  if (!stored || !STORED_PHOTO.test(stored)) return res.status(404).json({ message: 'Photo not found' });
+  const headers = { 'Cache-Control': 'private, no-store' };
+  if (req.query.size === 'thumb') {
+    let photo: Buffer;
+    try {
+      photo = await fs.readFile(path.join(UPLOAD_ROOT, stored));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+      return res.status(404).json({ message: 'Photo not found' });
+    }
+    const thumb = await sharp(photo, { failOn: 'none' })
+      .resize({ width: THUMB_SIDE, height: THUMB_SIDE, fit: 'inside', withoutEnlargement: true })
+      .jpeg({ quality: 72 })
+      .toBuffer();
+    return res.set(headers).type('jpeg').send(thumb);
+  }
+  res.sendFile(stored, { root: UPLOAD_ROOT, headers }, error => {
+    if (!error) return;
+    logger.warn('Attendance photo could not be sent', { code: (error as NodeJS.ErrnoException).code });
+    if (!res.headersSent) res.status(404).json({ message: 'Photo not found' });
+  });
+};
+
+// An extra site photo of the caller or of someone they approve.
 export const getSitePhoto = async (req: Request, res: Response) => {
   try {
     const { id, photoId } = req.params;
     if (!OBJECT_ID.test(id) || !REQUEST_ID.test(photoId)) return res.status(404).json({ message: 'Photo not found' });
     const attendance = await Attendance.findById(id).select('employee sitePhotos').lean();
-    if (!attendance || !inScope(await scopeOf(req), attendance.employee)) {
+    if (!attendance || !inScope(await photoScopeOf(req), attendance.employee)) {
       return res.status(404).json({ message: 'Photo not found' });
     }
-    const stored = (attendance.sitePhotos || []).find(p => p.photoId === photoId)?.path;
-    if (!stored || !STORED_PHOTO.test(stored)) return res.status(404).json({ message: 'Photo not found' });
-    res.sendFile(stored, { root: UPLOAD_ROOT, headers: { 'Cache-Control': 'private, no-store' } }, error => {
-      if (error && !res.headersSent) res.status(404).json({ message: 'Photo not found' });
-    });
+    await sendPhoto(req, res, (attendance.sitePhotos || []).find(p => p.photoId === photoId)?.path);
   } catch (error) {
     logger.error('Attendance site photo read error', { message: (error as Error)?.message });
     res.status(500).json({ message: 'Error reading photo' });
   }
 };
 
-// Approvers view a check-in (kind=checkin) or check-out (kind=checkout) photo of someone in their scope.
+// The check-in (kind=checkin) or check-out (kind=checkout) photo of the caller or of someone they approve.
 export const getAttendancePhoto = async (req: Request, res: Response) => {
   try {
     const { id, kind } = req.params;
@@ -842,21 +886,100 @@ export const getAttendancePhoto = async (req: Request, res: Response) => {
     }
     const attendance = await Attendance.findById(id).select('employee checkInPhoto checkOutPhoto').lean();
     // Out-of-scope records answer 404 too, so ids of other people's records are not confirmed.
-    if (!attendance || !inScope(await scopeOf(req), attendance.employee)) {
+    if (!attendance || !inScope(await photoScopeOf(req), attendance.employee)) {
       return res.status(404).json({ message: 'Photo not found' });
     }
-    const stored = kind === 'checkin' ? attendance.checkInPhoto : attendance.checkOutPhoto;
-    if (!stored || !STORED_PHOTO.test(stored)) {
-      return res.status(404).json({ message: 'Photo not found' });
-    }
-    res.sendFile(stored, { root: UPLOAD_ROOT, headers: { 'Cache-Control': 'private, no-store' } }, error => {
-      if (!error) return;
-      logger.warn('Attendance photo could not be sent', { attendanceId: id, kind, code: (error as NodeJS.ErrnoException).code });
-      if (!res.headersSent) res.status(404).json({ message: 'Photo not found' });
-    });
+    await sendPhoto(req, res, kind === 'checkin' ? attendance.checkInPhoto : attendance.checkOutPhoto);
   } catch (error) {
     logger.error('Attendance photo read error', { message: (error as Error)?.message });
     res.status(500).json({ message: 'Error reading photo' });
+  }
+};
+
+// The gallery: every photo of the kept days the caller may see, newest day first. ?employee= limits
+// it to one person, ?mine=true to the caller.
+export const getPhotoGallery = async (req: Request, res: Response) => {
+  try {
+    const page = Math.max(1, Number.parseInt(String(req.query.page ?? '1'), 10) || 1);
+    const scope = await photoScopeOf(req);
+    let employee = req.query.employee;
+    if (req.query.mine === 'true') {
+      if (!scope.selfEmployeeId) return res.status(403).json({ success: false, message: 'Employee record not found' });
+      employee = scope.selfEmployeeId;
+    }
+    const employeeFilter = employeeFilterFor(scope, employee);
+    if (employeeFilter.ok === false) {
+      return res.status(employeeFilter.status).json({ success: false, message: employeeFilter.message });
+    }
+    const filter = { date: { $gte: photosKeptFrom() }, ...employeeFilter.filter, ...HAS_PHOTOS };
+    const [records, total] = await Promise.all([
+      Attendance.find(filter)
+        .select('employee date checkIn checkOut checkInPhoto checkOutPhoto sitePhotos')
+        .populate('employee', 'firstName lastName employeeId')
+        .sort({ date: -1, _id: -1 })
+        .skip((page - 1) * PHOTO_PAGE_DAYS)
+        .limit(PHOTO_PAGE_DAYS)
+        .lean(),
+      Attendance.countDocuments(filter)
+    ]);
+
+    const data = records.map(record => ({
+      attendanceId: record._id,
+      employee: record.employee,
+      date: record.date,
+      photos: [
+        ...(record.checkInPhoto ? [{ kind: 'checkin', at: record.checkIn }] : []),
+        ...(record.sitePhotos || []).map(p => ({ kind: p.kind, photoId: p.photoId, at: p.uploadedAt })),
+        ...(record.checkOutPhoto ? [{ kind: 'checkout', at: record.checkOut }] : [])
+      ]
+    }));
+    res.json({
+      success: true,
+      data,
+      retentionDays: PHOTO_RETENTION_DAYS,
+      pagination: { page, limit: PHOTO_PAGE_DAYS, total, pages: Math.ceil(total / PHOTO_PAGE_DAYS) }
+    });
+  } catch (error) {
+    logger.error('Attendance photo gallery error', { message: (error as Error)?.message });
+    res.status(500).json({ success: false, message: 'Error fetching photos' });
+  }
+};
+
+// Reads the hash out of a photo someone sent and says whose it is: 'original' for an untouched copy,
+// 'copy' for one that was recompressed or edited, 'unknown' when it carries no mark of ours.
+export const checkPhoto = async (req: Request, res: Response) => {
+  try {
+    const file = req.file;
+    if (!file) return res.status(400).json({ success: false, message: 'photo file is required' });
+    const read = await readUpload(file.buffer, readMark);
+    if (!read) {
+      return res.status(415).json({ success: false, message: 'Photo must be a JPEG, PNG or WebP image' });
+    }
+    const mark = read.value;
+    const untouched = await AttendancePhotoHash.findOne({ fileHash: sha256(file.buffer) }).lean();
+    const found = untouched ?? (mark ? await AttendancePhotoHash.findOne({ mark }).lean() : null);
+    // Someone else's team: say no more than for an unmarked photo.
+    if (!found || !inScope(await photoScopeOf(req), found.employee)) {
+      return res.json({ success: true, data: { result: 'unknown' } });
+    }
+    const [employee, attendance] = await Promise.all([
+      Employee.findById(found.employee).select('firstName lastName employeeId').lean(),
+      Attendance.findById(found.attendance).select('date').lean()
+    ]);
+    res.json({
+      success: true,
+      data: {
+        result: untouched ? 'original' : 'copy',
+        hash: found.hash,
+        kind: found.kind,
+        uploadedAt: found.createdAt,
+        date: attendance?.date,
+        employee
+      }
+    });
+  } catch (error) {
+    logger.error('Attendance photo check error', { message: (error as Error)?.message });
+    res.status(500).json({ success: false, message: 'Error checking photo' });
   }
 };
 

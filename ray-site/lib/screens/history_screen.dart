@@ -14,6 +14,7 @@ import '../utils/errors.dart';
 import '../widgets/attendance_widgets.dart';
 import '../widgets/month_calendar.dart';
 import '../widgets/ui.dart';
+import 'photo_gallery_screen.dart';
 import 'request_screen.dart';
 
 class HistoryScreen extends StatefulWidget {
@@ -150,6 +151,26 @@ class _HistoryScreenState extends State<HistoryScreen> {
     }
   }
 
+  /// A day's details, with its photos while the server still keeps them.
+  Widget _dayDetails(AttendanceRecord record) {
+    final photos = record.photos(_scope.session.user!.name);
+    if (photos.isEmpty) return RecordDetails(record: record);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        RecordDetails(record: record),
+        const SizedBox(height: 8),
+        OutlinedButton.icon(
+          onPressed: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(builder: (_) => PhotoViewerScreen(photos: photos, title: formatDay(record.day))),
+          ),
+          icon: const Icon(Icons.photo_library_outlined, size: 18),
+          label: Text(context.l10n.photosCount(photos.length)),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -201,6 +222,13 @@ class _HistoryScreenState extends State<HistoryScreen> {
                   tooltip: l10n.nextMonth,
                   onPressed: _isCurrentMonth ? null : () => _goTo(_page + 1),
                   icon: const Icon(Icons.chevron_right),
+                ),
+                IconButton(
+                  tooltip: l10n.photoGallery,
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(builder: (_) => const PhotoGalleryScreen()),
+                  ),
+                  icon: const Icon(Icons.photo_library_outlined),
                 ),
                 IconButton(tooltip: l10n.exportMonth, onPressed: _export, icon: const Icon(Icons.ios_share)),
               ],
@@ -263,7 +291,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
                   child: Padding(
                     padding: const EdgeInsets.all(16),
                     child: selectedRecord != null
-                        ? RecordDetails(record: selectedRecord)
+                        ? _dayDetails(selectedRecord)
                         : selectedLeave != null
                             ? Row(
                                 children: [
@@ -305,7 +333,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
                                 ),
                               ),
                               const SizedBox(width: 12),
-                              Expanded(child: RecordDetails(record: record)),
+                              Expanded(child: _dayDetails(record)),
                             ],
                           ),
                         ),

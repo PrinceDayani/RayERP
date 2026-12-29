@@ -2518,4 +2518,61 @@ class AppLocalizationsHi extends AppLocalizations {
 
   @override
   String get deleteAccountWithdrawn => 'खाता हटाने का अनुरोध रद्द हो गया।';
+
+  @override
+  String get photoGallery => 'फ़ोटो गैलरी';
+
+  @override
+  String get photoGalleryHint => 'पिछले 7 दिनों की हाज़िरी की फ़ोटो';
+
+  @override
+  String photoGalleryNote(int days) {
+    return 'फ़ोटो $days दिन रखी जाती हैं, फिर हटा दी जाती हैं।';
+  }
+
+  @override
+  String photoGalleryEmpty(int days) {
+    return 'पिछले $days दिनों में हाज़िरी की कोई फ़ोटो नहीं।';
+  }
+
+  @override
+  String get myPhotos => 'मेरी फ़ोटो';
+
+  @override
+  String get teamPhotos => 'टीम की फ़ोटो';
+
+  @override
+  String get selectPhotos => 'चुनें';
+
+  @override
+  String photosSelected(int count) {
+    return '$count चुनी गईं';
+  }
+
+  @override
+  String photoSelectLimit(int count) {
+    return 'एक बार में $count तक फ़ोटो चुनें।';
+  }
+
+  @override
+  String get viewTogether => 'साथ में देखें';
+
+  @override
+  String get sharePhotos => 'शेयर करें';
+
+  @override
+  String get preparingPhotos => 'फ़ोटो तैयार हो रही हैं...';
+
+  @override
+  String get sitePhoto => 'साइट फ़ोटो';
+
+  @override
+  String photosCount(int count) {
+    return 'फ़ोटो ($count)';
+  }
+
+  @override
+  String addSitePhotos(int count, int max) {
+    return 'साइट फ़ोटो जोड़ें ($count/$max)';
+  }
 }

@@ -42,8 +42,8 @@ class _TodayScreenState extends State<TodayScreen> {
   /// Longest shift a check-out may close: a night shift's check-in stays open past midnight.
   static const _maxShift = Duration(hours: 16);
 
-  /// Extra site photos per check-in/out (the server keeps at most 10 a day).
-  static const _maxSitePhotos = 5;
+  /// Extra site photos per day; the server refuses more.
+  static const _maxSitePhotos = 10;
 
   late final AppScope _scope = AppScope.of(context);
   MyAttendance? _data;
@@ -382,7 +382,6 @@ class _TodayScreenState extends State<TodayScreen> {
     final l10n = context.l10n;
     final user = _scope.session.user!;
     final kind = mark.kind;
-    _sitePhotosAdded = 0;
     _setStep(kind == MarkKind.checkIn ? l10n.stepCheckingIn : l10n.stepCheckingOut);
 
     DateTime at;
@@ -448,46 +447,113 @@ class _TodayScreenState extends State<TodayScreen> {
           details: details,
           title: kind == MarkKind.checkIn ? l10n.checkedInTitle : l10n.checkedOutTitle,
           prompt: l10n.sharePromptAttendance,
-          onAddMore: () => _addSitePhoto(mark, details),
+          onAddMore: () async {
+            try {
+              await _takeSitePhotos(
+                markId: mark.id,
+                markKind: mark.kind,
+                stamp: details.kind,
+                location: mark.location,
+                offline: details.offline,
+              );
+            } on Object catch (e) {
+              AppScope.showMessage(describeError(l10n, e));
+            }
+          },
         ),
       ),
     );
   }
 
-  /// Extra site photos taken after a check-in/out, stamped like the first one and queued to upload
-  /// with that mark.
-  int _sitePhotosAdded = 0;
+  /// The check-in/out new site photos belong to: the latest one of the open day that this app sent.
+  /// Null when there is none, e.g. a day someone marked from the office.
+  ({String id, MarkKind kind})? get _photoMark {
+    for (final kind in [MarkKind.checkOut, MarkKind.checkIn]) {
+      final queued = _queued(kind);
+      if (queued != null && !queued.needsAction) return (id: queued.id, kind: kind);
+      final sent = kind == MarkKind.checkOut ? _record?.checkOutRequestId : _record?.checkInRequestId;
+      if (sent != null) return (id: sent, kind: kind);
+    }
+    return null;
+  }
 
-  Future<void> _addSitePhoto(QueuedMark mark, GeoStampDetails firstPhoto) async {
+  /// Extra photos of the day [markId] belongs to: on the server plus still waiting to upload.
+  int _sitePhotoCount(String markId) {
+    final record = _record;
+    final marks = {
+      markId,
+      for (final kind in MarkKind.values) ?_queued(kind)?.id,
+      ?record?.checkInRequestId,
+      ?record?.checkOutRequestId,
+    };
+    final uploaded = record?.sitePhotos.map((photo) => photo.id).toSet() ?? const <String>{};
+    final waiting = _scope.offlineQueue.items.where((m) => marks.contains(m.extraOf) && !uploaded.contains(m.id));
+    return uploaded.length + waiting.length;
+  }
+
+  /// Opens the camera again after every photo until the user closes it or the day is full. Each
+  /// photo is stamped and queued to upload with the check-in/out [markId].
+  Future<void> _takeSitePhotos({
+    required String markId,
+    required MarkKind markKind,
+    required StampKind stamp,
+    required AttendanceLocation location,
+    required bool offline,
+  }) async {
     final l10n = context.l10n;
-    if (_sitePhotosAdded >= _maxSitePhotos) {
-      AppScope.showMessage(l10n.sitePhotoLimit(_maxSitePhotos));
-      return;
-    }
+    final personName = _scope.session.user!.name;
+    var added = 0;
     try {
-      final shot = await ImagePicker().pickImage(
-        source: ImageSource.camera,
-        maxWidth: 1600,
-        maxHeight: 1600,
-        imageQuality: 90,
-        requestFullMetadata: false,
-      );
-      if (shot == null) return;
-      final details = GeoStampDetails(
-        kind: firstPhoto.kind,
-        personName: firstPhoto.personName,
-        at: DateTime.now(),
-        location: firstPhoto.location,
-        offline: firstPhoto.offline,
-      );
-      final bytes = await GeoStamp.renderForUpload(await shot.readAsBytes(), details);
-      await _scope.offlineQueue.addExtraPhoto(mark, bytes);
-      _sitePhotosAdded++;
-      unawaited(widget.onSyncRequested());
-      AppScope.showMessage(l10n.extraPhotosAdded(_sitePhotosAdded));
-    } on Object catch (e) {
-      AppScope.showMessage(describeError(l10n, e));
+      while (true) {
+        if (_sitePhotoCount(markId) >= _maxSitePhotos) {
+          AppScope.showMessage(l10n.sitePhotoLimit(_maxSitePhotos));
+          return;
+        }
+        final shot = await ImagePicker().pickImage(
+          source: ImageSource.camera,
+          maxWidth: 1600,
+          maxHeight: 1600,
+          imageQuality: 90,
+          requestFullMetadata: false,
+        );
+        if (shot == null) break;
+        final details = GeoStampDetails(
+          kind: stamp,
+          personName: personName,
+          at: DateTime.now(),
+          location: location,
+          offline: offline,
+        );
+        final bytes = await GeoStamp.renderForUpload(await shot.readAsBytes(), details);
+        await _scope.offlineQueue.addExtraPhoto(
+          QueuedMark(id: markId, kind: markKind, capturedAt: details.at, location: location),
+          bytes,
+        );
+        added++;
+        if (!mounted) break;
+      }
+      if (added > 0) AppScope.showMessage(l10n.extraPhotosAdded(added));
+    } finally {
+      if (added > 0) unawaited(widget.onSyncRequested());
     }
+  }
+
+  Future<void> _addSitePhotos() async {
+    final mark = _photoMark;
+    if (mark == null) return;
+    await _run(() async {
+      _setStep(context.l10n.stepGps);
+      final location = await _scope.location.capture();
+      if (!mounted) return;
+      _setStep(context.l10n.stepCamera);
+      await _takeSitePhotos(
+        markId: mark.id,
+        markKind: mark.kind,
+        stamp: StampKind.sitePhoto,
+        location: location,
+        offline: _data == null,
+      );
+    });
   }
 
   /// Finishes a check-in/out that Android interrupted by closing the app while the camera was open.
@@ -827,6 +893,17 @@ class _TodayScreenState extends State<TodayScreen> {
             icon: const Icon(Icons.logout),
             label: Text(l10n.checkOutOptional),
             onPressed: () => _mark(MarkKind.checkOut),
+          ),
+        ),
+      ],
+      if (_photoMark case final mark?) ...[
+        const SizedBox(height: 8),
+        SizedBox(
+          width: double.infinity,
+          child: TextButton.icon(
+            icon: const Icon(Icons.add_a_photo_outlined),
+            label: Text(l10n.addSitePhotos(_sitePhotoCount(mark.id), _maxSitePhotos)),
+            onPressed: _addSitePhotos,
           ),
         ),
       ],

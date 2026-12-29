@@ -13,6 +13,8 @@ import {
   uploadSitePhoto,
   getSitePhoto,
   getAttendancePhoto,
+  getPhotoGallery,
+  checkPhoto,
   getAttendanceStats,
   getTodayStats,
   requestAttendance,
@@ -50,10 +52,14 @@ router.get('/me', getMyAttendance);
 router.get('/pending', requireManagerPermission('attendance.edit'), getPendingAttendance);
 // Today's check-ins (with locations) and active employees not yet marked, for supervisors
 router.get('/team-today', requireManagerPermission('attendance.edit'), getTeamToday);
-// Check-in / check-out photo (kind = checkin | checkout) of someone in the approver's scope
-router.get('/:id/photo/:kind', requireManagerPermission('attendance.edit'), getAttendancePhoto);
-// Extra site photo of someone in the approver's scope
-router.get('/:id/site-photos/:photoId', requireManagerPermission('attendance.edit'), getSitePhoto);
+// Photos of the last 7 days: the caller's own, plus their team's for approvers (?page=, ?employee=, ?mine=true)
+router.get('/photos', getPhotoGallery);
+// Whose photo this is and whether it was altered, from its hidden hash (multipart field 'photo')
+router.post('/photos/check', requireManagerPermission('attendance.edit'), photoUploadLimiter, receiveAttendancePhoto, checkPhoto);
+// Check-in / check-out photo (kind = checkin | checkout), own or in the approver's scope; ?size=thumb for a small copy
+router.get('/:id/photo/:kind', getAttendancePhoto);
+// Extra site photo, own or in the approver's scope; ?size=thumb for a small copy
+router.get('/:id/site-photos/:photoId', getSitePhoto);
 router.get('/:id', requirePermission('attendance.view'), getAttendanceById);
 
 // Mark/Request attendance - employees can request attendance (needs approval)

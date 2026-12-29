@@ -14,7 +14,7 @@ import 'package:path_provider/path_provider.dart';
 import '../config/theme.dart';
 import '../models/attendance_record.dart';
 
-enum StampKind { checkIn, checkOut, siteReport, safety }
+enum StampKind { checkIn, checkOut, sitePhoto, siteReport, safety }
 
 /// What gets burned into the photo (under the brand logo) and sent as the WhatsApp caption. WhatsApp strips EXIF,
 /// so the geotag has to live in the pixels to survive sharing. Stamp text stays in English (and
@@ -53,6 +53,7 @@ class GeoStampDetails {
   String get label => switch (kind) {
         StampKind.checkIn => 'CHECK IN',
         StampKind.checkOut => 'CHECK OUT',
+        StampKind.sitePhoto => 'SITE PHOTO',
         StampKind.siteReport => 'SITE REPORT',
         StampKind.safety => 'SAFETY REPORT',
       };
