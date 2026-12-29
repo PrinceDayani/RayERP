@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from "react";
 import Image from "next/image";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useAuth } from "@/contexts/AuthContext";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
@@ -392,6 +393,11 @@ const Login = () => {
           <div className="mt-8 text-center" style={{ animation: 'auth-fade-in-up 0.5s ease-out 0.5s both' }}>
             <p className="text-muted-foreground text-xs">
               © {new Date().getFullYear()} RayERP. All rights reserved.
+            </p>
+            <p className="mt-2 flex justify-center gap-4 text-xs text-muted-foreground">
+              <Link href="/privacy" className="hover:underline">Privacy Policy</Link>
+              <Link href="/terms" className="hover:underline">Terms of Use</Link>
+              <Link href="/support" className="hover:underline">Support</Link>
             </p>
           </div>
         </div>
