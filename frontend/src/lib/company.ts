@@ -10,4 +10,4 @@ export const COMPANY = {
 } as const;
 
 /** Builds and maintains the software for the company. */
-export const TECHNOLOGY_PROVIDER = 'Kaizenith Technologies Pvt Ltd';
+export const TECHNOLOGY_PROVIDER = 'Kaizenith Technologies';
