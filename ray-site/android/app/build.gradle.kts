@@ -49,6 +49,10 @@ android {
         }
     }
 
+    if (System.getenv("RAY_SITE_STORE") == "play") {
+        sourceSets.getByName("release").manifest.srcFile("src/play/AndroidManifest.xml")
+    }
+
     buildTypes {
         release {
             // No fallback to the debug key: without android/key.properties the release build fails,

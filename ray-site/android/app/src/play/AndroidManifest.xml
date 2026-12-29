@@ -1,0 +1,9 @@
+<!-- Added to builds made with RAY_SITE_STORE=play. Google Play does its own updates and does not
+     allow an app to install them itself, so the in-app updater is left out. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" tools:node="remove"/>
+    <application>
+        <provider android:name=".UpdateFileProvider" android:authorities="${applicationId}.updates" tools:node="remove"/>
+    </application>
+</manifest>

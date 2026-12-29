@@ -64,6 +64,8 @@ class UpdateService {
     _lastCheck = now;
 
     final info = await _channel.invokeMapMethod<String, Object?>('info');
+    // Google Play updates its own copies of the app
+    if (info?['selfUpdate'] == false) return null;
     final current = (info?['build'] as num?)?.toInt() ?? 0;
     final abi = info?['abi'] as String?;
     final reply = await _api.get('/app-releases/ray-site/latest', query: {'abi': ?abi});

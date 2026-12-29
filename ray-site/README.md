@@ -88,6 +88,16 @@ Push notifications use the same `firebase_options.json` (all four values; no `go
 
 Bump `version` in `pubspec.yaml` (the `+N` build number) for every APK you hand out, or Android refuses the update.
 
+## Release on Google Play
+
+Play does not allow an app to install its own updates, so the Play build leaves the in-app updater out. Build the bundle with a build number that no other Android release has used:
+
+```bash
+RAY_SITE_STORE=play shorebird release android --build-number=<n>     # build/app/outputs/bundle/release/app-release.aab
+```
+
+When Play Console sets up app signing, upload the existing `ray-site-release.jks` key instead of letting Google create one. Otherwise phones with the APK cannot switch to the Play version without uninstalling. Dart-only patches go to each release separately: `shorebird patch android --release-version=<x.y.z+n>`.
+
 ## Release iOS
 
 `.github/workflows/ios-release.yml` builds the signed app on a Mac runner and uploads it to App Store Connect, where it appears in TestFlight. Start it from GitHub > Actions > "Ray Site iOS release" > Run workflow, on `main`. Raise `version` in `pubspec.yaml` first: App Store Connect refuses a build number it already has. Submitting a build for review is done in App Store Connect.

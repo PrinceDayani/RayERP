@@ -1,7 +1,9 @@
 package com.kaizenith.ray_site
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
@@ -22,7 +24,13 @@ class MainActivity : FlutterActivity() {
         }
         MethodChannel(messenger, "ray_site/update").setMethodCallHandler { call, result ->
             when (call.method) {
-                "info" -> result.success(mapOf("build" to versionCode(), "abi" to Build.SUPPORTED_ABIS.firstOrNull()))
+                "info" -> result.success(
+                    mapOf(
+                        "build" to versionCode(),
+                        "abi" to Build.SUPPORTED_ABIS.firstOrNull(),
+                        "selfUpdate" to canSelfUpdate(),
+                    ),
+                )
                 "canInstall" -> result.success(canInstall())
                 "install" -> install(call, result)
                 else -> result.notImplemented()
@@ -43,6 +51,12 @@ class MainActivity : FlutterActivity() {
         val info = packageManager.getPackageInfo(packageName, 0)
         @Suppress("DEPRECATION")
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.longVersionCode else info.versionCode.toLong()
+    }
+
+    // The Google Play build leaves this permission out, because Play does the updating there.
+    private fun canSelfUpdate(): Boolean {
+        val info = packageManager.getPackageInfo(packageName, PackageManager.GET_PERMISSIONS)
+        return info.requestedPermissions?.contains(Manifest.permission.REQUEST_INSTALL_PACKAGES) == true
     }
 
     // Android 8+ asks the person once to let this app install updates; this opens that setting.
