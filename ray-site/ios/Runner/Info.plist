@@ -24,6 +24,8 @@
 	<string>????</string>
 	<key>CFBundleVersion</key>
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>UIApplicationSceneManifest</key>
@@ -70,6 +72,8 @@
 	<string>Ray Site records your location when you check in or check out.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Ray Site takes a site photo or selfie as proof of attendance.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Ray Site uses only the photos you take in the app. It does not read your photo library.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>Lets you save your stamped attendance photo to Photos.</string>
 </dict>

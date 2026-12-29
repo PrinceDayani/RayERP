@@ -20,7 +20,7 @@ Nobody approves their own attendance, leave, material request or incident. Emplo
 
 | Feature | Notes |
 | --- | --- |
-| Sign in | Email + password. New staff tap "First time? Join Ray Site": the shared joining login (from HR), then find their own name (3+ letters; only the phone's last 4 digits are shown), set their own email and password, and wait for their reporting authority to approve. An account works only on the phone it joined from, and a phone holds one account; the team leader can reset it. Phone + SMS sign-in is built but turned off (`phoneLoginEnabled`, backend `PHONE_LOGIN_ENABLED`). |
+| Sign in | Email + password. New staff tap "First time? Join Ray Site": the shared joining login (from HR), then find their own name (3+ letters; only the phone's last 4 digits are shown), set their own email and password, and wait for their reporting authority to approve. An account works only on the phone it joined from, and a phone holds one account; the team leader can reset it, and an administrator can let one account use any phone (web: User Management > user details > Allow Any Phone), meant for the App Store review login. Phone + SMS sign-in is built but turned off (`phoneLoginEnabled`, backend `PHONE_LOGIN_ENABLED`). |
 | Check in / out | Best GPS fix within 20 s (rejected above ±150 m or on approximate location; a weak signal offers a manual request instead), optional project for the day's man-hours, site photo or selfie stamped on-device with the RAY logo. The stamped photo uploads to the ERP with the mark (JPEG, through the offline queue) and up to 5 more site photos can be added; the WhatsApp share stays an extra. If Android closes the app while the camera is open, the next launch finishes the mark. Night shifts can check out after midnight. |
 | Offline mode | With no connection, or a server error, the mark is queued on the phone (per user) with its capture time and synced on launch, resume, pull-to-refresh or "Sync now"; marks go in order and photos never hold them back. The server accepts phone time only within 24 h: older marks are sent as a manual attendance request automatically, and any other refusal shows on Today with "Send as request" or "Discard". |
 | Timesheet | Two parts. Hours: hours per project (and task) each day, submitted weekly and approved by the team leader; leaders see their team's weeks in Team > Work hours. Attendance: swipeable month calendar with holidays and weekly offs, month summary (hours, present, half day, leave, absent) and manual attendance request. |
@@ -34,6 +34,7 @@ Nobody approves their own attendance, leave, material request or incident. Emplo
 | Reminders | Local notifications: "still checked in?" 9 h after your own check-in; optional check-in reminder on working days only (skips weekly offs, holidays and approved leave). |
 | Team (leaders, management) | Dashboard, today board (who is in, on leave or off; mark or correct a member's attendance with a reason; reset a member's phone), month attendance grid, work hours, site reports feed. |
 | Approvals | One hub for attendance (with check-in and site photos), timesheets, leave, materials, safety and new joiners, scoped by the hierarchy, with bulk approve and pending counts. |
+| Delete my account | Profile & settings: asks for the account to be deleted (password needed) and can be cancelled until it is done. Someone with `users.delete` carries it out on the web (User Management > Pending Approval): sign-in details, phone link and sessions are erased; employment, pay, attendance and project records stay. |
 | Language | English, हिन्दी, ગુજરાતી or phone language (Profile & settings). Stamps, captions and reports stay in English. |
 
 ## Run
@@ -87,6 +88,21 @@ Push notifications use the same `firebase_options.json` (all four values; no `go
 
 Bump `version` in `pubspec.yaml` (the `+N` build number) for every APK you hand out, or Android refuses the update.
 
+## Release iOS
+
+`.github/workflows/ios-release.yml` builds the signed app on a Mac runner and uploads it to App Store Connect, where it appears in TestFlight. Start it from GitHub > Actions > "Ray Site iOS release" > Run workflow, on `main`. Raise `version` in `pubspec.yaml` first: App Store Connect refuses a build number it already has. Submitting a build for review is done in App Store Connect.
+
+Repository secrets it needs:
+
+| Secret | Value |
+| --- | --- |
+| `IOS_CERTIFICATE_P12_BASE64`, `IOS_CERTIFICATE_PASSWORD` | Apple Distribution certificate with its private key, and the password of that file |
+| `IOS_PROVISIONING_PROFILE_BASE64` | App Store profile for `com.kaizenith.raySite` |
+| `APP_STORE_CONNECT_API_KEY_P8_BASE64`, `APP_STORE_CONNECT_KEY_ID`, `APP_STORE_CONNECT_ISSUER_ID` | App Store Connect API key |
+| `SHOREBIRD_TOKEN` | API key from the Shorebird console |
+
+The certificate and profile expire after a year. The iOS app does not use the in-app APK update; App Store releases replace it.
+
 ## Updates
 
 Phones update without anyone handing out an APK, and nothing is forced:
@@ -102,6 +118,7 @@ Both need `shorebird login` once. Publishing also needs `publishToken` in `andro
 | --- | --- |
 | `POST /auth/login`, `POST /auth/refresh`, `POST /auth/logout` | Session (refresh token sent as the `refreshToken` cookie) |
 | `POST /auth/join/start`, `GET /auth/join/people?q`, `POST /auth/join/claim` | Joining: shared joining login, find your name, set your own login (`X-Device-Id` on every request locks the account to the phone; it comes from ANDROID_ID, so reinstalling the app keeps it) |
+| `GET/POST/DELETE /auth/account-deletion/me` | Ask for the account to be deleted (`{ password }`), see or cancel the request |
 | `GET /csrf/token`, `PUT /auth/change-password` | Change password |
 | `GET /attendance/me?startDate&endDate` | Own records with locations, plus the server's attendance day |
 | `POST /attendance/checkin`, `POST /attendance/checkout` | `{ location, capturedAt? }`; employee resolved from the session |
@@ -129,7 +146,7 @@ The employee's department needs `attendance.mark` (check-in, requests), `leaves.
 ## Permissions
 
 - Android: `INTERNET`, `ACCESS_FINE_LOCATION`, `ACCESS_COARSE_LOCATION`, `RECEIVE_BOOT_COMPLETED` (restore reminders after reboot), `REQUEST_INSTALL_PACKAGES` (hand a downloaded update to the installer), `POST_NOTIFICATIONS` (from the notifications plugin). The camera opens through the system camera app, so no `CAMERA` permission.
-- iOS: `NSLocationWhenInUseUsageDescription`, `NSCameraUsageDescription`, `NSPhotoLibraryAddUsageDescription`.
+- iOS: `NSLocationWhenInUseUsageDescription`, `NSCameraUsageDescription`, `NSPhotoLibraryAddUsageDescription`, `NSPhotoLibraryUsageDescription` (required because the camera plugin links the photo library; the app does not read it).
 
 ## Translations
 

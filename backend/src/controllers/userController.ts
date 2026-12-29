@@ -34,6 +34,7 @@ export const getAllUsers = async (req: Request, res: Response) => {
         avatarUrl: (employee as any)?.avatarUrl,
         status: user.status || 'active',
         lastLogin: user.lastLogin || 'Never',
+        deviceLockExempt: user.deviceLockExempt === true,
         createdAt: user.createdAt
       };
     }));

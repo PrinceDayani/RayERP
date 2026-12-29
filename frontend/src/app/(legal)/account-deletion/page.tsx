@@ -21,6 +21,13 @@ export default function AccountDeletionPage() {
       }
     >
       <Section id="request" title="How to ask">
+        <p>
+          <strong>In the Ray Site app:</strong> open Profile &amp; settings, tap &ldquo;Delete my account&rdquo;, enter your
+          password and send the request. You can cancel it there until it is carried out. We email you when it is done.
+        </p>
+        <p>
+          <strong>If you can&rsquo;t sign in:</strong>
+        </p>
         <ol>
           <li>
             Email <EmailLink subject={SUBJECT} /> with the subject &ldquo;{SUBJECT}&rdquo;, from the email address you sign

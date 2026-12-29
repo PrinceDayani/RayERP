@@ -1,5 +1,6 @@
 import authRoutes from "./auth.routes";
 import { joinRoutes, deviceRoutes } from '../modules/joining/joiningRoutes';
+import accountDeletionRoutes from '../modules/accountDeletion/accountDeletionRoutes';
 import userRoutes from "./user.routes";
 import sessionRoutes from "./session.routes";
 import employeeRoutes from "../modules/hr/employees/employeeRoutes";
@@ -124,6 +125,7 @@ router.use(invalidateCacheOnMutation);
 // --- Core Application Routes ---
 router.use('/auth/join', joinRoutes);
 router.use('/auth/devices', deviceRoutes);
+router.use('/auth/account-deletion', accountDeletionRoutes);
 router.use("/auth", authRoutes);
 router.use("/csrf", csrfRoutes);
 router.use("/profile", profileRoutes);

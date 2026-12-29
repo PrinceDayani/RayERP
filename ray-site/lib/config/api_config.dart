@@ -10,5 +10,12 @@ class ApiConfig {
         : 'http://10.0.2.2:5000/api',
   );
 
+  // Public pages of the RayERP website, readable without signing in
+  static const String _webUrl = 'https://erp.rayinfra.in';
+  static const String privacyUrl = '$_webUrl/privacy';
+  static const String termsUrl = '$_webUrl/terms';
+  static const String supportUrl = '$_webUrl/support';
+  static const String accountDeletionUrl = '$_webUrl/account-deletion';
+
   static const Duration timeout = Duration(seconds: 30);
 }

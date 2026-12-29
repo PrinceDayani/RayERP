@@ -2464,4 +2464,61 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get tsNoProject => 'No project';
+
+  @override
+  String get privacyPolicy => 'Privacy policy';
+
+  @override
+  String get termsOfUse => 'Terms of use';
+
+  @override
+  String get support => 'Support';
+
+  @override
+  String get couldNotOpenPage =>
+      'Could not open the page. Check that a browser is installed.';
+
+  @override
+  String get deleteAccount => 'Delete my account';
+
+  @override
+  String get deleteAccountHint => 'Ask for your account to be deleted';
+
+  @override
+  String get deleteAccountIntro =>
+      'Send a request to delete your Ray Site and RayERP account. Your account keeps working until the request is carried out, and you can cancel it until then. This cannot be undone afterwards.';
+
+  @override
+  String get deleteAccountErased =>
+      'Deleted: your login email, login phone number and password, the link to this phone, and its notification token. Send any attendance still waiting on this phone first.';
+
+  @override
+  String get deleteAccountKept =>
+      'Kept as long as the law or payroll requires: employment, pay, attendance, leave, timesheet and site records.';
+
+  @override
+  String get deleteAccountMore => 'Read more about account deletion';
+
+  @override
+  String get deleteAccountPassword => 'Your password, to confirm';
+
+  @override
+  String get deleteAccountWrongPassword => 'The password is wrong.';
+
+  @override
+  String get deleteAccountSend => 'Send deletion request';
+
+  @override
+  String get deleteAccountSent => 'Your deletion request was sent.';
+
+  @override
+  String deleteAccountPending(String date) {
+    return 'You asked for your account to be deleted on $date. We will email you when it is done.';
+  }
+
+  @override
+  String get deleteAccountWithdraw => 'Cancel my request';
+
+  @override
+  String get deleteAccountWithdrawn => 'Your deletion request was cancelled.';
 }

@@ -2453,4 +2453,61 @@ class AppLocalizationsGu extends AppLocalizations {
 
   @override
   String get tsNoProject => 'કોઈ પ્રોજેક્ટ નથી';
+
+  @override
+  String get privacyPolicy => 'ગોપનીયતા નીતિ';
+
+  @override
+  String get termsOfUse => 'ઉપયોગની શરતો';
+
+  @override
+  String get support => 'સહાય';
+
+  @override
+  String get couldNotOpenPage =>
+      'પેજ ખોલી શકાયું નહીં. ફોનમાં બ્રાઉઝર છે કે નહીં તે જુઓ.';
+
+  @override
+  String get deleteAccount => 'મારું એકાઉન્ટ કાઢી નાખો';
+
+  @override
+  String get deleteAccountHint => 'તમારું એકાઉન્ટ કાઢી નાખવાની વિનંતી કરો';
+
+  @override
+  String get deleteAccountIntro =>
+      'તમારું Ray Site અને RayERP એકાઉન્ટ કાઢી નાખવાની વિનંતી મોકલો. વિનંતી પૂરી થાય ત્યાં સુધી એકાઉન્ટ ચાલુ રહેશે અને ત્યાં સુધી તમે તેને રદ કરી શકો છો. ત્યાર પછી તે પાછું મેળવી શકાશે નહીં.';
+
+  @override
+  String get deleteAccountErased =>
+      'કાઢી નાખવામાં આવશે: તમારો લોગિન ઈમેલ, લોગિન ફોન નંબર અને પાસવર્ડ, આ ફોન સાથેનું જોડાણ અને તેનું નોટિફિકેશન ટોકન. આ ફોન પર બાકી રહેલી હાજરી પહેલાં મોકલી દો.';
+
+  @override
+  String get deleteAccountKept =>
+      'કાયદા કે પગાર માટે જરૂરી હોય ત્યાં સુધી રાખવામાં આવશે: નોકરી, પગાર, હાજરી, રજા, ટાઇમશીટ અને સાઇટના રેકોર્ડ.';
+
+  @override
+  String get deleteAccountMore => 'એકાઉન્ટ કાઢી નાખવા વિશે વધુ વાંચો';
+
+  @override
+  String get deleteAccountPassword => 'ખાતરી માટે તમારો પાસવર્ડ';
+
+  @override
+  String get deleteAccountWrongPassword => 'પાસવર્ડ ખોટો છે.';
+
+  @override
+  String get deleteAccountSend => 'કાઢી નાખવાની વિનંતી મોકલો';
+
+  @override
+  String get deleteAccountSent => 'એકાઉન્ટ કાઢી નાખવાની વિનંતી મોકલાઈ ગઈ.';
+
+  @override
+  String deleteAccountPending(String date) {
+    return 'તમે $date ના રોજ તમારું એકાઉન્ટ કાઢી નાખવાની વિનંતી કરી હતી. કામ પૂરું થાય ત્યારે અમે તમને ઈમેલ કરીશું.';
+  }
+
+  @override
+  String get deleteAccountWithdraw => 'મારી વિનંતી રદ કરો';
+
+  @override
+  String get deleteAccountWithdrawn => 'એકાઉન્ટ કાઢી નાખવાની વિનંતી રદ થઈ.';
 }

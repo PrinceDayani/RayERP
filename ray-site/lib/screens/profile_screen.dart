@@ -8,6 +8,8 @@ import '../services/error_log.dart';
 import '../services/settings.dart';
 import '../utils/errors.dart';
 import '../widgets/attendance_widgets.dart';
+import '../widgets/legal_links.dart';
+import 'delete_account_screen.dart';
 import 'more_screen.dart' show tierLabel;
 
 /// Role names as people know them; any other role keeps the name it was given in RayERP.
@@ -224,6 +226,19 @@ class _ProfileScreenState extends State<ProfileScreen> {
               ],
               const SizedBox(height: 16),
               PrimaryButton(label: l10n.updatePassword, onPressed: _changePassword, busy: _savingPassword),
+              const Divider(height: 48),
+
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(Icons.delete_outline, color: theme.colorScheme.error),
+                title: Text(l10n.deleteAccount, style: TextStyle(color: theme.colorScheme.error)),
+                subtitle: Text(l10n.deleteAccountHint),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.of(context)
+                    .push(MaterialPageRoute<void>(builder: (_) => const DeleteAccountScreen())),
+              ),
+              const SizedBox(height: 8),
+              const LegalLinks(),
               const SizedBox(height: 24),
             ],
           );

@@ -12,6 +12,7 @@ import '../services/api_client.dart';
 import '../services/phone_auth.dart';
 import '../utils/errors.dart';
 import '../widgets/attendance_widgets.dart';
+import '../widgets/legal_links.dart';
 import '../widgets/ui.dart';
 import 'join_screen.dart';
 
@@ -285,6 +286,8 @@ class _LoginScreenState extends State<LoginScreen> {
                           ),
                         ),
                       ],
+                      const SizedBox(height: 16),
+                      const LegalLinks(),
                       if (!kReleaseMode) ...[
                         const SizedBox(height: 24),
                         Text(

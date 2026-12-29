@@ -109,6 +109,22 @@ class EmailService {
     return { success: true, messageId: result.messageId };
   }
 
+  async sendAccountDeleted(to: string) {
+    const company = await getCompanyName();
+    const result = await this.transporter.sendMail({
+      from: process.env.SMTP_FROM || process.env.SMTP_USER,
+      to,
+      subject: `Your account has been deleted - ${company}`,
+      html: this.getNoticeTemplate(
+        company,
+        'Your account has been deleted',
+        `<p>As you asked, your Ray Site and RayERP account has been deleted. You can no longer sign in to either.</p>
+         <p>Records we must keep, such as pay and attendance, are kept as described in our privacy policy.</p>`
+      )
+    });
+    return { success: true, messageId: result.messageId };
+  }
+
   async sendAccountRejected(to: string, name: string, reason?: string) {
     const company = await getCompanyName();
     const result = await this.transporter.sendMail({

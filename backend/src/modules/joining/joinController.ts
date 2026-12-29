@@ -8,6 +8,7 @@ import Employee from '../hr/employees/Employee';
 import { getPolicy } from '../../services/accountSecurity.service';
 import { inScope, isApprover, loadViewer, notifyUsers, reviewerUserIdsFor, scopeFor } from '../../services/hierarchyService';
 import { isAdmin } from '../../utils/effectivePermissions';
+import { logActivity } from '../../utils/activityLogger';
 import { escapeRegex } from '../../utils/helpers';
 import { logger } from '../../utils/logger';
 import { DEVICE_ID_PATTERN, DEVICE_IN_USE_MESSAGE, requestPreviousDeviceId } from './deviceLock';
@@ -529,5 +530,61 @@ export const resetUserDevice = async (req: Request, res: Response) => {
   } catch (error: any) {
     logger.error(`Resetting the phone lock for user ${userId} failed: ${error.message}`);
     return res.status(500).json({ success: false, message: 'Could not reset the phone lock. Please try again.' });
+  }
+};
+
+// PUT /api/auth/devices/users/:userId/exemption  { exempt: boolean }
+export const setDeviceLockExemption = async (req: Request, res: Response) => {
+  const { userId } = req.params;
+  const exempt = req.body?.exempt;
+  if (!/^[a-f0-9]{24}$/i.test(userId)) {
+    return fail(res, 400, 'INVALID_ID', 'Invalid user id.');
+  }
+  if (typeof exempt !== 'boolean') {
+    return fail(res, 400, 'INVALID_EXEMPT', 'exempt must be true or false.');
+  }
+
+  try {
+    if (!(await isAdmin(req.user))) {
+      return fail(res, 403, 'FORBIDDEN', 'Only an administrator can change a phone lock exemption.');
+    }
+    const target = await User.findById(userId).select('name role').populate('role').lean();
+    if (!target) {
+      return fail(res, 404, 'USER_NOT_FOUND', 'User not found.');
+    }
+    if (exempt && (await isAdmin(target))) {
+      return fail(res, 403, 'ADMIN_ACCOUNT', 'Administrator accounts must stay locked to one phone.');
+    }
+
+    // Ending an exemption leaves no phone bound: the next app sign-in locks the account again.
+    const result = await User.updateOne(
+      exempt ? { _id: userId, deviceLockExempt: { $ne: true } } : { _id: userId, deviceLockExempt: true },
+      exempt
+        ? { $set: { deviceLockExempt: true }, $unset: { boundDeviceId: 1, deviceBoundAt: 1 } }
+        : { $unset: { deviceLockExempt: 1 } }
+    );
+    if (result.modifiedCount > 0) {
+      logger.info(`Phone lock exemption for user ${userId} turned ${exempt ? 'on' : 'off'} by user ${req.user!._id}`);
+      await logActivity({
+        userId: String(req.user!._id),
+        userName: req.user!.name || 'Admin',
+        action: 'update',
+        resource: `Phone lock: ${target.name}`,
+        resourceType: 'user',
+        resourceId: userId,
+        details: exempt
+          ? `Allowed ${target.name} to sign in to Ray Site from any phone`
+          : `Locked ${target.name} to one phone again in Ray Site`,
+        metadata: { targetUserId: userId, exempt },
+        category: 'security',
+        severity: 'high',
+        visibility: 'management',
+        ipAddress: req.ip || 'unknown'
+      });
+    }
+    return res.status(200).json({ success: true, data: { userId, exempt } });
+  } catch (error: any) {
+    logger.error(`Changing the phone lock exemption for user ${userId} failed: ${error.message}`);
+    return res.status(500).json({ success: false, message: 'Could not change the phone lock. Please try again.' });
   }
 };

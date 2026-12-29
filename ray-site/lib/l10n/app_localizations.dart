@@ -4293,6 +4293,108 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'No project'**
   String get tsNoProject;
+
+  /// No description provided for @privacyPolicy.
+  ///
+  /// In en, this message translates to:
+  /// **'Privacy policy'**
+  String get privacyPolicy;
+
+  /// No description provided for @termsOfUse.
+  ///
+  /// In en, this message translates to:
+  /// **'Terms of use'**
+  String get termsOfUse;
+
+  /// No description provided for @support.
+  ///
+  /// In en, this message translates to:
+  /// **'Support'**
+  String get support;
+
+  /// No description provided for @couldNotOpenPage.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not open the page. Check that a browser is installed.'**
+  String get couldNotOpenPage;
+
+  /// No description provided for @deleteAccount.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete my account'**
+  String get deleteAccount;
+
+  /// No description provided for @deleteAccountHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Ask for your account to be deleted'**
+  String get deleteAccountHint;
+
+  /// No description provided for @deleteAccountIntro.
+  ///
+  /// In en, this message translates to:
+  /// **'Send a request to delete your Ray Site and RayERP account. Your account keeps working until the request is carried out, and you can cancel it until then. This cannot be undone afterwards.'**
+  String get deleteAccountIntro;
+
+  /// No description provided for @deleteAccountErased.
+  ///
+  /// In en, this message translates to:
+  /// **'Deleted: your login email, login phone number and password, the link to this phone, and its notification token. Send any attendance still waiting on this phone first.'**
+  String get deleteAccountErased;
+
+  /// No description provided for @deleteAccountKept.
+  ///
+  /// In en, this message translates to:
+  /// **'Kept as long as the law or payroll requires: employment, pay, attendance, leave, timesheet and site records.'**
+  String get deleteAccountKept;
+
+  /// No description provided for @deleteAccountMore.
+  ///
+  /// In en, this message translates to:
+  /// **'Read more about account deletion'**
+  String get deleteAccountMore;
+
+  /// No description provided for @deleteAccountPassword.
+  ///
+  /// In en, this message translates to:
+  /// **'Your password, to confirm'**
+  String get deleteAccountPassword;
+
+  /// No description provided for @deleteAccountWrongPassword.
+  ///
+  /// In en, this message translates to:
+  /// **'The password is wrong.'**
+  String get deleteAccountWrongPassword;
+
+  /// No description provided for @deleteAccountSend.
+  ///
+  /// In en, this message translates to:
+  /// **'Send deletion request'**
+  String get deleteAccountSend;
+
+  /// No description provided for @deleteAccountSent.
+  ///
+  /// In en, this message translates to:
+  /// **'Your deletion request was sent.'**
+  String get deleteAccountSent;
+
+  /// No description provided for @deleteAccountPending.
+  ///
+  /// In en, this message translates to:
+  /// **'You asked for your account to be deleted on {date}. We will email you when it is done.'**
+  String deleteAccountPending(String date);
+
+  /// No description provided for @deleteAccountWithdraw.
+  ///
+  /// In en, this message translates to:
+  /// **'Cancel my request'**
+  String get deleteAccountWithdraw;
+
+  /// No description provided for @deleteAccountWithdrawn.
+  ///
+  /// In en, this message translates to:
+  /// **'Your deletion request was cancelled.'**
+  String get deleteAccountWithdrawn;
 }
 
 class _AppLocalizationsDelegate

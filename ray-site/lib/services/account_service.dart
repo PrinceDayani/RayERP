@@ -28,4 +28,24 @@ class AccountService {
       rethrow;
     }
   }
+
+  /// When the signed-in person asked for their account to be deleted; null when no request is open.
+  Future<DateTime?> deletionRequestedAt() async => _requestedAt(await _api.get('/auth/account-deletion/me'));
+
+  /// Asks for the account to be deleted. Throws [WrongPasswordException] when [password] is wrong.
+  Future<DateTime?> requestDeletion({required String password}) async {
+    try {
+      return _requestedAt(await _api.post('/auth/account-deletion/me', {'password': password}));
+    } on ApiException catch (e) {
+      if (e.code == 'WRONG_PASSWORD') throw const WrongPasswordException();
+      rethrow;
+    }
+  }
+
+  Future<void> withdrawDeletion() async => _api.delete('/auth/account-deletion/me');
+
+  static DateTime? _requestedAt(dynamic reply) {
+    final value = ((reply as Map<String, dynamic>)['data'] as Map<String, dynamic>)['requestedAt'] as String?;
+    return value == null ? null : DateTime.parse(value);
+  }
 }

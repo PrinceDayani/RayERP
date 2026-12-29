@@ -10,6 +10,7 @@ import {
   resetDevice,
   resetUserDevice,
   searchPeople,
+  setDeviceLockExemption,
   startJoin
 } from './joinController';
 
@@ -70,3 +71,5 @@ export const deviceRoutes = Router();
 deviceRoutes.post('/:employeeId/reset', protect, resetDevice);
 // The same for any account, with or without an Employee record (Root); admins may clear their own
 deviceRoutes.post('/users/:userId/reset', protect, resetUserDevice);
+// Let one non-administrator account sign in from any phone, or lock it again (admins only)
+deviceRoutes.put('/users/:userId/exemption', protect, setDeviceLockExemption);

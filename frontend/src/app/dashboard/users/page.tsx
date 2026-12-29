@@ -34,6 +34,16 @@ import { Label } from "@/components/ui/label";
 import { toast } from "@/components/ui/use-toast";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { 
   UserPlus, 
   Shield, 
@@ -74,6 +84,7 @@ interface User {
   status?: string;
   lastLogin?: string;
   department?: string;
+  deviceLockExempt?: boolean;
 }
 
 const STATUS_LABELS: Record<string, string> = {
@@ -91,6 +102,15 @@ interface JoinClaim {
   name: string;
   designation?: string;
   email: string;
+  requestedAt: string;
+}
+
+// A person's request to delete their account, as GET /api/auth/account-deletion returns it
+interface DeletionRequest {
+  userId: string;
+  name: string;
+  email: string;
+  employeeCode: string | null;
   requestedAt: string;
 }
 
@@ -173,7 +193,10 @@ const UserManagement = () => {
   const [approvalRole, setApprovalRole] = useState<Record<string, string>>({});
   const [decidingId, setDecidingId] = useState<string | null>(null);
   const [joinClaims, setJoinClaims] = useState<JoinClaim[]>([]);
+  const [deletionRequests, setDeletionRequests] = useState<DeletionRequest[]>([]);
+  const [confirmDeletion, setConfirmDeletion] = useState<DeletionRequest | null>(null);
   const [resettingPhoneId, setResettingPhoneId] = useState<string | null>(null);
+  const [changingExemptionId, setChangingExemptionId] = useState<string | null>(null);
   // Same bar as the server: administrators may clear any account's phone lock, their own included
   const canResetPhone = hasMinimumLevel(ROLE_LEVELS.ADMIN);
 
@@ -301,6 +324,75 @@ const UserManagement = () => {
       toast({ title: "Error", description: err.message, variant: "destructive" });
     } finally {
       setDecidingId(null);
+    }
+  };
+
+  // People who asked in Ray Site for their account to be deleted
+  const fetchDeletionRequests = async () => {
+    if (!hasPermission('users.delete')) return;
+    try {
+      const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/auth/account-deletion`, {
+        headers: authHeaders()
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data.message || 'Could not load account deletion requests');
+      }
+      setDeletionRequests(data.data || []);
+    } catch (err: any) {
+      toast({ title: "Error", description: err.message, variant: "destructive" });
+    }
+  };
+
+  const handleCompleteDeletion = async (request: DeletionRequest) => {
+    try {
+      setDecidingId(request.userId);
+      const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/auth/account-deletion/${request.userId}/complete`, {
+        method: 'POST',
+        headers: authHeaders()
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data.message || 'Could not delete the account');
+      }
+      toast({
+        title: "Account deleted",
+        description: data.data?.emailSent
+          ? `${request.name} was told by email.`
+          : `The confirmation email could not be sent. Tell ${request.name} at ${request.email}.`
+      });
+      await Promise.all([fetchDeletionRequests(), fetchUsers()]);
+    } catch (err: any) {
+      toast({ title: "Error", description: err.message, variant: "destructive" });
+      // The person may have withdrawn the request in the meantime
+      await fetchDeletionRequests();
+    } finally {
+      setDecidingId(null);
+    }
+  };
+
+  // Lets one account use Ray Site on any phone (the App Store review login), or locks it again
+  const handlePhoneExemption = async (target: User, exempt: boolean) => {
+    try {
+      setChangingExemptionId(target._id);
+      const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/auth/devices/users/${target._id}/exemption`, {
+        method: 'PUT',
+        headers: authHeaders(),
+        body: JSON.stringify({ exempt })
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data.message || 'Could not change the phone lock');
+      }
+      setSelectedUser(current => current?._id === target._id ? { ...current, deviceLockExempt: exempt } : current);
+      setUsers(current => current.map(user => user._id === target._id ? { ...user, deviceLockExempt: exempt } : user));
+      toast(exempt
+        ? { title: "Any phone allowed", description: `${target.name} can sign in to Ray Site from any phone.` }
+        : { title: "One phone only", description: `${target.name} will be locked to the next phone they sign in on.` });
+    } catch (err: any) {
+      toast({ title: "Error", description: err.message, variant: "destructive" });
+    } finally {
+      setChangingExemptionId(null);
     }
   };
 
@@ -626,6 +718,7 @@ const UserManagement = () => {
     fetchPendingRequests();
     fetchPendingUsers();
     fetchJoinClaims();
+    fetchDeletionRequests();
   }, []);
 
   // Get role name from role object or string
@@ -694,6 +787,8 @@ const UserManagement = () => {
     active: users.filter(user => (user.status || 'active') === 'active').length,
     inactive: users.filter(user => user.status === 'inactive' || user.status === 'disabled').length
   };
+
+  const pendingCount = pendingUsers.length + joinClaims.length + deletionRequests.length;
 
   const hasFilters = !!searchQuery || activeTab !== 'all' || departmentFilter !== 'all' || statusFilter !== 'all';
   const clearFilters = () => {
@@ -868,7 +963,7 @@ const UserManagement = () => {
             <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
               <StatCard icon={Users} tone="red" label="Total Users" value={users.length} note={<StatChange value={userGrowth.changePct} />} series={userGrowth.series} seriesLabel="Total users, last 6 months" />
               <StatCard icon={UserCheck} tone="green" label="Active Users" value={statusCounts.active} note={users.length > 0 ? `${Math.round((statusCounts.active / users.length) * 100)}% of total` : undefined} />
-              <StatCard icon={Clock} tone="amber" label="Pending Approval" value={pendingUsers.length + joinClaims.length} note="Waiting for a decision" />
+              <StatCard icon={Clock} tone="amber" label="Pending Approval" value={pendingCount} note="Waiting for a decision" />
               <StatCard icon={UserX} tone="violet" label="Inactive Users" value={statusCounts.inactive} note="Inactive or disabled" />
             </div>
           )}
@@ -882,9 +977,9 @@ const UserManagement = () => {
                   <TabsTrigger value="pending" className="flex items-center gap-2 py-2">
                     <Clock className="h-4 w-4" />
                     Pending Approval
-                    {pendingUsers.length + joinClaims.length > 0 && (
+                    {pendingCount > 0 && (
                       <Badge variant="destructive" className="ml-1 h-5 min-w-5 px-1.5">
-                        {pendingUsers.length + joinClaims.length}
+                        {pendingCount}
                       </Badge>
                     )}
                   </TabsTrigger>
@@ -941,8 +1036,62 @@ const UserManagement = () => {
                     </div>
                   )}
 
+                  {deletionRequests.length > 0 && (
+                    <div className="space-y-4">
+                      <h3 className="text-sm font-semibold text-muted-foreground">Account deletion requests</h3>
+                      {deletionRequests.map((request) => (
+                        <div
+                          key={request.userId}
+                          className="flex flex-col gap-4 rounded-xl border border-border/50 bg-muted/20 p-5 sm:flex-row sm:items-center sm:justify-between"
+                        >
+                          <div className="min-w-0">
+                            <p className="font-medium truncate">{request.name}</p>
+                            <p className="text-sm text-muted-foreground truncate">
+                              {[request.employeeCode, request.email].filter(Boolean).join(' · ')}
+                            </p>
+                            <p className="text-xs text-muted-foreground mt-1">
+                              Requested {new Date(request.requestedAt).toLocaleString()}
+                            </p>
+                          </div>
+
+                          <Button
+                            size="sm"
+                            variant="destructive"
+                            className="rounded-lg shrink-0"
+                            disabled={decidingId === request.userId}
+                            onClick={() => setConfirmDeletion(request)}
+                          >
+                            <UserX className="h-4 w-4 mr-1" />
+                            Delete account
+                          </Button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  <AlertDialog open={!!confirmDeletion} onOpenChange={(open) => !open && setConfirmDeletion(null)}>
+                    <AlertDialogContent>
+                      <AlertDialogHeader>
+                        <AlertDialogTitle>Delete the account of {confirmDeletion?.name}?</AlertDialogTitle>
+                        <AlertDialogDescription>
+                          Their login email, phone number, password and phone link are erased, and they are signed out
+                          everywhere. Employment, pay, attendance and project records stay. This cannot be undone.
+                        </AlertDialogDescription>
+                      </AlertDialogHeader>
+                      <AlertDialogFooter>
+                        <AlertDialogCancel>Cancel</AlertDialogCancel>
+                        <AlertDialogAction
+                          className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                          onClick={() => confirmDeletion && handleCompleteDeletion(confirmDeletion)}
+                        >
+                          Delete account
+                        </AlertDialogAction>
+                      </AlertDialogFooter>
+                    </AlertDialogContent>
+                  </AlertDialog>
+
                   {pendingUsers.length === 0 ? (
-                    joinClaims.length === 0 && (
+                    joinClaims.length === 0 && deletionRequests.length === 0 && (
                       <div className="text-center py-16 text-muted-foreground">
                         <Clock className="h-10 w-10 mx-auto mb-4 opacity-40" />
                         <p className="text-sm">No accounts are awaiting approval.</p>
@@ -1427,6 +1576,18 @@ const UserManagement = () => {
                           >
                             <Smartphone className="h-4 w-4 mr-2" />
                             Reset Phone Lock
+                          </Button>
+                        )}
+                        {/* The server refuses administrator accounts; an exemption can always be ended */}
+                        {selectedUser && canResetPhone &&
+                          (selectedUser.deviceLockExempt || (selectedUser.role?.level ?? 0) < ROLE_LEVELS.ADMIN) && (
+                          <Button
+                            variant="outline"
+                            disabled={changingExemptionId === selectedUser._id}
+                            onClick={() => handlePhoneExemption(selectedUser, !selectedUser.deviceLockExempt)}
+                          >
+                            <Smartphone className="h-4 w-4 mr-2" />
+                            {selectedUser.deviceLockExempt ? 'Lock to One Phone' : 'Allow Any Phone'}
                           </Button>
                         )}
                         {selectedUser && selectedUser._id !== currentUser?._id && (

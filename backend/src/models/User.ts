@@ -18,6 +18,11 @@ export interface IJoinClaim {
   previousEmail: string;
 }
 
+// The person asked for their account to be deleted; cleared when withdrawn or carried out.
+export interface IDeletionRequest {
+  requestedAt: Date;
+}
+
 export interface IPushToken {
   token: string;
   platform: string;
@@ -43,6 +48,9 @@ export interface IUser extends Document {
   // The one phone the Ray Site app may sign in from (X-Device-Id); web sign-in is unaffected.
   boundDeviceId?: string;
   deviceBoundAt?: Date;
+  // Set by an administrator: Ray Site may sign in from any phone (App Store review account).
+  deviceLockExempt?: boolean;
+  deletionRequest?: IDeletionRequest;
   joinedAt?: Date;
   joinClaim?: IJoinClaim;
   pushTokens?: IPushToken[];
@@ -71,6 +79,13 @@ const joinClaimSchema = new Schema<IJoinClaim>(
     requestedAt: { type: Date, required: true },
     deviceId: { type: String, required: true },
     previousEmail: { type: String, required: true },
+  },
+  { _id: false }
+);
+
+const deletionRequestSchema = new Schema<IDeletionRequest>(
+  {
+    requestedAt: { type: Date, required: true },
   },
   { _id: false }
 );
@@ -159,6 +174,13 @@ const userSchema = new Schema<IUser>(
     deviceBoundAt: {
       type: Date,
     },
+    deviceLockExempt: {
+      type: Boolean,
+    },
+    deletionRequest: {
+      type: deletionRequestSchema,
+      select: false,
+    },
     joinedAt: {
       type: Date,
     },
@@ -181,6 +203,8 @@ userSchema.index({ phone: 1 }, { unique: true, partialFilterExpression: { phone:
 // One account per phone handset; accounts without a bound device are not indexed. Always $unset the
 // field rather than writing null, or the second null would collide.
 userSchema.index({ boundDeviceId: 1 }, { unique: true, sparse: true });
+// Open deletion requests; few users ever have one.
+userSchema.index({ 'deletionRequest.requestedAt': 1 }, { sparse: true });
 // Registering a push token takes it away from whoever else had it.
 userSchema.index({ 'pushTokens.token': 1 }, { sparse: true });
 

@@ -2461,4 +2461,61 @@ class AppLocalizationsHi extends AppLocalizations {
 
   @override
   String get tsNoProject => 'कोई प्रोजेक्ट नहीं';
+
+  @override
+  String get privacyPolicy => 'गोपनीयता नीति';
+
+  @override
+  String get termsOfUse => 'उपयोग की शर्तें';
+
+  @override
+  String get support => 'सहायता';
+
+  @override
+  String get couldNotOpenPage =>
+      'पेज नहीं खुल पाया। देखें कि फ़ोन में ब्राउज़र है या नहीं।';
+
+  @override
+  String get deleteAccount => 'मेरा खाता हटाएँ';
+
+  @override
+  String get deleteAccountHint => 'अपना खाता हटाने का अनुरोध करें';
+
+  @override
+  String get deleteAccountIntro =>
+      'अपना Ray Site और RayERP खाता हटाने का अनुरोध भेजें। अनुरोध पूरा होने तक खाता चलता रहेगा और तब तक आप इसे रद्द कर सकते हैं। उसके बाद इसे वापस नहीं लाया जा सकता।';
+
+  @override
+  String get deleteAccountErased =>
+      'हटाया जाएगा: आपका लॉगिन ईमेल, लॉगिन फ़ोन नंबर और पासवर्ड, इस फ़ोन से जुड़ाव और इसका नोटिफ़िकेशन टोकन। इस फ़ोन पर रुकी हुई हाज़िरी पहले भेज दें।';
+
+  @override
+  String get deleteAccountKept =>
+      'कानून या वेतन के लिए ज़रूरी समय तक रखे जाएँगे: नौकरी, वेतन, हाज़िरी, छुट्टी, टाइमशीट और साइट के रिकॉर्ड।';
+
+  @override
+  String get deleteAccountMore => 'खाता हटाने के बारे में और पढ़ें';
+
+  @override
+  String get deleteAccountPassword => 'पुष्टि के लिए आपका पासवर्ड';
+
+  @override
+  String get deleteAccountWrongPassword => 'पासवर्ड गलत है।';
+
+  @override
+  String get deleteAccountSend => 'हटाने का अनुरोध भेजें';
+
+  @override
+  String get deleteAccountSent => 'खाता हटाने का अनुरोध भेज दिया गया।';
+
+  @override
+  String deleteAccountPending(String date) {
+    return 'आपने $date को अपना खाता हटाने का अनुरोध किया था। काम पूरा होने पर हम आपको ईमेल करेंगे।';
+  }
+
+  @override
+  String get deleteAccountWithdraw => 'मेरा अनुरोध रद्द करें';
+
+  @override
+  String get deleteAccountWithdrawn => 'खाता हटाने का अनुरोध रद्द हो गया।';
 }

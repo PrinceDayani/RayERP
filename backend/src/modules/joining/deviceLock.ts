@@ -64,6 +64,7 @@ const moveToStableId = async (req: Request, userId: string, boundDeviceId: strin
  * the id must be well formed, must not be bound to another account, and must match this account's
  * bound device. An account with no device yet gets this one when `bind` is set (the two-factor
  * user is checked at the password step and bound only once the second factor is verified).
+ * An account an administrator exempted signs in from any phone and is never bound to one.
  */
 export const checkLoginDevice = async (req: Request, userId: string, bind: boolean): Promise<DeviceRefusal | null> => {
   const deviceId = requestDeviceId(req);
@@ -74,8 +75,9 @@ export const checkLoginDevice = async (req: Request, userId: string, bind: boole
 
   const [owner, user] = await Promise.all([
     User.exists({ boundDeviceId: deviceId, _id: { $ne: userId } }),
-    User.findById(userId).select('+boundDeviceId').lean()
+    User.findById(userId).select('deviceLockExempt +boundDeviceId').lean()
   ]);
+  if (user?.deviceLockExempt) return null;
   if (owner) return refusal(403, 'DEVICE_IN_USE', DEVICE_IN_USE_MESSAGE);
   if (user?.boundDeviceId) {
     if (user.boundDeviceId === deviceId || (await moveToStableId(req, userId, user.boundDeviceId, deviceId))) return null;
@@ -85,12 +87,13 @@ export const checkLoginDevice = async (req: Request, userId: string, bind: boole
 
   try {
     const result = await User.updateOne(
-      { _id: userId, boundDeviceId: { $exists: false } },
+      { _id: userId, boundDeviceId: { $exists: false }, deviceLockExempt: { $ne: true } },
       { $set: { boundDeviceId: deviceId, deviceBoundAt: new Date() } }
     );
     if (result.modifiedCount === 0) {
       // A concurrent sign-in bound a device first.
-      const current = await User.findById(userId).select('+boundDeviceId').lean();
+      const current = await User.findById(userId).select('deviceLockExempt +boundDeviceId').lean();
+      if (current?.deviceLockExempt) return null;
       if (current?.boundDeviceId !== deviceId) return refusal(403, 'DEVICE_LOCKED', DEVICE_LOCKED_MESSAGE);
     }
   } catch (error: any) {
@@ -105,7 +108,7 @@ export const checkLoginDevice = async (req: Request, userId: string, bind: boole
 export const isOtherDevice = async (req: Request, userId: string): Promise<boolean> => {
   const deviceId = requestDeviceId(req);
   if (deviceId === undefined) return false;
-  const user = await User.findById(userId).select('+boundDeviceId').lean();
-  if (!user?.boundDeviceId || user.boundDeviceId === deviceId) return false;
+  const user = await User.findById(userId).select('deviceLockExempt +boundDeviceId').lean();
+  if (!user?.boundDeviceId || user.deviceLockExempt || user.boundDeviceId === deviceId) return false;
   return !(await moveToStableId(req, userId, user.boundDeviceId, deviceId));
 };
