@@ -40,32 +40,32 @@
 
 @layer base {
   :root {
-    --background: 0 0% 100%;
-    --foreground: 0 0% 10%;
+    --background: 315 40% 98%;
+    --foreground: 240 26% 14%;
     --card: 0 0% 100%;
-    --card-foreground: 0 0% 10%;
+    --card-foreground: 240 26% 14%;
     --popover: 0 0% 100%;
-    --popover-foreground: 0 0% 10%;
+    --popover-foreground: 240 26% 14%;
     --primary: 348 83% 32%;
     --primary-foreground: 0 0% 100%;
-    --secondary: 0 0% 96%;
-    --secondary-foreground: 0 0% 10%;
-    --muted: 0 0% 96%;
-    --muted-foreground: 0 0% 45%;
-    --accent: 0 0% 96%;
-    --accent-foreground: 0 0% 10%;
+    --secondary: 315 24% 95%;
+    --secondary-foreground: 240 26% 14%;
+    --muted: 315 24% 95%;
+    --muted-foreground: 245 9% 42%;
+    --accent: 344 65% 96%;
+    --accent-foreground: 348 83% 25%;
     --destructive: 0 84% 60%;
     --destructive-foreground: 0 0% 100%;
-    --border: 0 0% 90%;
-    --input: 0 0% 90%;
+    --border: 320 24% 90%;
+    --input: 320 18% 86%;
     --ring: 348 83% 32%;
-    --radius: 0.5rem;
-    --success: 348 70% 45%;
+    --radius: 0.75rem;
+    --success: 152 69% 31%;
     --success-foreground: 0 0% 100%;
-    --warning: 348 60% 55%;
+    --warning: 32 95% 38%;
     --warning-foreground: 0 0% 100%;
-    --info: 348 50% 65%;
-    --info-foreground: 0 0% 10%;
+    --info: 217 85% 50%;
+    --info-foreground: 0 0% 100%;
     --burgundy-50: 348 100% 97%;
     --burgundy-100: 348 90% 92%;
     --burgundy-200: 348 85% 82%;
@@ -98,11 +98,11 @@
     --border: 0 0% 20%;
     --input: 0 0% 16%;
     --ring: 348 83% 45%;
-    --success: 348 70% 50%;
-    --success-foreground: 0 0% 100%;
-    --warning: 348 60% 60%;
-    --warning-foreground: 0 0% 100%;
-    --info: 348 50% 70%;
+    --success: 152 60% 48%;
+    --success-foreground: 0 0% 8%;
+    --warning: 38 92% 55%;
+    --warning-foreground: 0 0% 8%;
+    --info: 213 90% 66%;
     --info-foreground: 0 0% 10%;
     --burgundy-50: 348 70% 12%;
     --burgundy-100: 348 75% 18%;
@@ -186,6 +186,48 @@
 
   .scrollbar-thin::-webkit-scrollbar-thumb:hover {
     background-color: hsl(var(--primary));
+  }
+
+  /* Backdrop of the signed-in app: a soft crimson and lavender wash behind white cards. */
+  .app-canvas {
+    background:
+      radial-gradient(60rem 30rem at 85% -10%, hsl(265 70% 92% / 0.9), transparent 70%),
+      radial-gradient(50rem 40rem at 105% 105%, hsl(345 85% 88% / 0.75), transparent 65%),
+      hsl(var(--background));
+  }
+
+  .dark .app-canvas {
+    background:
+      radial-gradient(60rem 30rem at 85% -10%, hsl(348 60% 22% / 0.45), transparent 70%),
+      radial-gradient(50rem 40rem at 105% 105%, hsl(348 70% 20% / 0.35), transparent 65%),
+      hsl(var(--background));
+  }
+
+  /* Construction skyline behind the top bar and page heading. */
+  .app-skyline {
+    @apply pointer-events-none absolute right-0 top-0 hidden h-48 w-[52rem] max-w-full md:block;
+    background: url('/skyline.svg') no-repeat right 14rem bottom / 44rem auto;
+    opacity: 0.22;
+    mask-image: linear-gradient(to right, transparent, black 25%, black 80%, transparent);
+  }
+
+  .dark .app-skyline {
+    opacity: 0.35;
+  }
+
+  @media print {
+    .app-skyline {
+      display: none;
+    }
+  }
+
+  /* Full-height page wrappers paint their own background, which would hide the canvas. */
+  .app-main .min-h-screen {
+    background: none;
+  }
+
+  .topbar-button {
+    @apply h-10 w-10 rounded-full border border-border/70 bg-card/90 text-foreground shadow-sm hover:bg-accent hover:text-accent-foreground;
   }
 
   .text-balance {

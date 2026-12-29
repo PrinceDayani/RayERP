@@ -1,8 +1,9 @@
 'use client';
 
 import React, { useEffect, useState, useRef, useMemo } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useSocketContext } from '@/contexts/socket/SocketContext';
+import { SocketProvider, useSocketContext } from '@/contexts/socket/SocketContext';
 import { getContacts, deleteContact, createContact, Contact, getContactStats, ContactStats, ContactFilterParams } from '@/lib/api/index';
 import { SectionLoader } from '@/components/PageLoader';
 import {
@@ -25,10 +26,13 @@ import {
   MapPin,
   TrendingUp,
   Briefcase,
-  Star
+  Star,
+  ArrowRight,
+  MoreVertical,
+  SlidersHorizontal
 } from 'lucide-react';
 
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -52,17 +56,14 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from "@/components/tooltip";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import Papa from 'papaparse';
+import PageHeader from '@/components/PageHeader';
+import StatCard, { StatChange } from '@/components/StatCard';
+import { monthlyTotals } from '@/lib/utils/monthlyTotals';
 import ContactsDiagnostic from '@/components/ContactsDiagnostic';
 
 type FilterOptions = {
@@ -91,7 +92,21 @@ const PRIORITY_COLORS: Record<string, string> = {
   critical: 'bg-red-100 text-red-800 dark:bg-red-900/20 dark:text-red-400',
 };
 
+const VISIBILITY_COLORS: Record<string, string> = {
+  universal: 'bg-blue-100 text-blue-800 dark:bg-blue-900/20 dark:text-blue-400',
+  departmental: 'bg-purple-100 text-purple-800 dark:bg-purple-900/20 dark:text-purple-400',
+  personal: 'bg-gray-100 text-gray-800 dark:bg-gray-900/20 dark:text-gray-400',
+};
+
 export default function ContactsPage() {
+  return (
+    <SocketProvider>
+      <ContactsView />
+    </SocketProvider>
+  );
+}
+
+function ContactsView() {
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [allContacts, setAllContacts] = useState<Contact[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
@@ -114,6 +129,7 @@ export default function ContactsPage() {
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [selectedContacts, setSelectedContacts] = useState<string[]>([]);
   const [showBulkActions, setShowBulkActions] = useState(false);
+  const [showAdvanced, setShowAdvanced] = useState(false);
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
   const fileInputRef = useRef<HTMLInputElement>(null);
   const router = useRouter();
@@ -359,6 +375,22 @@ export default function ContactsPage() {
     }, {} as Record<string, number>);
   }, [allContacts]);
 
+  // Each company dates from its earliest contact.
+  const companyFirstSeen = useMemo(() => {
+    const firstSeen = new Map<string, number>();
+    for (const contact of allContacts) {
+      if (!contact.company || !contact.createdAt) continue;
+      const created = new Date(contact.createdAt).getTime();
+      firstSeen.set(contact.company, Math.min(firstSeen.get(contact.company) ?? created, created));
+    }
+    return firstSeen;
+  }, [allContacts]);
+  const growth = useMemo(() => ({
+    contacts: monthlyTotals(allContacts.map(contact => contact.createdAt)),
+    companies: monthlyTotals([...companyFirstSeen.values()].map(time => new Date(time))),
+    partners: monthlyTotals(allContacts.filter(contact => contact.contactType === 'partner').map(contact => contact.createdAt)),
+  }), [allContacts, companyFirstSeen]);
+
   const exportContacts = () => {
     try {
       const dataToExport = contacts.map(contact => ({
@@ -560,15 +592,13 @@ export default function ContactsPage() {
   };
 
   return (
-    <div className="min-h-screen bg-background">
-      <div className="max-w-[1600px] mx-auto p-4 md:p-6 space-y-6">
-        {/* Header */}
-        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-card rounded-lg p-6 border border-border">
-          <div className="space-y-1">
-            <h1 className="text-3xl font-bold text-foreground">Contacts</h1>
-            <p className="text-muted-foreground">Manage your contact database with advanced filtering and search</p>
-          </div>
-          <div className="flex items-center gap-2">
+    <div>
+      <div className="max-w-[1600px] mx-auto p-2 md:p-4 space-y-6">
+        <PageHeader
+          title="Contacts"
+          description="Manage your contact database with advanced filtering and search"
+          className="pb-0"
+          actions={<>
             <input
               type="file"
               accept=".csv"
@@ -614,100 +644,63 @@ export default function ContactsPage() {
               <Upload className="mr-2 h-4 w-4" /> Import
             </Button>
 
-            <div className="flex items-center gap-2">
-              <div className={`w-2 h-2 rounded-full ${isConnected ? 'bg-green-500' : 'bg-red-500'}`} />
-              <span className="text-xs text-muted-foreground">
-                {isConnected ? 'Live' : 'Offline'}
-              </span>
+            <div role="status" className="flex h-8 items-center gap-2 rounded-lg border border-border bg-card px-3 text-xs font-medium shadow-sm">
+              <span className={`w-2 h-2 rounded-full ${isConnected ? 'bg-emerald-500' : 'bg-red-500'}`} />
+              {isConnected ? 'Online' : 'Offline'}
             </div>
             <Button size="sm" onClick={() => router.push('/dashboard/contacts/new')}>
               <Plus className="mr-2 h-4 w-4" /> Add Contact
             </Button>
-          </div>
-        </div>
+          </>}
+        />
 
         {/* Contact Type Tabs */}
         <Tabs value={currentView} onValueChange={(value) => setCurrentView(value as any)} className="w-full">
-        <TabsList className="grid w-full grid-cols-6">
-          <TabsTrigger value="all" className="flex items-center gap-2">
+        <TabsList className="grid h-auto w-full grid-cols-2 sm:grid-cols-3 xl:grid-cols-6">
+          <TabsTrigger value="all" className="flex items-center gap-2 py-2">
             <Users className="h-4 w-4" />
             All ({allContacts.length})
           </TabsTrigger>
-          <TabsTrigger value="company" className="flex items-center gap-2">
+          <TabsTrigger value="company" className="flex items-center gap-2 py-2">
             <Building2 className="h-4 w-4" />
             Company ({getContactTypeStats.company || 0})
           </TabsTrigger>
-          <TabsTrigger value="personal" className="flex items-center gap-2">
+          <TabsTrigger value="personal" className="flex items-center gap-2 py-2">
             <Users className="h-4 w-4" />
             Personal ({getContactTypeStats.personal || 0})
           </TabsTrigger>
-          <TabsTrigger value="vendor" className="flex items-center gap-2">
+          <TabsTrigger value="vendor" className="flex items-center gap-2 py-2">
             <Briefcase className="h-4 w-4" />
             Vendor ({getContactTypeStats.vendor || 0})
           </TabsTrigger>
-          <TabsTrigger value="client" className="flex items-center gap-2">
+          <TabsTrigger value="client" className="flex items-center gap-2 py-2">
             <Star className="h-4 w-4" />
             Client ({getContactTypeStats.client || 0})
           </TabsTrigger>
-          <TabsTrigger value="partner" className="flex items-center gap-2">
+          <TabsTrigger value="partner" className="flex items-center gap-2 py-2">
             <TrendingUp className="h-4 w-4" />
             Partner ({getContactTypeStats.partner || 0})
           </TabsTrigger>
         </TabsList>
 
-          <TabsContent value={currentView} className="space-y-6">
-            {/* Stats Cards */}
-            <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
-              <Card className="bg-card border border-border hover:border-primary/50 transition-colors">
-                <CardContent className="p-6">
-                  <div className="flex justify-between items-start mb-3">
-                    <p className="text-sm font-medium text-muted-foreground">Total Contacts</p>
-                    <Users className="h-5 w-5 text-muted-foreground" />
-                  </div>
-                  <h3 className="text-3xl font-bold mb-2 text-foreground">{allContacts.length}</h3>
-                  <p className="text-xs text-muted-foreground">
-                    {contacts.length !== allContacts.length ? `${contacts.length} filtered` : 'Active database'}
-                  </p>
-                </CardContent>
-              </Card>
-
-              <Card className="bg-card border border-border hover:border-primary/50 transition-colors">
-                <CardContent className="p-6">
-                  <div className="flex justify-between items-start mb-3">
-                    <p className="text-sm font-medium text-muted-foreground">Companies</p>
-                    <Building2 className="h-5 w-5 text-muted-foreground" />
-                  </div>
-                  <h3 className="text-3xl font-bold mb-2 text-foreground">{filterOptions.company.length}</h3>
-                  <p className="text-xs text-muted-foreground">Organizations</p>
-                </CardContent>
-              </Card>
-
-              <Card className="bg-card border border-border hover:border-primary/50 transition-colors">
-                <CardContent className="p-6">
-                  <div className="flex justify-between items-start mb-3">
-                    <p className="text-sm font-medium text-muted-foreground">Unique Tags</p>
-                    <Tag className="h-5 w-5 text-muted-foreground" />
-                  </div>
-                  <h3 className="text-3xl font-bold mb-2 text-foreground">{filterOptions.tags.length}</h3>
-                  <p className="text-xs text-muted-foreground">Categories</p>
-                </CardContent>
-              </Card>
-
-              {selectedContacts.length > 0 && (
-                <Card className="bg-card border border-border hover:border-primary/50 transition-colors">
-                  <CardContent className="p-6">
-                    <div className="flex justify-between items-start mb-3">
-                      <p className="text-sm font-medium text-muted-foreground">Selected</p>
-                      <Checkbox className="h-5 w-5" checked />
-                    </div>
-                    <h3 className="text-3xl font-bold mb-2 text-foreground">{selectedContacts.length}</h3>
-                    <p className="text-xs text-muted-foreground">Ready for action</p>
-                  </CardContent>
-                </Card>
-              )}
-            </div>
-          </TabsContent>
         </Tabs>
+
+        {!isLoading && !error && (
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <StatCard
+              icon={Users}
+              tone="red"
+              label="Total Contacts"
+              value={allContacts.length}
+              note={contacts.length !== allContacts.length ? `${contacts.length} shown` : <StatChange value={growth.contacts.changePct} />}
+              series={growth.contacts.series}
+              seriesLabel="Total contacts, last 6 months"
+            />
+            <StatCard icon={Building2} tone="violet" label="Companies" value={companyFirstSeen.size} note="Organizations" series={growth.companies.series} seriesLabel="Companies, last 6 months" />
+            <StatCard icon={Tag} tone="amber" label="Unique Tags" value={new Set(filterOptions.tags).size} note="Categories" />
+            <StatCard icon={TrendingUp} tone="green" label="Partners" value={getContactTypeStats.partner || 0} note={<StatChange value={growth.partners.changePct} />} series={growth.partners.series} seriesLabel="Partners, last 6 months" />
+          </div>
+        )}
 
         {/* Error/Success Alerts */}
         {error && (
@@ -723,7 +716,7 @@ export default function ContactsPage() {
       )}
 
       {success && (
-        <Alert className="mb-4 border-green-200 bg-green-50 text-green-800">
+        <Alert className="mb-4 border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-500/20 dark:bg-emerald-500/10 dark:text-emerald-300">
           <AlertDescription className="flex justify-between items-center">
             <span>{success}</span>
             <Button variant="ghost" size="sm" onClick={() => setSuccess(null)}>
@@ -770,7 +763,7 @@ export default function ContactsPage() {
         {/* Search and Filters */}
         <Card className="bg-card border border-border">
         <CardHeader className="pb-4">
-          <div className="flex flex-col md:flex-row gap-4">
+          <div className="flex flex-col gap-3">
             {/* Search Bar */}
             <form onSubmit={handleSearch} className="flex-1">
               <div className="relative">
@@ -779,7 +772,7 @@ export default function ContactsPage() {
                   placeholder="Search contacts by name, email, phone, or company..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  className="pl-10 bg-muted/50 border-0 focus:bg-background h-11"
+                  className="pl-10"
                 />
                 <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
                   <Search className="text-muted-foreground h-4 w-4" />
@@ -790,6 +783,7 @@ export default function ContactsPage() {
 
             {/* Advanced Filter Controls */}
             <div className="flex flex-wrap gap-2">
+              {showAdvanced && <>
               <Select value={advancedFilters.company || 'all'} onValueChange={(value) =>
                 setAdvancedFilters(prev => ({ ...prev, company: value === 'all' ? undefined : value }))
               }>
@@ -804,6 +798,7 @@ export default function ContactsPage() {
                 </SelectContent>
               </Select>
 
+              </>}
               <Select value={advancedFilters.department || 'all'} onValueChange={(value) =>
                 setAdvancedFilters(prev => ({ ...prev, department: value === 'all' ? undefined : value }))
               }>
@@ -820,6 +815,7 @@ export default function ContactsPage() {
                 </SelectContent>
               </Select>
 
+              {showAdvanced && <>
               <Select value={advancedFilters.role || 'all'} onValueChange={(value) =>
                 setAdvancedFilters(prev => ({ ...prev, role: value === 'all' ? undefined : value }))
               }>
@@ -834,6 +830,7 @@ export default function ContactsPage() {
                 </SelectContent>
               </Select>
 
+              </>}
               <Select value={advancedFilters.priority || 'all'} onValueChange={(value) =>
                 setAdvancedFilters(prev => ({ ...prev, priority: value === 'all' ? undefined : value }))
               }>
@@ -863,6 +860,7 @@ export default function ContactsPage() {
                 </SelectContent>
               </Select>
 
+              {showAdvanced && <>
               <Select value={advancedFilters.visibilityLevel || 'all'} onValueChange={(value) =>
                 setAdvancedFilters(prev => ({ ...prev, visibilityLevel: value === 'all' ? undefined : value }))
               }>
@@ -871,19 +869,29 @@ export default function ContactsPage() {
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="all">All Visibility</SelectItem>
-                  <SelectItem value="universal">🌐 Universal</SelectItem>
-                  <SelectItem value="departmental">🏢 Departmental</SelectItem>
-                  <SelectItem value="personal">👤 Personal</SelectItem>
+                  <SelectItem value="universal">Universal</SelectItem>
+                  <SelectItem value="departmental">Departmental</SelectItem>
+                  <SelectItem value="personal">Personal</SelectItem>
                 </SelectContent>
               </Select>
-            </div>
+              </>}
+
+              <Button variant="ghost" onClick={() => setShowAdvanced(!showAdvanced)} aria-expanded={showAdvanced} className="text-primary dark:text-rose-300">
+                <SlidersHorizontal className="mr-2 h-4 w-4" />
+                {showAdvanced ? 'Hide' : 'Show'} Advanced Filters
+              </Button>
+              {(Object.values(advancedFilters).some(Boolean) || searchQuery) && (
+                <Button variant="ghost" onClick={clearFilters}>
+                  <X className="mr-2 h-4 w-4" /> Clear
+                </Button>
+              )}
 
             {/* Action Buttons */}
-            <div className="flex gap-2">
+            <div className="flex flex-wrap items-center gap-2 md:ml-auto">
               {contacts.length > 0 && (
                 <div
                   onClick={selectAllContacts}
-                  className="flex items-center gap-2 px-3 py-2 border border-input bg-background hover:bg-accent hover:text-accent-foreground rounded-md cursor-pointer transition-colors"
+                  className="flex items-center gap-2 h-8 px-3 border border-border bg-card shadow-sm hover:bg-accent hover:text-accent-foreground rounded-lg cursor-pointer transition-colors"
                 >
                   <Checkbox
                     checked={selectedContacts.length === contacts.length && contacts.length > 0}
@@ -975,6 +983,7 @@ export default function ContactsPage() {
                   </div>
                 </DropdownMenuContent>
               </DropdownMenu>
+            </div>
             </div>
           </div>
 
@@ -1069,248 +1078,94 @@ export default function ContactsPage() {
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                 {contacts.map((contact) => (
-                  <Card key={contact._id} className={`bg-card border border-border hover:border-primary/50 transition-colors group cursor-pointer ${selectedContacts.includes(contact._id!) ? 'ring-2 ring-primary' : ''}
-                  }`} onClick={() => router.push(`/dashboard/contacts/${contact._id}`)}>
-                  <CardHeader className="pb-3">
-                    <div className="flex justify-between items-start">
-                      <div className="flex items-start gap-3 flex-1 min-w-0">
-                        <div className="flex items-center gap-2">
-                          <div
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              toggleContactSelection(contact._id!);
-                            }}
-                            className="flex-shrink-0"
-                          >
-                            <Checkbox
-                              checked={selectedContacts.includes(contact._id!)}
-                            />
-                          </div>
-                          <div className="w-12 h-12 bg-gradient-to-br from-primary/20 to-primary/10 rounded-xl flex items-center justify-center flex-shrink-0">
-                            <span className="text-primary font-semibold text-lg">
-                              {contact.name.charAt(0).toUpperCase()}
-                            </span>
-                          </div>
-                        </div>
-                        <div className="flex-1 min-w-0">
-                          <CardTitle className="text-lg truncate text-foreground">
-                            {contact.name}
-                          </CardTitle>
-                          <div className="flex items-center gap-2 mt-1 flex-wrap">
-                            <Badge className={`text-xs ${CONTACT_TYPE_COLORS[contact.contactType || 'personal'] || 'bg-gray-100 text-gray-800'}`}>
-                              {contact.contactType || 'personal'}
-                            </Badge>
-                            <Badge className={`text-xs ${PRIORITY_COLORS[contact.priority || 'medium'] || 'bg-yellow-100 text-yellow-800'}`}>
-                              {contact.priority || 'medium'}
-                            </Badge>
-                            {contact.visibilityLevel && (
-                              <Badge className={`text-xs ${contact.visibilityLevel === 'universal' ? 'bg-blue-100 text-blue-800 dark:bg-blue-900/20 dark:text-blue-400' :
-                                  contact.visibilityLevel === 'departmental' ? 'bg-purple-100 text-purple-800 dark:bg-purple-900/20 dark:text-purple-400' :
-                                    'bg-gray-100 text-gray-800 dark:bg-gray-900/20 dark:text-gray-400'
-                                }`}>
-                                {contact.visibilityLevel === 'universal' ? '🌐 Universal' :
-                                  contact.visibilityLevel === 'departmental' ? '🏢 Departmental' :
-                                    '👤 Personal'}
-                              </Badge>
-                            )}
-                          </div>
-                          {contact.company && (
-                            <CardDescription className="flex items-center mt-1">
-                              <Building2 className="h-4 w-4 mr-1" />
-                              {contact.company}
-                            </CardDescription>
-                          )}
-                          {contact.position && (
-                            <p className="text-sm text-muted-foreground mt-1">{contact.position}</p>
-                          )}
-                        </div>
-                      </div>
-
-                      <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                        <TooltipProvider>
-                          <Tooltip>
-                            <TooltipTrigger asChild>
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  router.push(`/dashboard/contacts/edit/${contact._id}`);
-                                }}
-                                className="hover:bg-blue-50 hover:text-blue-600"
-                              >
-                                <Edit2 className="h-4 w-4" />
-                              </Button>
-                            </TooltipTrigger>
-                            <TooltipContent>Edit Contact</TooltipContent>
-                          </Tooltip>
-                        </TooltipProvider>
-
-                        <TooltipProvider>
-                          <Tooltip>
-                            <TooltipTrigger asChild>
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setContactToDelete(contact._id!);
-                                }}
-                                className="hover:bg-red-50 hover:text-red-600"
-                              >
-                                <Trash2 className="h-4 w-4" />
-                              </Button>
-                            </TooltipTrigger>
-                            <TooltipContent>Delete Contact</TooltipContent>
-                          </Tooltip>
-                        </TooltipProvider>
-                      </div>
-                    </div>
-                  </CardHeader>
-
-                  <CardContent className="space-y-4">
-                    {/* Contact Info */}
-                    <div className="space-y-3">
-                      <div className="flex items-center justify-between p-2 bg-muted/30 rounded-lg">
-                        <div className="flex items-center gap-3">
-                          <div className="p-2 bg-blue-100 dark:bg-blue-900/20 rounded-lg">
-                            <Phone className="h-4 w-4 text-blue-600 dark:text-blue-400" />
-                          </div>
-                          <span className="text-foreground font-medium">
-                            {contact.phone}
-                          </span>
-                        </div>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            window.open(`tel:${contact.phone}`);
-                          }}
-                          className="hover:bg-blue-50 hover:text-blue-600"
-                        >
-                          <Phone className="h-4 w-4" />
-                        </Button>
-                      </div>
-
-                      {contact.email && (
-                        <div className="flex items-center justify-between p-2 bg-muted/30 rounded-lg">
-                          <div className="flex items-center gap-3 flex-1 min-w-0">
-                            <div className="p-2 bg-green-100 dark:bg-green-900/20 rounded-lg">
-                              <Mail className="h-4 w-4 text-green-600 dark:text-green-400" />
-                            </div>
-                            <span
-                              className="text-foreground font-medium truncate"
-                              title={contact.email}
-                            >
-                              {contact.email}
-                            </span>
-                          </div>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              window.open(`mailto:${contact.email}`);
-                            }}
-                            className="hover:bg-green-50 hover:text-green-600 flex-shrink-0"
-                          >
-                            <Mail className="h-4 w-4" />
-                          </Button>
-                        </div>
-                      )}
-
-                      {contact.address && (
-                        <div className="flex items-center justify-between p-2 bg-muted/30 rounded-lg">
-                          <div className="flex items-center gap-3 flex-1 min-w-0">
-                            <div className="p-2 bg-orange-100 dark:bg-orange-900/20 rounded-lg">
-                              <MapPin className="h-4 w-4 text-orange-600 dark:text-orange-400" />
-                            </div>
-                            <span
-                              className="text-foreground font-medium truncate"
-                              title={contact.address}
-                            >
-                              {contact.address}
-                            </span>
-                          </div>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              window.open(`https://maps.google.com/?q=${encodeURIComponent(contact.address || '')}`);
-                            }}
-                            className="hover:bg-orange-50 hover:text-orange-600 flex-shrink-0"
-                          >
-                            <MapPin className="h-4 w-4" />
-                          </Button>
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Department and Role */}
-                    {(contact.department || contact.role) && (
-                      <div className="flex flex-wrap gap-2">
-                        {contact.department && (
-                          <Badge variant="outline" className="text-xs">
-                            Dept: {typeof contact.department === 'string' ? contact.department : contact.department.name}
-                          </Badge>
-                        )}
-                        {contact.role && (
-                          <Badge variant="outline" className="text-xs">
-                            Role: {contact.role}
-                          </Badge>
-                        )}
-                      </div>
-                    )}
-
-                    {/* Customer Status */}
-                    <div className="flex items-center justify-between p-2 bg-muted/30 rounded-lg">
-                      <div className="flex items-center gap-3">
-                        <div className="p-2 bg-purple-100 dark:bg-purple-900/20 rounded-lg">
-                          <Users className="h-4 w-4 text-purple-600 dark:text-purple-400" />
-                        </div>
-                        <span className="text-foreground font-medium">
-                          Customer Status
-                        </span>
-                      </div>
+                  <Card
+                    key={contact._id}
+                    className={`flex flex-col p-5 transition-colors hover:border-primary/40 ${selectedContacts.includes(contact._id!) ? 'ring-2 ring-primary' : ''}`}
+                  >
+                    <div className="flex items-start gap-3">
                       <Checkbox
-                        checked={contact.isCustomer || false}
-                        className="h-5 w-5"
-                        disabled
+                        className="mt-4"
+                        aria-label={`Select ${contact.name}`}
+                        checked={selectedContacts.includes(contact._id!)}
+                        onCheckedChange={() => toggleContactSelection(contact._id!)}
                       />
+                      <div className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl text-lg font-semibold ${CONTACT_TYPE_COLORS[contact.contactType || 'personal'] || CONTACT_TYPE_COLORS.personal}`}>
+                        {contact.name.charAt(0).toUpperCase()}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <h3 className="truncate font-semibold" title={contact.name}>{contact.name}</h3>
+                        <div className="mt-1.5 flex flex-wrap gap-1.5">
+                          <Badge className={`capitalize shadow-none ${CONTACT_TYPE_COLORS[contact.contactType || 'personal'] || CONTACT_TYPE_COLORS.personal}`}>
+                            {contact.contactType || 'personal'}
+                          </Badge>
+                          <Badge className={`capitalize shadow-none ${PRIORITY_COLORS[contact.priority || 'medium'] || PRIORITY_COLORS.medium}`}>
+                            {contact.priority || 'medium'}
+                          </Badge>
+                          {contact.visibilityLevel && (
+                            <Badge className={`capitalize shadow-none ${VISIBILITY_COLORS[contact.visibilityLevel]}`}>{contact.visibilityLevel}</Badge>
+                          )}
+                          {contact.isCustomer && <Badge variant="outline">Customer</Badge>}
+                        </div>
+                      </div>
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <Button variant="ghost" size="icon" className="h-8 w-8 shrink-0" aria-label={`Actions for ${contact.name}`}>
+                            <MoreVertical className="h-4 w-4" />
+                          </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end">
+                          <DropdownMenuItem onClick={() => router.push(`/dashboard/contacts/edit/${contact._id}`)}>
+                            <Edit2 className="mr-2 h-4 w-4" /> Edit
+                          </DropdownMenuItem>
+                          {contact.address && (
+                            <DropdownMenuItem onClick={() => window.open(`https://maps.google.com/?q=${encodeURIComponent(contact.address || '')}`, '_blank', 'noopener')}>
+                              <MapPin className="mr-2 h-4 w-4" /> Open in Maps
+                            </DropdownMenuItem>
+                          )}
+                          <DropdownMenuItem className="text-destructive focus:text-destructive" onClick={() => setContactToDelete(contact._id!)}>
+                            <Trash2 className="mr-2 h-4 w-4" /> Delete
+                          </DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
                     </div>
 
-                    {/* Tags */}
+                    <div className="mt-4 space-y-1.5 text-sm text-muted-foreground">
+                      {(contact.company || contact.position) && (
+                        <p className="flex items-center gap-2">
+                          <Building2 className="h-4 w-4 shrink-0" />
+                          <span className="truncate">{[contact.company, contact.position].filter(Boolean).join(' · ')}</span>
+                        </p>
+                      )}
+                      <p className="flex items-center gap-2"><Phone className="h-4 w-4 shrink-0" /><span className="truncate">{contact.phone}</span></p>
+                      {contact.email && (
+                        <p className="flex items-center gap-2"><Mail className="h-4 w-4 shrink-0" /><span className="truncate" title={contact.email}>{contact.email}</span></p>
+                      )}
+                    </div>
+
                     {contact.tags && contact.tags.length > 0 && (
-                      <div className="flex flex-wrap gap-2">
-                        {contact.tags.slice(0, 3).map((tag, index) => (
-                          <Badge
-                            key={index}
-                            variant="secondary"
-                            className="text-xs cursor-pointer hover:bg-primary/10 hover:text-primary transition-colors"
-                            onClick={() => toggleFilter('tags', tag)}
-                          >
+                      <div className="mt-3 flex flex-wrap gap-1.5">
+                        {contact.tags.slice(0, 3).map(tag => (
+                          <button key={tag} type="button" onClick={() => toggleFilter('tags', tag)} className="rounded-md bg-secondary px-2 py-0.5 text-xs font-medium hover:bg-accent hover:text-accent-foreground">
                             {tag}
-                          </Badge>
+                          </button>
                         ))}
-                        {contact.tags.length > 3 && (
-                          <Badge variant="secondary" className="text-xs bg-muted">
-                            +{contact.tags.length - 3} more
-                          </Badge>
-                        )}
+                        {contact.tags.length > 3 && <span className="px-1 py-0.5 text-xs text-muted-foreground">+{contact.tags.length - 3} more</span>}
                       </div>
                     )}
 
-                    {/* Notes preview */}
-                    {contact.notes && (
-                      <div className="p-3 bg-muted/30 rounded-lg">
-                        <p className="text-sm text-muted-foreground line-clamp-2">
-                          {contact.notes}
-                        </p>
-                      </div>
-                    )}
-                  </CardContent>
+                    <div className="mt-auto flex items-center gap-2 pt-4">
+                      <Button asChild variant="outline" size="icon" className="h-9 w-9 rounded-full">
+                        <a href={`tel:${contact.phone}`} aria-label={`Call ${contact.name}`}><Phone className="h-4 w-4" /></a>
+                      </Button>
+                      {contact.email && (
+                        <Button asChild variant="outline" size="icon" className="h-9 w-9 rounded-full">
+                          <a href={`mailto:${contact.email}`} aria-label={`Email ${contact.name}`}><Mail className="h-4 w-4" /></a>
+                        </Button>
+                      )}
+                      <Link href={`/dashboard/contacts/${contact._id}`} className="ml-auto inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline dark:text-rose-300">
+                        View Details <ArrowRight className="h-4 w-4" />
+                      </Link>
+                    </div>
                   </Card>
                 ))}
               </div>

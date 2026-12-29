@@ -15,8 +15,18 @@ const API_URL = config.apiUrl;
 let socket: SocketType | null = null;
 let isConnecting = false;
 
-// Initialize socket with safe singleton + reconnection
-export const initializeSocket = async (token?: string): Promise<SocketType | null> => {
+let pending: Promise<SocketType | null> | null = null;
+
+// Initialize socket with safe singleton + reconnection.
+// Callers arriving while the socket is still being created share that attempt.
+export const initializeSocket = (token?: string): Promise<SocketType | null> => {
+  pending ??= openSocket(token).finally(() => {
+    pending = null;
+  });
+  return pending;
+};
+
+const openSocket = async (token?: string): Promise<SocketType | null> => {
   if (!API_URL) {
     console.warn("⚠️ NEXT_PUBLIC_API_URL environment variable is not set");
     return null;

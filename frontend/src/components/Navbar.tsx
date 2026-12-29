@@ -2,7 +2,6 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import {
   Menu,
   Search,
@@ -10,60 +9,47 @@ import {
   LogOut,
   HelpCircle,
   User,
-  Shield,
-
+  Shield
 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
-import { Input } from "@/components/ui/input";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Badge } from "@/components/ui/badge";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/tooltip";
 import ThemeSwitcher from "@/components/ThemeSwitcher";
 import { useAuth } from "@/contexts/AuthContext";
 import { NotificationCenter } from "@/components/NotificationCenter";
+import TopbarSearch, { SearchPage } from "@/components/TopbarSearch";
 
 interface NavbarProps {
   toggleSidebar: () => void;
   isMobile: boolean;
+  searchPages: SearchPage[];
+  canSearchProjects: boolean;
+  canSearchEmployees: boolean;
 }
 
-interface Notification {
-  id: number;
-  type: string;
-  title: string;
-  message: string;
-  time: string;
-  isRead: boolean;
-  icon: any;
-  color: string;
-}
-
-export default function Navbar({ toggleSidebar, isMobile }: NavbarProps) {
+export default function Navbar({ toggleSidebar, isMobile, searchPages, canSearchProjects, canSearchEmployees }: NavbarProps) {
   const { user, logout } = useAuth();
-  const [searchQuery, setSearchQuery] = useState("");
-  const router = useRouter();
+  const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
 
   const handleLogout = async () => {
     await logout();
   };
 
-  const handleSearch = (e: React.FormEvent) => {
-    e.preventDefault();
-    // Implement search functionality
-  };
+  const searchProps = { pages: searchPages, canSearchProjects, canSearchEmployees };
 
   const getRoleColor = (role: any) => {
     const roleName = typeof role === 'string' ? role : role?.name || '';
     switch (roleName.toLowerCase()) {
       case 'root':
-        return 'bg-red-500';
+        return 'bg-primary';
       case 'super_admin':
       case 'superadmin':
         return 'bg-purple-500';
       case 'admin':
-        return 'bg-red-500';
+        return 'bg-primary';
       case 'manager':
         return 'bg-green-500';
       default:
@@ -72,9 +58,9 @@ export default function Navbar({ toggleSidebar, isMobile }: NavbarProps) {
   };
 
   return (
-    <header className="h-16 border-b border-border bg-card">
-      <div className="flex h-full items-center justify-between px-4 sm:px-6">
-        <div className="flex items-center space-x-4">
+    <header>
+      <div className="flex h-[4.5rem] items-center justify-between gap-4 px-4 sm:px-6">
+        <div className="flex min-w-0 flex-1 items-center space-x-4">
           {isMobile && (
             <TooltipProvider>
               <Tooltip>
@@ -83,7 +69,7 @@ export default function Navbar({ toggleSidebar, isMobile }: NavbarProps) {
                     onClick={toggleSidebar}
                     variant="ghost"
                     size="icon"
-                    className="hover:bg-accent rounded-md transition-colors"
+                    className="topbar-button"
                     aria-label="Toggle sidebar"
                   >
                     <Menu className="h-5 w-5" />
@@ -96,20 +82,7 @@ export default function Navbar({ toggleSidebar, isMobile }: NavbarProps) {
             </TooltipProvider>
           )}
 
-          <form onSubmit={handleSearch} className="hidden md:block">
-            <div className="relative">
-              <div className="absolute inset-y-0 left-0 flex items-center pl-3 pointer-events-none">
-                <Search className="h-4 w-4 text-muted-foreground" />
-              </div>
-              <Input
-                type="text"
-                placeholder="Search projects, employees, budgets..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-80 pl-10"
-              />
-            </div>
-          </form>
+          <TopbarSearch {...searchProps} className="hidden w-full max-w-md md:block" />
         </div>
 
         <div className="flex items-center space-x-2">
@@ -117,7 +90,14 @@ export default function Navbar({ toggleSidebar, isMobile }: NavbarProps) {
           <TooltipProvider>
             <Tooltip>
               <TooltipTrigger asChild>
-                <Button variant="ghost" size="icon" className="md:hidden hover:bg-accent rounded-md transition-colors">
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="topbar-button md:hidden"
+                  aria-label="Search"
+                  aria-expanded={mobileSearchOpen}
+                  onClick={() => setMobileSearchOpen(open => !open)}
+                >
                   <Search className="h-4 w-4" />
                 </Button>
               </TooltipTrigger>
@@ -131,8 +111,10 @@ export default function Navbar({ toggleSidebar, isMobile }: NavbarProps) {
           <TooltipProvider>
             <Tooltip>
               <TooltipTrigger asChild>
-                <Button variant="ghost" size="icon" className="hover:bg-accent rounded-md transition-colors">
-                  <HelpCircle className="h-4 w-4" />
+                <Button asChild variant="ghost" size="icon" className="topbar-button">
+                  <Link href="/support" target="_blank" aria-label="Help and support">
+                    <HelpCircle className="h-4 w-4" />
+                  </Link>
                 </Button>
               </TooltipTrigger>
               <TooltipContent>
@@ -152,12 +134,12 @@ export default function Navbar({ toggleSidebar, isMobile }: NavbarProps) {
             <DropdownMenuTrigger asChild>
               <Button variant="ghost" className="relative h-10 w-10 rounded-full hover:bg-accent transition-colors">
                 <div className="relative">
-                  <Avatar className="h-9 w-9">
+                  <Avatar className="h-10 w-10">
                     <AvatarFallback className={`${getRoleColor(user?.role)} text-white font-semibold`}>
                       {user?.name?.charAt(0).toUpperCase() || "U"}
                     </AvatarFallback>
                   </Avatar>
-                  <div className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 bg-green-500 border-2 border-card rounded-full" />
+                  <div className="absolute bottom-0 right-0 w-3 h-3 bg-emerald-500 border-2 border-card rounded-full" />
                 </div>
               </Button>
             </DropdownMenuTrigger>
@@ -172,7 +154,7 @@ export default function Navbar({ toggleSidebar, isMobile }: NavbarProps) {
                   <div className="flex-1 min-w-0">
                     <p className="text-sm font-semibold leading-none truncate">{user?.name || "User"}</p>
                     <p className="text-xs leading-none text-muted-foreground mt-1 truncate">
-                      {user?.email || "user@example.com"}
+                      {user?.email}
                     </p>
                     <Badge variant="outline" className="w-fit mt-2 text-xs">
                       <Shield className="h-3 w-3 mr-1" />
@@ -204,6 +186,11 @@ export default function Navbar({ toggleSidebar, isMobile }: NavbarProps) {
           </DropdownMenu>
         </div>
       </div>
+      {mobileSearchOpen && (
+        <div className="px-4 pb-3 md:hidden">
+          <TopbarSearch {...searchProps} autoFocus onNavigate={() => setMobileSearchOpen(false)} />
+        </div>
+      )}
     </header>
   );
 }

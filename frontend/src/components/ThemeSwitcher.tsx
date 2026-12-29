@@ -49,7 +49,7 @@ export default function ThemeSwitcher() {
 
   if (!mounted) {
     return (
-      <Button variant="ghost" size="icon" className="w-9 h-9 hover:bg-accent/50 rounded-xl transition-all duration-300">
+      <Button variant="ghost" size="icon" className="topbar-button">
         <Palette className="h-4 w-4 animate-pulse" />
         <span className="sr-only">Loading theme</span>
       </Button>
@@ -96,7 +96,7 @@ export default function ThemeSwitcher() {
         <Button
           variant="ghost"
           size="icon"
-          className="w-9 h-9 hover:bg-accent/50 rounded-xl transition-all"
+          className="topbar-button"
         >
           {getIcon()}
           <span className="sr-only">Toggle theme</span>

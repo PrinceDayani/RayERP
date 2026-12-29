@@ -85,10 +85,19 @@ export interface ContactFilterParams {
   sortOrder?: 'asc' | 'desc';
 }
 
+// The most the API returns per page
+const CONTACTS_PAGE_SIZE = 100;
+
 // Get all contacts
 export const getContacts = async (): Promise<Contact[]> => {
-  const response = await api.get('/contacts');
-  return response.data.data || [];
+  const contacts: Contact[] = [];
+  let pages = 1;
+  for (let page = 1; page <= pages; page++) {
+    const { data } = await api.get('/contacts', { params: { page, limit: CONTACTS_PAGE_SIZE } });
+    contacts.push(...(data.data || []));
+    pages = data.pagination?.pages ?? 1;
+  }
+  return contacts;
 };
 
 // Get a single contact

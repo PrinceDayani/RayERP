@@ -9,10 +9,12 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Input } from '@/components/ui/input';
-import { FileText, MessageSquare, Share2, UserPlus, CheckCircle, Clock, Filter, Upload, Trash2, Edit, Eye, Activity as ActivityIconLucide, Calendar, RefreshCw, Search, X, Info, Shield, Database, User, Settings, TrendingUp, Download, BarChart3, Undo2 } from 'lucide-react';
+import { FileText, MessageSquare, Share2, UserPlus, CheckCircle, Clock, Filter, Upload, Trash2, Edit, Eye, Activity as ActivityIconLucide, Calendar, RefreshCw, Search, X, Info, Shield, Database, User, Settings, TrendingUp, Download, BarChart3, Undo2, ChevronDown, ChevronUp, FolderOpen } from 'lucide-react';
 import { useDebounce } from '@/lib/hooks/useDebounce';
 import { exportToCSV, exportToExcel, exportToPDF, fetchAllActivities, groupActivitiesByRequest } from '@/lib/utils/activityExport';
 import { ActivityCharts } from '@/components/ActivityCharts';
+import PageHeader from '@/components/PageHeader';
+import StatCard from '@/components/StatCard';
 import { useToast } from '@/hooks/use-toast';
 import { io, Socket } from 'socket.io-client';
 
@@ -52,7 +54,13 @@ interface ActivityStats {
   monthActivities: number;
   resourceTypeStats: { _id: string; count: number }[];
   actionStats: { _id: string; count: number }[];
+  daily?: { date: string; count: number }[];
 }
+
+const PAST_TENSE: Record<string, string> = {
+  login: 'logged in', logout: 'logged out', auth: 'authenticated', submit: 'submitted', reset: 'reset', apply: 'applied', deny: 'denied', verify: 'verified',
+};
+const pastTense = (action: string) => PAST_TENSE[action] ?? (action.endsWith('e') ? `${action}d` : /ed$/.test(action) ? action : `${action}ed`);
 
 const getActionIcon = (action: string, resourceType: string) => {
   if (action === 'share' && resourceType === 'file') return <Upload className="h-4 w-4" />;
@@ -69,13 +77,13 @@ const getActionIcon = (action: string, resourceType: string) => {
 
 const getActionColor = (action: string) => {
   switch (action) {
-    case 'share': return 'bg-primary';
-    case 'comment': return 'bg-primary/80';
-    case 'create': return 'bg-primary';
-    case 'update': return 'bg-primary/70';
-    case 'delete': return 'bg-destructive';
-    case 'complete': return 'bg-primary';
-    default: return 'bg-muted-foreground';
+    case 'share':
+    case 'comment': return 'bg-violet-100 text-violet-700 dark:bg-violet-500/15 dark:text-violet-300';
+    case 'create':
+    case 'complete': return 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300';
+    case 'update': return 'bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300';
+    case 'delete': return 'bg-rose-100 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300';
+    default: return 'bg-blue-100 text-blue-700 dark:bg-blue-500/15 dark:text-blue-300';
   }
 };
 
@@ -115,6 +123,7 @@ function ActivityPageContent() {
   const [projectNameFilter, setProjectNameFilter] = useState('');
   const [stats, setStats] = useState<ActivityStats | null>(null);
   const [showCharts, setShowCharts] = useState(false);
+  const [showFilters, setShowFilters] = useState(true);
   const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
   const [ipAddressFilter, setIpAddressFilter] = useState('');
   const [minDurationFilter, setMinDurationFilter] = useState('');
@@ -636,7 +645,7 @@ function ActivityPageContent() {
       // Show toast notification
       toast({
         title: 'New Activity',
-        description: `${newActivity.userName} ${newActivity.action}d ${newActivity.resource}`,
+        description: `${newActivity.userName} ${pastTense(newActivity.action)} ${newActivity.resource}`,
         duration: 3000,
       });
     });
@@ -660,19 +669,16 @@ function ActivityPageContent() {
     return groupedActivities;
   }, [groupedActivities]);
 
+  const dailyCounts = stats?.daily?.map(day => day.count);
+
   return (
-    <div className="min-h-screen bg-background">
-      <div className="max-w-[1600px] mx-auto p-4 md:p-6 space-y-6">
-        {/* Header Section */}
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-card rounded-lg p-6 border border-border">
-          <div className="space-y-1">
-            <h1 className="text-3xl font-bold text-foreground">Activity Feed</h1>
-            <p className="text-muted-foreground">Monitor all activities across your organization</p>
-            {loading && searchQuery && <p className="text-xs text-primary">🔍 Searching...</p>}
-            {loading && exportProgress && <p className="text-xs text-primary">📤 Exporting {exportProgress.current}/{exportProgress.total}...</p>}
-            {loading && !searchQuery && !exportProgress && <p className="text-xs text-muted-foreground">Loading activities...</p>}
-          </div>
-          <div className="flex items-center gap-2">
+    <div>
+      <div className="max-w-[1600px] mx-auto p-2 md:p-4 space-y-6">
+        <PageHeader
+          title="Activity Feed"
+          description={exportProgress ? `Exporting ${exportProgress.current}/${exportProgress.total}...` : 'Monitor all activities across your organization'}
+          className="pb-0"
+          actions={<>
             <Button variant="outline" size="sm" onClick={() => setGroupByRequest(!groupByRequest)} className="gap-2">
               <ActivityIconLucide className="h-4 w-4" />
               {groupByRequest ? 'Ungroup' : 'Group'}
@@ -701,52 +707,16 @@ function ActivityPageContent() {
               <RefreshCw className="h-4 w-4" />
               Refresh
             </Button>
-          </div>
-        </div>
+          </>}
+        />
 
         {/* Stats Cards */}
         {stats && !searchQuery && (
-          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
-            <Card className="bg-card border border-border hover:border-primary/50 transition-colors">
-              <CardContent className="p-6">
-                <div className="flex justify-between items-start mb-3">
-                  <p className="text-sm font-medium text-muted-foreground">Total Activities</p>
-                  <TrendingUp className="h-5 w-5 text-muted-foreground" />
-                </div>
-                <h3 className="text-3xl font-bold mb-2 text-foreground">{stats.totalActivities}</h3>
-                <p className="text-xs text-muted-foreground">All time</p>
-              </CardContent>
-            </Card>
-            <Card className="bg-card border border-border hover:border-primary/50 transition-colors">
-              <CardContent className="p-6">
-                <div className="flex justify-between items-start mb-3">
-                  <p className="text-sm font-medium text-muted-foreground">Today</p>
-                  <Clock className="h-5 w-5 text-muted-foreground" />
-                </div>
-                <h3 className="text-3xl font-bold mb-2 text-foreground">{stats.todayActivities}</h3>
-                <p className="text-xs text-muted-foreground">Last 24 hours</p>
-              </CardContent>
-            </Card>
-            <Card className="bg-card border border-border hover:border-primary/50 transition-colors">
-              <CardContent className="p-6">
-                <div className="flex justify-between items-start mb-3">
-                  <p className="text-sm font-medium text-muted-foreground">This Week</p>
-                  <Calendar className="h-5 w-5 text-muted-foreground" />
-                </div>
-                <h3 className="text-3xl font-bold mb-2 text-foreground">{stats.weekActivities}</h3>
-                <p className="text-xs text-muted-foreground">Last 7 days</p>
-              </CardContent>
-            </Card>
-            <Card className="bg-card border border-border hover:border-primary/50 transition-colors">
-              <CardContent className="p-6">
-                <div className="flex justify-between items-start mb-3">
-                  <p className="text-sm font-medium text-muted-foreground">This Month</p>
-                  <ActivityIconLucide className="h-5 w-5 text-muted-foreground" />
-                </div>
-                <h3 className="text-3xl font-bold mb-2 text-foreground">{stats.monthActivities}</h3>
-                <p className="text-xs text-muted-foreground">Last 30 days</p>
-              </CardContent>
-            </Card>
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <StatCard icon={ActivityIconLucide} tone="red" label="Total Activities" value={stats.totalActivities} note="Kept for 90 days" series={dailyCounts} seriesLabel="Activities per day, last 31 days" />
+            <StatCard icon={Clock} tone="violet" label="Today" value={stats.todayActivities} note="Since midnight" series={dailyCounts?.slice(-7)} seriesLabel="Activities per day, last 7 days" />
+            <StatCard icon={Calendar} tone="green" label="This Week" value={stats.weekActivities} note="Since Sunday" series={dailyCounts?.slice(-14)} seriesLabel="Activities per day, last 14 days" />
+            <StatCard icon={TrendingUp} tone="amber" label="This Month" value={stats.monthActivities} note="Since the 1st" series={dailyCounts?.slice(-new Date().getDate())} seriesLabel="Activities per day this month" />
           </div>
         )}
 
@@ -788,13 +758,13 @@ function ActivityPageContent() {
 
         {/* Filters Section */}
         <Card className="bg-card border border-border">
-        <CardHeader>
-          <div className="flex items-center justify-between">
+        <CardHeader className={showFilters ? '' : 'pb-6'}>
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2">
               <Filter className="h-5 w-5 text-primary" />
               <CardTitle className="text-lg">Filters</CardTitle>
             </div>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <Button variant="outline" size="sm" onClick={() => setQuickFilter('today')}>
                 Today
               </Button>
@@ -807,10 +777,14 @@ function ActivityPageContent() {
               <Button variant="outline" size="sm" onClick={() => setQuickFilter('month')}>
                 This Month
               </Button>
+              <Button variant="ghost" size="sm" onClick={() => setShowFilters(!showFilters)} aria-expanded={showFilters} className="text-primary dark:text-rose-300">
+                {showFilters ? 'Hide' : 'Show'} Filters
+                {showFilters ? <ChevronUp className="ml-1 h-4 w-4" /> : <ChevronDown className="ml-1 h-4 w-4" />}
+              </Button>
             </div>
           </div>
         </CardHeader>
-        <CardContent>
+        {showFilters && <CardContent>
 
           {/* Filters */}
           <div className="space-y-4">
@@ -902,7 +876,7 @@ function ActivityPageContent() {
                   />
                 </div>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <Input
                   type="date"
                   value={startDate}
@@ -997,7 +971,7 @@ function ActivityPageContent() {
               </div>
             )}
           </div>
-        </CardContent>
+        </CardContent>}
       </Card>
 
         {error ? (
@@ -1040,14 +1014,14 @@ function ActivityPageContent() {
           </CardContent>
         </Card>
         ) : (
-          <div className="space-y-4">
+          <div className="space-y-3">
             {displayedActivities.map((activity) => (
               <Card 
                 key={activity._id} 
-                className="bg-card border border-border hover:border-primary/50 transition-colors group overflow-hidden"
+                className="overflow-hidden border-l-4 border-l-primary transition-colors hover:border-primary/40 hover:border-l-primary"
               tabIndex={0}
               role="article"
-              aria-label={`Activity: ${activity.userName} ${activity.action}d ${activity.resource}`}
+              aria-label={`Activity: ${activity.userName} ${pastTense(activity.action)} ${activity.resource}`}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' || e.key === ' ') {
                   e.preventDefault();
@@ -1055,37 +1029,37 @@ function ActivityPageContent() {
                 }
               }}
             >
-                <CardContent className="p-6">
+                <CardContent className="p-4 md:p-5">
                 <div className="flex gap-4">
-                  <div className="relative flex-shrink-0">
-                    <div className={`w-12 h-12 rounded-xl ${getActionColor(activity.action)} flex items-center justify-center text-white`}>
+                  <div className="relative flex-shrink-0 self-start">
+                    <div className={`w-12 h-12 rounded-xl ${getActionColor(activity.action)} flex items-center justify-center`}>
                       {getActionIcon(activity.action, activity.resourceType)}
                     </div>
-                    <div className="absolute -bottom-1 -right-1 w-4 h-4 bg-background rounded-full flex items-center justify-center">
+                    <div className="absolute -bottom-1 -right-1 w-4 h-4 bg-card rounded-full flex items-center justify-center">
                       <div className={`w-2.5 h-2.5 rounded-full ${
-                        activity.status === 'success' ? 'bg-primary' : 
-                        activity.status === 'error' ? 'bg-destructive' : 'bg-muted-foreground'
+                        activity.status === 'success' ? 'bg-emerald-500' : 
+                        activity.status === 'error' ? 'bg-destructive' : 'bg-amber-500'
                       }`}></div>
                     </div>
                   </div>
                   <div className="flex-1 min-w-0">
                     <div className="flex items-start justify-between gap-4">
-                      <div className="flex-1">
+                      <div className="min-w-0 flex-1">
                         <p className="font-medium text-base leading-relaxed">
-                          <span className="font-bold text-primary">{activity.userName}</span>
+                          <span className="font-bold text-primary dark:text-rose-300">{activity.userName}</span>
                           {' '}
-                          <span className="text-muted-foreground capitalize">{activity.action}d</span>
+                          <span className="text-muted-foreground">{pastTense(activity.action)}</span>
                           {' '}
-                          <span className="font-semibold text-foreground">{activity.resource}</span>
+                          {!['login', 'logout', 'auth'].includes(activity.action) && <span className="font-semibold text-foreground">{activity.resource}</span>}
                         </p>
-                        <p className="text-sm text-muted-foreground mt-2 leading-relaxed">{activity.details}</p>
-                        <div className="flex gap-2 mt-3 flex-wrap">
+                        <p className="text-sm text-muted-foreground mt-1 leading-relaxed break-words">{activity.details}</p>
+                        <div className="flex gap-2 mt-2 flex-wrap">
                           <Badge variant="outline" className="text-xs capitalize font-medium">
                             {activity.resourceType}
                           </Badge>
                           {(activity.projectId || activity.projectName) && (
                             <Badge variant="secondary" className="text-xs">
-                              📁 {activity.projectId?.name || activity.projectName}
+                              <FolderOpen className="mr-1 h-3 w-3" />{activity.projectId?.name || activity.projectName}
                             </Badge>
                           )}
                           {activity.metadata?.category && (
@@ -1111,7 +1085,7 @@ function ActivityPageContent() {
                           </span>
                         </div>
                         <div className="flex items-center gap-2">
-                          {activity.status === 'success' && <CheckCircle className="h-4 w-4 text-primary" aria-label="Success" />}
+                          {activity.status === 'success' && <CheckCircle className="h-4 w-4 text-emerald-600 dark:text-emerald-400" aria-label="Success" />}
                           {activity.status === 'error' && <X className="h-4 w-4 text-destructive" aria-label="Error" />}
                           {activity.status === 'warning' && <Info className="h-4 w-4 text-yellow-600" aria-label="Warning" />}
                           <Button

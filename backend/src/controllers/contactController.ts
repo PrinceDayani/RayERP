@@ -191,7 +191,7 @@ export const getContacts = async (req: Request, res: Response) => {
       Contact.find(filter)
         .populate('department', 'name')
         .populate('createdBy', 'name email')
-        .sort({ name: 1 })
+        .sort({ name: 1, _id: 1 })
         .skip(skip)
         .limit(limitNum)
         .lean()

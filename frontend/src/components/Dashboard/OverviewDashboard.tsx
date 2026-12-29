@@ -8,7 +8,7 @@ import {
   ResponsiveContainer, Tooltip, XAxis, YAxis
 } from 'recharts';
 import {
-  Activity, AlertTriangle, ArrowDown, ArrowRight, ArrowUp, BarChart3, Bell, Briefcase,
+  Activity, AlertTriangle, ArrowRight, BarChart3, ChevronRight, Bell, Briefcase,
   CalendarClock, CheckCircle2, ClipboardCheck, FileText, PieChart as PieIcon, RefreshCw,
   UserPlus, Users, Wallet
 } from 'lucide-react';
@@ -16,6 +16,8 @@ import api from '@/lib/api/api';
 import { organizationAPI } from '@/lib/api/organizationAPI';
 import { useAuth } from '@/contexts/AuthContext';
 import { Skeleton } from '@/components/ui/skeleton';
+import PageHeader from '@/components/PageHeader';
+import StatCard, { StatChange } from '@/components/StatCard';
 
 type Range = '7d' | '30d' | '90d' | '1y';
 type Health = 'on-track' | 'at-risk' | 'delayed' | 'completed';
@@ -68,7 +70,8 @@ const fetchOverview = async (range: Range): Promise<Overview> => {
   return response.data.data;
 };
 
-const card = 'rounded-2xl border border-border bg-card text-card-foreground shadow-sm';
+const card = 'rounded-2xl border border-border/80 bg-card text-card-foreground shadow-sm shadow-primary/5';
+const viewAll = 'inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline dark:text-rose-300';
 
 function CardTitle({ icon: Icon, children, action }: { icon: React.ElementType; children: React.ReactNode; action?: React.ReactNode }) {
   return (
@@ -82,65 +85,17 @@ function CardTitle({ icon: Icon, children, action }: { icon: React.ElementType; 
   );
 }
 
-function Change({ value }: { value: number | null }) {
-  if (value === null) return <span className="text-xs text-muted-foreground">no earlier data</span>;
-  const up = value >= 0;
-  return (
-    <span className={`inline-flex items-center gap-0.5 text-xs font-medium ${up ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}`}>
-      {up ? <ArrowUp className="h-3 w-3" /> : <ArrowDown className="h-3 w-3" />}
-      {up ? '+' : ''}{value}%<span className="ml-1 font-normal text-muted-foreground">vs last month</span>
-    </span>
-  );
-}
-
-function KpiCard({ icon: Icon, label, kpi, color }: { icon: React.ElementType; label: string; kpi: Kpi; color: string }) {
-  const series = kpi.series.map((value, i) => ({ i, value }));
-  const gradientId = `kpi-${label.replace(/\s/g, '')}`;
-  return (
-    <div className={`${card} flex items-center gap-4 p-5`}>
-      <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full" style={{ background: `${color}1A`, color }}>
-        <Icon className="h-6 w-6" />
-      </div>
-      <div className="min-w-0 flex-1">
-        <p className="text-sm text-muted-foreground">{label}</p>
-        <p className="text-3xl font-bold leading-tight">{kpi.total.toLocaleString('en-IN')}</p>
-        <Change value={kpi.changePct} />
-      </div>
-      <div className="h-14 w-24 shrink-0" title="Last 6 months">
-        <ResponsiveContainer width="100%" height="100%">
-          <AreaChart data={series} margin={{ top: 4, right: 0, bottom: 0, left: 0 }}>
-            <defs>
-              <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor={color} stopOpacity={0.35} />
-                <stop offset="100%" stopColor={color} stopOpacity={0} />
-              </linearGradient>
-            </defs>
-            <Area type="monotone" dataKey="value" stroke={color} strokeWidth={2} fill={`url(#${gradientId})`} isAnimationActive={false} />
-          </AreaChart>
-        </ResponsiveContainer>
-      </div>
-    </div>
-  );
-}
-
-function ProgressCard({ average, activeProjects }: { average: number; activeProjects: number }) {
-  const radius = 34;
+function ProgressRing({ value }: { value: number }) {
+  const radius = 26;
   const circumference = 2 * Math.PI * radius;
   return (
-    <div className={`${card} flex items-center gap-4 p-5`}>
-      <svg width="84" height="84" viewBox="0 0 84 84" className="shrink-0 -rotate-90">
-        <circle cx="42" cy="42" r={radius} fill="none" stroke="currentColor" strokeWidth="8" className="text-muted/60" />
-        <circle
-          cx="42" cy="42" r={radius} fill="none" stroke={COLORS.red} strokeWidth="8" strokeLinecap="round"
-          strokeDasharray={circumference} strokeDashoffset={circumference * (1 - average / 100)}
-        />
-      </svg>
-      <div>
-        <p className="text-sm text-muted-foreground">Overall Progress</p>
-        <p className="text-3xl font-bold leading-tight">{average}%</p>
-        <p className="text-xs text-muted-foreground">average of {activeProjects} active projects</p>
-      </div>
-    </div>
+    <svg width="64" height="64" viewBox="0 0 64 64" aria-hidden="true" className="shrink-0 -rotate-90">
+      <circle cx="32" cy="32" r={radius} fill="none" stroke="currentColor" strokeWidth="7" className="text-rose-200/70 dark:text-rose-500/20" />
+      <circle
+        cx="32" cy="32" r={radius} fill="none" stroke={COLORS.red} strokeWidth="7" strokeLinecap="round"
+        strokeDasharray={circumference} strokeDashoffset={circumference * (1 - Math.min(100, value) / 100)}
+      />
+    </svg>
   );
 }
 
@@ -199,34 +154,30 @@ export default function OverviewDashboard() {
         { name: 'Overdue', value: data.tasks.overdue, color: COLORS.red }
       ]
     : [];
-  const barColors = [COLORS.red, COLORS.violet, COLORS.green, COLORS.amber, COLORS.blue];
   const pct = (part: number, whole: number) => (whole ? Math.round((part / whole) * 100) : 0);
 
   return (
-    <div className="space-y-6 p-4 md:p-6">
+    <div className="space-y-6 p-2 md:p-4">
       {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div className="border-l-4 border-primary pl-4">
-          <h1 className="text-2xl font-bold tracking-tight">Welcome back{firstName ? `, ${firstName}` : ''}!</h1>
-          <p className="text-sm text-muted-foreground">
-            Here&apos;s what&apos;s happening{companyName ? ` at ${companyName}` : ''} today.
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <span className="inline-flex items-center gap-2 rounded-full bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground">
+      <PageHeader
+        title={`Welcome back${firstName ? `, ${firstName}` : ''}!`}
+        description={`Here's what's happening${companyName ? ` at ${companyName}` : ''} today.`}
+        className="pb-0"
+        actions={<>
+          <span className="inline-flex items-center gap-2 rounded-full bg-zinc-900 px-3 py-1.5 text-xs font-medium text-white dark:bg-zinc-700">
             <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-400" />
             Live
           </span>
           <button
             type="button"
             onClick={() => overview.refetch()}
-            className="inline-flex items-center gap-2 rounded-full border border-border bg-card px-3 py-1.5 text-xs font-medium hover:bg-muted"
+            className="inline-flex items-center gap-2 rounded-full border border-border bg-card px-3 py-1.5 text-xs font-medium shadow-sm hover:bg-accent"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${overview.isFetching ? 'animate-spin' : ''}`} />
             {data ? `Updated ${new Date(data.generatedAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}` : 'Refresh'}
           </button>
-        </div>
-      </div>
+        </>}
+      />
 
       {overview.isError && !data && (
         <div className={`${card} p-6 text-sm text-destructive`}>
@@ -238,10 +189,10 @@ export default function OverviewDashboard() {
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {data ? (
           <>
-            <KpiCard icon={Users} label="Total Employees" kpi={data.kpis.employees} color={COLORS.red} />
-            <KpiCard icon={Briefcase} label="Total Projects" kpi={data.kpis.projects} color={COLORS.violet} />
-            <KpiCard icon={ClipboardCheck} label="Total Tasks" kpi={data.kpis.tasks} color={COLORS.green} />
-            <ProgressCard average={data.kpis.progress.average} activeProjects={data.kpis.progress.activeProjects} />
+            <StatCard icon={Users} tone="red" label="Total Employees" value={data.kpis.employees.total} note={<StatChange value={data.kpis.employees.changePct} />} series={data.kpis.employees.series} seriesLabel="Total employees, last 6 months" />
+            <StatCard icon={Briefcase} tone="violet" label="Total Projects" value={data.kpis.projects.total} note={<StatChange value={data.kpis.projects.changePct} />} series={data.kpis.projects.series} seriesLabel="Total projects, last 6 months" />
+            <StatCard icon={ClipboardCheck} tone="green" label="Total Tasks" value={data.kpis.tasks.total} note={<StatChange value={data.kpis.tasks.changePct} />} series={data.kpis.tasks.series} seriesLabel="Total tasks, last 6 months" />
+            <StatCard icon={Activity} tone="amber" label="Overall Progress" value={`${data.kpis.progress.average}%`} note={`Average of ${data.kpis.progress.activeProjects} active projects`} figure={<ProgressRing value={data.kpis.progress.average} />} />
           </>
         ) : (
           [...Array(4)].map((_, i) => <Skeleton key={i} className="h-28 rounded-2xl" />)
@@ -249,12 +200,12 @@ export default function OverviewDashboard() {
       </div>
 
       {/* Charts */}
-      <div className="grid gap-4 xl:grid-cols-[1.4fr_1fr_1fr]">
-        <div className={card}>
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)]">
+        <div className={`${card} bg-gradient-to-b from-rose-100/60 to-transparent to-30% dark:from-rose-500/10`}>
           <CardTitle
             icon={BarChart3}
             action={
-              <div className="flex gap-1">
+              <div className="flex shrink-0 gap-1">
                 {RANGES.map(r => (
                   <button
                     key={r}
@@ -310,7 +261,7 @@ export default function OverviewDashboard() {
             <Skeleton className="m-5 h-56 rounded-xl" />
           ) : (
             <div className="flex flex-col items-center gap-4 p-5 sm:flex-row">
-              <div className="relative h-44 w-44 shrink-0">
+              <div className="relative h-44 w-44 shrink-0 xl:h-32 xl:w-32 min-[1700px]:h-44 min-[1700px]:w-44">
                 <ResponsiveContainer width="100%" height="100%">
                   <PieChart>
                     <Pie data={taskSlices} dataKey="value" innerRadius="68%" outerRadius="100%" paddingAngle={1} stroke="none" isAnimationActive={false}>
@@ -327,7 +278,7 @@ export default function OverviewDashboard() {
               <ul className="w-full space-y-3 text-sm">
                 {taskSlices.map(s => (
                   <li key={s.name} className="flex items-center justify-between gap-3">
-                    <span className="inline-flex items-center gap-2"><span className="h-3 w-3 rounded-full" style={{ background: s.color }} />{s.name}</span>
+                    <span className="inline-flex items-center gap-2 whitespace-nowrap"><span className="h-3 w-3 rounded-full" style={{ background: s.color }} />{s.name}</span>
                     <span className="font-semibold">{pct(s.value, data.tasks.total)}%</span>
                   </li>
                 ))}
@@ -354,8 +305,13 @@ export default function OverviewDashboard() {
                     cursor={{ fill: 'currentColor', fillOpacity: 0.06 }}
                     formatter={(_v, _n, item: any) => [`${item.payload.completed} of ${item.payload.total} tasks done`, 'Completed']}
                   />
-                  <Bar dataKey="rate" radius={[6, 6, 0, 0]} maxBarSize={56}>
-                    {data.productivity.map((d, i) => <Cell key={d.department} fill={barColors[i % barColors.length]} />)}
+                  <defs>
+                    <linearGradient id="productivityFill" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stopColor="#BE123C" />
+                      <stop offset="100%" stopColor="#FB7185" />
+                    </linearGradient>
+                  </defs>
+                  <Bar dataKey="rate" radius={[8, 8, 0, 0]} maxBarSize={44} fill="url(#productivityFill)">
                     <LabelList dataKey="rate" position="top" formatter={(v: number) => `${v}%`} className="fill-foreground text-xs font-semibold" />
                   </Bar>
                 </BarChart>
@@ -366,58 +322,58 @@ export default function OverviewDashboard() {
       </div>
 
       {/* Lists */}
-      <div className="grid gap-4 xl:grid-cols-[1.6fr_1fr_0.9fr]">
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1.9fr)_minmax(0,1fr)_minmax(0,0.9fr)]">
         <div className={card}>
           <CardTitle
             icon={Briefcase}
-            action={<Link href="/dashboard/projects" className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline">View All <ArrowRight className="h-4 w-4" /></Link>}
+            action={<Link href="/dashboard/projects" className={viewAll}>View All <ArrowRight className="h-4 w-4" /></Link>}
           >
             Active Projects{data ? <span className="ml-2 text-sm font-normal text-muted-foreground">{data.activeProjects.total}</span> : null}
           </CardTitle>
           <div className="overflow-x-auto p-2">
-            <table className="w-full min-w-[640px] text-sm">
+            <table className="w-full min-w-[560px] text-sm">
               <thead>
                 <tr className="text-left text-muted-foreground">
-                  <th className="px-3 py-2 font-medium">Project</th>
-                  <th className="px-3 py-2 font-medium">Manager</th>
-                  <th className="px-3 py-2 font-medium">Progress</th>
-                  <th className="px-3 py-2 font-medium">Status</th>
-                  <th className="px-3 py-2 font-medium">Deadline</th>
-                  <th className="px-3 py-2 font-medium">Budget</th>
+                  <th className="border-b-2 border-primary px-2 py-2 font-semibold text-foreground">Project</th>
+                  <th className="px-2 py-2 font-medium">Manager</th>
+                  <th className="px-2 py-2 font-medium">Progress</th>
+                  <th className="px-2 py-2 font-medium">Status</th>
+                  <th className="px-2 py-2 font-medium">Deadline</th>
+                  <th className="px-2 py-2 font-medium">Budget</th>
                 </tr>
               </thead>
               <tbody>
                 {!data
                   ? [...Array(5)].map((_, i) => (
-                      <tr key={i}><td colSpan={6} className="px-3 py-2"><Skeleton className="h-6" /></td></tr>
+                      <tr key={i}><td colSpan={6} className="px-2 py-2"><Skeleton className="h-6" /></td></tr>
                     ))
                   : data.activeProjects.items.map(p => (
                       <tr key={p.id} className="border-t border-border/60 hover:bg-muted/40">
-                        <td className="px-3 py-2.5 font-semibold">
+                        <td className="px-2 py-2.5 font-semibold">
                           <Link href={`/dashboard/projects/${p.id}`} className="hover:underline">{p.name}</Link>
                         </td>
-                        <td className="px-3 py-2.5 text-muted-foreground">{p.manager || '—'}</td>
-                        <td className="px-3 py-2.5">
+                        <td className="px-2 py-2.5 text-muted-foreground">{p.manager || '—'}</td>
+                        <td className="px-2 py-2.5">
                           <div className="flex items-center gap-2">
                             <span className="w-9 text-right font-medium">{p.progress}%</span>
-                            <div className="h-2 w-24 rounded-full bg-muted">
+                            <div className="h-2 w-16 rounded-full bg-muted min-[1700px]:w-24">
                               <div className="h-2 rounded-full" style={{ width: `${Math.min(100, p.progress)}%`, background: HEALTH[p.health].bar }} />
                             </div>
                           </div>
                         </td>
-                        <td className="px-3 py-2.5">
-                          <span className={`inline-flex rounded-full border px-2 py-0.5 text-xs font-medium ${HEALTH[p.health].className}`}>{HEALTH[p.health].label}</span>
+                        <td className="px-2 py-2.5">
+                          <span className={`inline-flex whitespace-nowrap rounded-full border px-2 py-0.5 text-xs font-medium ${HEALTH[p.health].className}`}>{HEALTH[p.health].label}</span>
                         </td>
-                        <td className="px-3 py-2.5 text-muted-foreground">
+                        <td className="whitespace-nowrap px-2 py-2.5 text-muted-foreground">
                           {p.deadline ? new Date(p.deadline).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—'}
                         </td>
-                        <td className="px-3 py-2.5 whitespace-nowrap">
+                        <td className="px-2 py-2.5 whitespace-nowrap">
                           {p.budget ? <><span className="font-medium">{inrCompact(p.spent)}</span><span className="text-muted-foreground"> / {inrCompact(p.budget)}</span></> : '—'}
                         </td>
                       </tr>
                     ))}
                 {data && data.activeProjects.items.length === 0 && (
-                  <tr><td colSpan={6} className="px-3 py-6 text-center text-muted-foreground">No active projects.</td></tr>
+                  <tr><td colSpan={6} className="px-2 py-6 text-center text-muted-foreground">No active projects.</td></tr>
                 )}
               </tbody>
             </table>
@@ -427,7 +383,7 @@ export default function OverviewDashboard() {
         <div className={card}>
           <CardTitle
             icon={Activity}
-            action={<Link href="/dashboard/activity" className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline">View All <ArrowRight className="h-4 w-4" /></Link>}
+            action={<Link href="/dashboard/activity" className={viewAll}>View All <ArrowRight className="h-4 w-4" /></Link>}
           >
             Recent Activity
           </CardTitle>
@@ -472,10 +428,11 @@ export default function OverviewDashboard() {
                       <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full" style={{ background: `${meta.color}1A`, color: meta.color }}>
                         <Icon className="h-4 w-4" />
                       </span>
-                      <div className="min-w-0">
+                      <div className="min-w-0 flex-1">
                         <p className="text-sm font-medium">{alert.title}</p>
                         <p className="text-xs text-muted-foreground">{alert.detail}</p>
                       </div>
+                      {alert.href && <ChevronRight className="mt-2 h-4 w-4 shrink-0 text-muted-foreground" />}
                     </div>
                   );
                   return <li key={i}>{alert.href ? <Link href={alert.href}>{body}</Link> : body}</li>;

@@ -78,8 +78,8 @@ export default function ShortcutsPanel({ open, onOpenChange }: ShortcutsPanelPro
     <>
       {/* Side Panel */}
       <div
-        className={`fixed right-0 top-0 h-full w-80 bg-background border-l shadow-2xl z-[100] transform transition-transform duration-300 ${
-          isOpen ? 'translate-x-0' : 'translate-x-full'
+        className={`fixed right-0 top-0 h-full w-80 bg-background border-l z-[100] transform transition-transform duration-300 ${
+          isOpen ? 'translate-x-0 shadow-2xl' : 'translate-x-full'
         }`}
       >
         <div className="flex items-center justify-between p-4 border-b bg-primary text-primary-foreground">

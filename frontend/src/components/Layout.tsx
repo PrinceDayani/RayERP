@@ -53,6 +53,7 @@ import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/tooltip";
 import BackendStatus from "@/components/BackendStatus";
 import RealTimeNotifications from "@/components/RealTimeNotifications";
+import SystemStatus from "@/components/SystemStatus";
 
 interface LayoutProps {
   children: React.ReactNode;
@@ -209,6 +210,13 @@ export default function Layout({ children }: LayoutProps) {
     }
   ], [isAdmin, isSuperAdmin, isRoot, isElevated, isManager, hasFinanceAccess, hasEmployeeAccess, hasDepartmentAccess, hasProjectAccess, hasTaskAccess, hasResourceAccess, hasBudgetAccess, hasReportAccess, hasTenderAccess, canViewOrganization, hasComplianceAccess, hasPlantAccess, hasSupplyAccess, hasQualityAccess, hasSafetyAccess, hasPayrollAccess]);
 
+  // Sections with nothing this user may open are dropped, heading included.
+  const visibleSections = useMemo(() => menuSections
+    .map(section => ({ ...section, items: section.items.filter(item => item.access !== false) }))
+    .filter(section => section.items.length > 0), [menuSections]);
+  const searchPages = useMemo(() => visibleSections.flatMap(section =>
+    section.items.map(({ path, name, icon }) => ({ path, name, icon }))), [visibleSections]);
+
   useEffect(() => {
     setIsClient(true);
     const checkScreenSize = () => {
@@ -264,18 +272,14 @@ export default function Layout({ children }: LayoutProps) {
 
   if (!isClient) {
     return (
-      <div className="flex h-screen overflow-hidden bg-background">
-        <div className="w-64 bg-white dark:bg-stone-900 border-r border-stone-200 dark:border-stone-800 flex flex-col h-full">
-          <div className="p-4 border-b border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center space-x-3">
-                <Image src="/RAYlogo.webp" alt="RayERP Logo" width={180} height={60} className="object-contain" />
-              </div>
-            </div>
+      <div className="app-canvas flex h-screen overflow-hidden">
+        <div className="hidden h-full w-60 flex-col border-r border-border/60 bg-card/70 md:flex">
+          <div className="px-4 pb-2 pt-5">
+            <Image src="/RAYlogo.webp" alt="RayERP Logo" width={150} height={45} className="object-contain" />
           </div>
         </div>
         <div className="flex flex-1 flex-col overflow-hidden">
-          <div className="flex-1 overflow-y-auto bg-white dark:bg-stone-950">
+          <div className="app-main flex-1 overflow-y-auto">
             <div className="p-4">{children}</div>
           </div>
         </div>
@@ -284,28 +288,19 @@ export default function Layout({ children }: LayoutProps) {
   }
 
   return (
-    <div className="flex h-screen overflow-hidden bg-background">
+    <div className="app-canvas flex h-screen overflow-hidden">
       {/* Sidebar */}
       <div
         className={`${isMobile
-          ? `fixed inset-y-0 left-0 z-30 w-64 bg-card border-r border-border transform transition-transform duration-200 ${sidebarOpen ? "translate-x-0" : "-translate-x-full"
+          ? `fixed inset-y-0 left-0 z-30 w-64 bg-card border-r border-border/60 transform transition-transform duration-200 ${sidebarOpen ? "translate-x-0" : "-translate-x-full"
           }`
-          : `${collapsed ? "w-16" : "w-64"} bg-card border-r border-border transition-all duration-200`
+          : `${collapsed ? "w-[4.5rem]" : "w-60"} shrink-0 bg-card/70 border-r border-border/60 transition-all duration-200`
           } flex flex-col h-full`}
       >
         {/* Header */}
-        <div className="p-4 border-b border-border">
-          <div className="flex items-center justify-between">
-            {!collapsed && (
-              <div className="flex items-center space-x-3">
-                <Image src="/RAYlogo.webp" alt="RayERP Logo" width={180} height={60} className="object-contain" />
-              </div>
-            )}
-            {collapsed && (
-              <div className="flex items-center justify-center w-full">
-                <Image src="/RAYlogo.webp" alt="RayERP Logo" width={40} height={40} className="object-contain" />
-              </div>
-            )}
+        <div className={collapsed ? "px-2 pb-2 pt-5" : "px-4 pb-2 pt-5"}>
+          <div className={`flex items-center ${collapsed ? "flex-col gap-2" : "justify-between"}`}>
+            <Image src="/RAYlogo.webp" alt="RayERP Logo" width={collapsed ? 48 : 150} height={collapsed ? 15 : 45} className="object-contain" />
             <TooltipProvider>
               <Tooltip>
                 <TooltipTrigger asChild>
@@ -313,7 +308,8 @@ export default function Layout({ children }: LayoutProps) {
                     variant="ghost"
                     size="sm"
                     onClick={toggleSidebar}
-                    className="p-2 hover:bg-accent rounded-md transition-colors"
+                    className="h-8 w-8 rounded-full p-0 text-muted-foreground"
+                    aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
                   >
                     {collapsed ? (
                       <ChevronRight className="w-4 h-4" />
@@ -333,18 +329,16 @@ export default function Layout({ children }: LayoutProps) {
         {/* Navigation */}
         <nav className="flex-1 overflow-y-auto py-4 px-3 scrollbar-thin">
           <TooltipProvider>
-            <div className="space-y-6">
-              {menuSections.map((section) => (
+            <div className="space-y-5">
+              {visibleSections.map((section) => (
                 <div key={section.title}>
                   {!collapsed && (
-                    <h3 className="px-3 text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-2">
+                    <h3 className="px-3 text-[11px] font-medium text-muted-foreground uppercase tracking-wider mb-2">
                       {section.title}
                     </h3>
                   )}
                   <div className="space-y-1">
                     {section.items.map((item: any) => {
-                      if (item.access === false) return null;
-
                       const isActive = item.path === activePath || isSubItemActive(item);
                       const hasSubItems = item.subItems && item.subItems.length > 0;
                       const isExpanded = isMenuExpanded(item.path);
@@ -355,8 +349,8 @@ export default function Layout({ children }: LayoutProps) {
                           {hasSubItems ? (
                             <button
                               onClick={() => toggleMenu(item.path)}
-                              className={`w-full flex items-center justify-between px-3 py-2 text-sm font-medium rounded-md transition-colors ${isActive
-                                ? "bg-primary text-primary-foreground"
+                              className={`w-full flex items-center justify-between px-3 py-2 text-sm font-medium rounded-xl transition-colors ${isActive
+                                ? "bg-gradient-to-r from-primary to-primary/85 text-primary-foreground shadow-md shadow-primary/25"
                                 : "text-foreground hover:bg-accent"
                                 }`}
                             >
@@ -377,10 +371,10 @@ export default function Layout({ children }: LayoutProps) {
                               )}
                             </button>
                           ) : (
-                            <Link href={item.path} prefetch={false}>
+                            <Link href={item.path} prefetch={false} aria-current={isActive ? "page" : undefined}>
                               <div
-                                className={`flex items-center px-3 py-2 text-sm font-medium rounded-md cursor-pointer transition-colors ${isActive
-                                  ? "bg-primary text-primary-foreground"
+                                className={`flex items-center px-3 py-2 text-sm font-medium rounded-xl cursor-pointer transition-colors ${isActive
+                                  ? "bg-gradient-to-r from-primary to-primary/85 text-primary-foreground shadow-md shadow-primary/25"
                                   : "text-foreground hover:bg-accent"
                                   }`}
                               >
@@ -437,6 +431,10 @@ export default function Layout({ children }: LayoutProps) {
             </div>
           </TooltipProvider>
         </nav>
+
+        <div className="p-3">
+          <SystemStatus compact={collapsed} />
+        </div>
       </div>
 
       {/* Mobile overlay */}
@@ -448,13 +446,20 @@ export default function Layout({ children }: LayoutProps) {
       )}
 
       {/* Main content */}
-      <div className="flex flex-1 flex-col overflow-hidden">
+      <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
+        <div aria-hidden="true" className="app-skyline" />
         <RealTimeNotifications />
-        <div className="sticky top-0 z-10">
-          <Navbar toggleSidebar={toggleSidebar} isMobile={isMobile} />
+        <div className="relative z-10">
+          <Navbar
+            toggleSidebar={toggleSidebar}
+            isMobile={isMobile}
+            searchPages={searchPages}
+            canSearchProjects={hasProjectAccess}
+            canSearchEmployees={hasEmployeeAccess}
+          />
         </div>
-        <main className="flex-1 overflow-y-auto bg-secondary/30">
-          <div className="p-4">
+        <main className="app-main relative flex-1 overflow-y-auto">
+          <div className="px-4 pt-2 empty:hidden">
             <BackendStatus />
           </div>
           <div className="px-4 pb-4">

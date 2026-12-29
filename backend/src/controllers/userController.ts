@@ -33,7 +33,8 @@ export const getAllUsers = async (req: Request, res: Response) => {
         department: employee?.department,
         avatarUrl: (employee as any)?.avatarUrl,
         status: user.status || 'active',
-        lastLogin: user.lastLogin || 'Never'
+        lastLogin: user.lastLogin || 'Never',
+        createdAt: user.createdAt
       };
     }));
     

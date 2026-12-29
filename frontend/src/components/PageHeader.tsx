@@ -15,7 +15,7 @@ interface BreadcrumbItem {
 
 interface PageHeaderProps {
   title: string;
-  description?: string;
+  description?: React.ReactNode;
   breadcrumbs?: BreadcrumbItem[];
   actions?: React.ReactNode;
   badge?: {
@@ -25,7 +25,6 @@ interface PageHeaderProps {
   showBackButton?: boolean;
   backButtonPath?: string;
   className?: string;
-  gradient?: boolean;
 }
 
 const PageHeader: React.FC<PageHeaderProps> = ({
@@ -36,8 +35,7 @@ const PageHeader: React.FC<PageHeaderProps> = ({
   badge,
   showBackButton = false,
   backButtonPath,
-  className,
-  gradient = false
+  className
 }) => {
   const router = useRouter();
 
@@ -52,7 +50,6 @@ const PageHeader: React.FC<PageHeaderProps> = ({
   return (
     <div className={cn(
       'space-y-4 pb-6',
-      gradient && 'bg-gradient-to-r from-background via-background to-muted/20 -mx-6 -mt-6 px-6 pt-6 mb-6',
       className
     )}>
       {/* Breadcrumbs */}
@@ -102,12 +99,9 @@ const PageHeader: React.FC<PageHeaderProps> = ({
           )}
 
           {/* Title and Description */}
-          <div className="space-y-2">
+          <div className="space-y-0.5 border-l-4 border-primary pl-4">
             <div className="flex items-center gap-3">
-              <h1 className={cn(
-                'text-3xl font-bold tracking-tight',
-                gradient ? 'bg-gradient-to-r from-foreground to-foreground/70 bg-clip-text text-transparent' : 'text-foreground'
-              )}>
+              <h1 className="text-2xl font-bold tracking-tight text-foreground md:text-[1.75rem] md:leading-9">
                 {title}
               </h1>
               {badge && (
@@ -117,7 +111,7 @@ const PageHeader: React.FC<PageHeaderProps> = ({
               )}
             </div>
             {description && (
-              <p className="text-muted-foreground text-lg max-w-2xl">
+              <p className="text-muted-foreground max-w-2xl">
                 {description}
               </p>
             )}
@@ -126,7 +120,7 @@ const PageHeader: React.FC<PageHeaderProps> = ({
 
         {/* Actions */}
         {actions && (
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2">
             {actions}
           </div>
         )}

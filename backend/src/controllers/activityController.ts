@@ -8,10 +8,12 @@ import UAParser from 'ua-parser-js';
 import geoip from 'geoip-lite';
 import { AuthRequest } from '../types/express';
 import { getUserActivityQuery, clearUserProjectCache } from '../utils/activityQuery';
-import { ACTIVITY_BATCH_SIZE, ACTIVITY_EXPORT_LIMIT, CACHE_TTL } from '../constants/activity.constants';
+import { ACTIVITY_BATCH_SIZE, ACTIVITY_EXPORT_LIMIT, ACTIVITY_STATS_DAYS, CACHE_TTL } from '../constants/activity.constants';
 import { getCache, setCache, deleteCachePattern } from '../utils/redis';
 import { addHashToActivity, verifyActivityIntegrity, verifyChainIntegrity } from '../utils/activityIntegrity';
 import { logger } from '../utils/logger';
+import { addZonedDays, appTimezone, startOfZonedDay, zonedTimeToUtc } from '../utils/timezoneHelper';
+import { dayKey } from '../modules/organization/workSchedule/scheduleService';
 import { emitToProjectAudience } from '../middleware/projectAccess.middleware';
 
 // Activity cache - now using Redis with fallback
@@ -392,22 +394,26 @@ export const getActivityStats = async (req: AuthRequest, res: Response) => {
   const requestId = `stats_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
   
   try {
-    const cacheKey = 'stats:activity:global';
+    const user = req.user;
+    // Per user: what counts depends on which activities this user may see.
+    const cacheKey = `stats:activity:${user.id}`;
     const cached = await getCache(cacheKey);
     
     if (cached) {
       return res.status(200).json({ success: true, data: JSON.parse(cached), cached: true });
     }
 
-    const user = req.user;
     const baseQuery = await getUserActivityQuery(user.id, user.role);
 
-    const today = new Date();
-    const startOfDay = new Date(today.setHours(0, 0, 0, 0));
-    const startOfWeek = new Date(today.setDate(today.getDate() - today.getDay()));
-    const startOfMonth = new Date(today.getFullYear(), today.getMonth(), 1);
+    // Calendar boundaries in the business timezone; the week starts on Sunday.
+    const todayKey = dayKey(new Date());
+    const [year, month] = todayKey.split('-').map(Number);
+    const startOfDay = startOfZonedDay();
+    const startOfWeek = addZonedDays(startOfDay, -new Date(`${todayKey}T00:00:00Z`).getUTCDay());
+    const startOfMonth = zonedTimeToUtc(year, month, 1);
+    const dailyStart = addZonedDays(startOfDay, -(ACTIVITY_STATS_DAYS - 1));
 
-    const [totalActivities, todayActivities, weekActivities, monthActivities, resourceTypeStats, actionStats] = await Promise.all([
+    const [totalActivities, todayActivities, weekActivities, monthActivities, resourceTypeStats, actionStats, dailyCounts] = await Promise.all([
       ActivityLog.countDocuments(baseQuery),
       ActivityLog.countDocuments({ ...baseQuery, timestamp: { $gte: startOfDay } }),
       ActivityLog.countDocuments({ ...baseQuery, timestamp: { $gte: startOfWeek } }),
@@ -421,8 +427,18 @@ export const getActivityStats = async (req: AuthRequest, res: Response) => {
         { $match: baseQuery },
         { $group: { _id: '$action', count: { $sum: 1 } } },
         { $sort: { count: -1 } }
+      ]),
+      ActivityLog.aggregate<{ _id: string; count: number }>([
+        { $match: { $and: [baseQuery, { timestamp: { $gte: dailyStart } }] } },
+        { $group: { _id: { $dateToString: { format: '%Y-%m-%d', date: '$timestamp', timezone: appTimezone() } }, count: { $sum: 1 } } }
       ])
     ]);
+
+    const countByDay = new Map(dailyCounts.map(day => [day._id, day.count]));
+    const daily = Array.from({ length: ACTIVITY_STATS_DAYS }, (_, i) => {
+      const date = dayKey(addZonedDays(dailyStart, i));
+      return { date, count: countByDay.get(date) ?? 0 };
+    });
 
     const statsData = {
       totalActivities,
@@ -430,7 +446,8 @@ export const getActivityStats = async (req: AuthRequest, res: Response) => {
       weekActivities,
       monthActivities,
       resourceTypeStats,
-      actionStats
+      actionStats,
+      daily
     };
 
     await setCache(cacheKey, JSON.stringify(statsData), 300);

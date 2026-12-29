@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/contexts/AuthContext";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -12,6 +13,8 @@ import {
   Bell, Briefcase, CheckSquare, Clock, TrendingUp, Calendar,
   Activity, FileText, AlertCircle, ArrowRight, DollarSign, Target
 } from "lucide-react";
+import PageHeader from "@/components/PageHeader";
+import StatCard from "@/components/StatCard";
 import { formatINR } from "@/lib/currency";
 import api from "@/lib/api/api";
 
@@ -105,42 +108,21 @@ export default function PersonalizedDashboard() {
   if (!data) return null;
 
   return (
-    <div className="min-h-screen bg-background">
-      <div className="container-responsive py-4 md:py-6 space-y-4 md:space-y-6">
+    <div>
+      <div className="p-2 md:p-4 space-y-4 md:space-y-6">
         {/* Header */}
-        <div className="bg-card rounded-lg p-4 md:p-6 border shadow-sm">
-          <h1 className="text-2xl md:text-3xl font-bold">Welcome back, {user?.name}!</h1>
-          <p className="text-sm md:text-base text-muted-foreground mt-1">Here's your personalized overview</p>
-        </div>
+        <PageHeader title={`Welcome back, ${user?.name ?? ''}!`} description="Here's your personalized overview" className="pb-0" />
 
         {/* Quick Stats */}
-        <div className="grid gap-4 grid-cols-1 xs:grid-cols-2 lg:grid-cols-4">
-          <StatCard
-            title="My Projects"
-            value={data.projects.length}
-            subtitle="Active projects"
-            icon={Briefcase}
-            onClick={() => router.push('/dashboard/projects')}
-          />
-          <StatCard
-            title="My Tasks"
-            value={data.taskStats.total}
-            subtitle={`${data.taskStats.overdue} overdue`}
-            icon={CheckSquare}
-            onClick={() => router.push('/dashboard/tasks')}
-          />
-          <StatCard
-            title="Notifications"
-            value={data.notifications.length}
-            subtitle="Unread"
-            icon={Bell}
-          />
-          <StatCard
-            title="In Progress"
-            value={data.taskStats.inProgress}
-            subtitle="Active tasks"
-            icon={Activity}
-          />
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <Link href="/dashboard/projects" className="rounded-2xl">
+            <StatCard label="My Projects" value={data.projects.length} note="Active projects" icon={Briefcase} tone="red" />
+          </Link>
+          <Link href="/dashboard/tasks" className="rounded-2xl">
+            <StatCard label="My Tasks" value={data.taskStats.total} note={`${data.taskStats.overdue} overdue`} icon={CheckSquare} tone="violet" />
+          </Link>
+          <StatCard label="Notifications" value={data.notifications.length} note="Unread" icon={Bell} tone="amber" />
+          <StatCard label="In Progress" value={data.taskStats.inProgress} note="Active tasks" icon={Activity} tone="green" />
         </div>
 
         {/* Financial Overview - Only if user has finance permission */}
@@ -260,7 +242,7 @@ export default function PersonalizedDashboard() {
                     >
                       <div className="flex justify-between items-center mb-2">
                         <span className="font-medium truncate">{project.name}</span>
-                        <Badge className="bg-burgundy-600 text-white border-0">{project.status}</Badge>
+                        <Badge variant="secondary" className="capitalize">{project.status}</Badge>
                       </div>
                       <Progress value={project.progress} className="h-2 mb-2" />
                       <div className="flex justify-between text-xs text-muted-foreground">
@@ -414,21 +396,6 @@ export default function PersonalizedDashboard() {
     </div>
   );
 }
-
-const StatCard = ({ title, value, subtitle, icon: Icon, onClick }: any) => {
-  return (
-    <Card className="hover:border-burgundy-500/50 transition-all duration-200 cursor-pointer shadow-sm hover:shadow-md" onClick={onClick}>
-      <CardContent className="p-4 md:p-6">
-        <div className="flex justify-between items-start mb-3">
-          <p className="text-sm font-medium text-muted-foreground">{title}</p>
-          <Icon className="h-5 w-5 text-burgundy-600" />
-        </div>
-        <h3 className="text-2xl md:text-3xl font-bold mb-2">{value}</h3>
-        <p className="text-xs text-muted-foreground">{subtitle}</p>
-      </CardContent>
-    </Card>
-  );
-};
 
 const FinanceCard = ({ title, value, subtitle, icon: Icon, color }: any) => {
   const colorClasses = {

@@ -133,6 +133,12 @@ const nextConfig = {
         destination: '/dashboard',
         permanent: true,
       },
+      // Plant opens on its equipment register.
+      {
+        source: '/dashboard/plant',
+        destination: '/dashboard/plant/equipment',
+        permanent: false,
+      },
       // HR screens moved under /dashboard/hr; keep old bookmarks working.
       {
         source: '/dashboard/:section(employees|departments)/:path*',

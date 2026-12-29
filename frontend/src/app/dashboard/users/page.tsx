@@ -5,10 +5,6 @@ import { useAuth, UserRole } from '@/contexts/AuthContext';
 import RoleGuard from '@/components/RoleGuard';
 import { SectionLoader } from '@/components/PageLoader';
 import {
-  Card,
-  CardContent,
-} from "@/components/ui/card";
-import {
   Table,
   TableBody,
   TableCell,
@@ -53,8 +49,18 @@ import {
   Clock,
   User,
   Briefcase,
-  Smartphone
+  Smartphone,
+  Building2,
+  Download,
+  Users,
+  UserCheck,
+  UserX
 } from "lucide-react";
+import Papa from 'papaparse';
+import PageHeader from '@/components/PageHeader';
+import StatCard, { StatChange } from '@/components/StatCard';
+import { Checkbox } from '@/components/ui/checkbox';
+import { monthlyTotals } from '@/lib/utils/monthlyTotals';
 import { UnifiedRoleManagement } from '@/components/admin/UnifiedRoleManagement';
 import { ROLE_LEVELS, normaliseRoleName } from '@/lib/permissions';
 
@@ -67,7 +73,16 @@ interface User {
   updatedAt?: string;
   status?: string;
   lastLogin?: string;
+  department?: string;
 }
+
+const STATUS_LABELS: Record<string, string> = {
+  active: 'Active',
+  inactive: 'Inactive',
+  disabled: 'Disabled',
+  pending_approval: 'Pending approval',
+};
+const statusLabel = (status = 'active') => STATUS_LABELS[status] ?? status;
 
 // A Ray Site joining request, as GET /api/auth/join/claims returns it
 interface JoinClaim {
@@ -133,6 +148,9 @@ const UserManagement = () => {
   const [openDialog, setOpenDialog] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [activeTab, setActiveTab] = useState('all');
+  const [departmentFilter, setDepartmentFilter] = useState('all');
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [newUser, setNewUser] = useState({
     name: '',
     email: '',
@@ -592,8 +610,15 @@ const UserManagement = () => {
       });
     }
     
+    if (departmentFilter !== 'all') {
+      result = result.filter(user => user.department === departmentFilter);
+    }
+    if (statusFilter !== 'all') {
+      result = result.filter(user => (user.status || 'active') === statusFilter);
+    }
+
     setFilteredUsers(result);
-  }, [searchQuery, activeTab, users]);
+  }, [searchQuery, activeTab, departmentFilter, statusFilter, users]);
 
   // Load users on component mount
   useEffect(() => {
@@ -612,15 +637,15 @@ const UserManagement = () => {
   const getStatusBadgeColor = (status?: string) => {
     switch(status) {
       case 'active':
-        return "bg-green-100 text-green-800 border-green-200";
+        return "border-transparent bg-emerald-100 text-emerald-800 hover:bg-emerald-100 dark:bg-emerald-500/15 dark:text-emerald-300";
       case 'inactive':
-        return "bg-gray-100 text-gray-800 border-gray-200";
+        return "border-transparent bg-slate-100 text-slate-700 hover:bg-slate-100 dark:bg-slate-500/15 dark:text-slate-300";
       case 'disabled':
-        return "bg-red-100 text-red-800 border-red-200";
+        return "border-transparent bg-red-100 text-red-800 hover:bg-red-100 dark:bg-red-500/15 dark:text-red-300";
       case 'pending_approval':
-        return "bg-yellow-100 text-yellow-800 border-yellow-200";
+        return "border-transparent bg-amber-100 text-amber-800 hover:bg-amber-100 dark:bg-amber-500/15 dark:text-amber-300";
       default:
-        return "bg-gray-100 text-gray-800 border-gray-200";
+        return "border-transparent bg-slate-100 text-slate-700 hover:bg-slate-100 dark:bg-slate-500/15 dark:text-slate-300";
     }
   };
 
@@ -630,21 +655,22 @@ const UserManagement = () => {
     switch(roleName) {
       case UserRole.ROOT:
       case 'Root':
-        return "bg-red-100 text-red-800 border-red-200";
+        return "border-transparent bg-red-100 text-red-800 hover:bg-red-100 dark:bg-red-500/15 dark:text-red-300";
       case UserRole.SUPER_ADMIN:
-        return "bg-purple-100 text-purple-800 border-purple-200";
+        return "border-transparent bg-purple-100 text-purple-800 hover:bg-purple-100 dark:bg-purple-500/15 dark:text-purple-300";
       case UserRole.ADMIN:
       case 'Admin':
-        return "bg-blue-100 text-blue-800 border-blue-200";
+        return "border-transparent bg-blue-100 text-blue-800 hover:bg-blue-100 dark:bg-blue-500/15 dark:text-blue-300";
       case UserRole.NORMAL:
       default:
-        return "bg-green-100 text-green-800 border-green-200";
+        return "border-transparent bg-emerald-100 text-emerald-800 hover:bg-emerald-100 dark:bg-emerald-500/15 dark:text-emerald-300";
     }
   };
 
   // Format date to readable string
-  const formatDate = (dateString: string) => {
-    const date = new Date(dateString);
+  const formatDate = (dateString?: string, fallback = '—') => {
+    const date = new Date(dateString ?? NaN);
+    if (Number.isNaN(date.getTime())) return fallback;
     return date.toLocaleDateString('en-US', {
       year: 'numeric',
       month: 'short',
@@ -652,39 +678,75 @@ const UserManagement = () => {
     });
   };
 
+  const roleTabs = [
+    'all',
+    ...(hasMinimumRole(UserRole.ROOT) ? [UserRole.ROOT, UserRole.SUPER_ADMIN] : []),
+    ...(hasMinimumRole(UserRole.SUPER_ADMIN) ? [UserRole.ADMIN] : []),
+    UserRole.NORMAL
+  ] as string[];
+  const distinct = (values: (string | undefined)[]) =>
+    [...new Set(values.filter((value): value is string => !!value))].sort((a, b) => a.localeCompare(b));
+  // The tab roles stay listed even when nobody holds them, so the two controls always agree.
+  const roleOptions = distinct([...roleTabs.filter(role => role !== 'all'), ...users.map(user => getRoleName(user.role))]);
+  const departmentOptions = distinct(users.map(user => user.department));
+  const userGrowth = monthlyTotals(users.map(user => user.createdAt));
+  const statusCounts = {
+    active: users.filter(user => (user.status || 'active') === 'active').length,
+    inactive: users.filter(user => user.status === 'inactive' || user.status === 'disabled').length
+  };
+
+  const hasFilters = !!searchQuery || activeTab !== 'all' || departmentFilter !== 'all' || statusFilter !== 'all';
+  const clearFilters = () => {
+    setSearchQuery('');
+    setActiveTab('all');
+    setDepartmentFilter('all');
+    setStatusFilter('all');
+  };
+
+  const allShownSelected = filteredUsers.length > 0 && filteredUsers.every(user => selectedIds.includes(user._id));
+  const toggleSelected = (id: string) =>
+    setSelectedIds(prev => prev.includes(id) ? prev.filter(selected => selected !== id) : [...prev, id]);
+  const exportableUsers = selectedIds.length > 0 ? users.filter(user => selectedIds.includes(user._id)) : filteredUsers;
+
+  const exportUsers = () => {
+    const csv = Papa.unparse(exportableUsers.map(user => ({
+      Name: user.name,
+      Email: user.email,
+      Role: getRoleName(user.role),
+      Department: user.department ?? '',
+      Status: statusLabel(user.status),
+      Created: formatDate(user.createdAt, ''),
+      'Last login': formatDate(user.lastLogin, 'Never')
+    })), { escapeFormulae: true });
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `users-${new Date().toLocaleDateString('en-CA')}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
   return (
     <RoleGuard minimumRole={UserRole.ADMIN} permission="users.view">
-      <div className="min-h-screen bg-gradient-to-br from-background via-background to-muted/20 p-6">
-        <div className="max-w-7xl mx-auto space-y-6">
-          {/* Header Section */}
-          <div className="bg-gradient-to-r from-card via-card to-card/80 backdrop-blur-sm border border-border/50 rounded-2xl p-8 shadow-xl">
-            <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-6">
-              <div className="space-y-2">
-                <h1 className="text-4xl font-bold bg-gradient-to-r from-primary via-primary to-primary/70 bg-clip-text text-transparent">
-                  User Management
-                </h1>
-                <p className="text-muted-foreground text-lg">
-                  Manage user accounts and permissions across the system
-                </p>
-              </div>
-              <div className="flex flex-wrap gap-3">
-                <Button 
-                  variant="outline" 
-                  size="default" 
-                  onClick={fetchUsers}
-                  title="Refresh user list"
-                  className="bg-background/50 backdrop-blur-sm border-border/50 hover:bg-accent/50 transition-all duration-300 hover:scale-105"
-                >
-                  <RefreshCw className="h-4 w-4 mr-2" />
+      <div className="space-y-6 p-2 md:p-4">
+          <PageHeader
+            title="User Management"
+            description="Manage user accounts and permissions across the system"
+            className="pb-0"
+            actions={
+              <>
+                <Button variant="outline" onClick={fetchUsers} disabled={loading}>
+                  <RefreshCw className={`h-4 w-4 mr-2 ${loading ? 'animate-spin' : ''}`} />
                   Refresh
+                </Button>
+                <Button variant="outline" onClick={exportUsers} disabled={exportableUsers.length === 0}>
+                  <Download className="h-4 w-4 mr-2" />
+                  {selectedIds.length > 0 ? `Export (${exportableUsers.length})` : 'Export'}
                 </Button>
                 {hasPermission('users.create') && (
                   <Dialog open={openDialog} onOpenChange={setOpenDialog}>
                     <DialogTrigger asChild>
-                      <Button 
-                        size="default" 
-                        className="bg-gradient-to-r from-primary to-primary/80 hover:from-primary/90 hover:to-primary/70 shadow-lg hover:shadow-xl transition-all duration-300 hover:scale-105"
-                      >
+                      <Button>
                         <UserPlus className="h-4 w-4 mr-2" />
                         Add User
                       </Button>
@@ -798,20 +860,26 @@ const UserManagement = () => {
                     </DialogContent>
                   </Dialog>
                 )}
-              </div>
-            </div>
-          </div>
+              </>
+            }
+          />
 
-          {/* Main Content Card */}
-          <Card className="bg-card/95 backdrop-blur-sm border border-border/50 shadow-xl rounded-2xl overflow-hidden">
-            <CardContent className="p-8">
+          {!loading && !error && (
+            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+              <StatCard icon={Users} tone="red" label="Total Users" value={users.length} note={<StatChange value={userGrowth.changePct} />} series={userGrowth.series} seriesLabel="Total users, last 6 months" />
+              <StatCard icon={UserCheck} tone="green" label="Active Users" value={statusCounts.active} note={users.length > 0 ? `${Math.round((statusCounts.active / users.length) * 100)}% of total` : undefined} />
+              <StatCard icon={Clock} tone="amber" label="Pending Approval" value={pendingUsers.length + joinClaims.length} note="Waiting for a decision" />
+              <StatCard icon={UserX} tone="violet" label="Inactive Users" value={statusCounts.inactive} note="Inactive or disabled" />
+            </div>
+          )}
+
               <Tabs defaultValue="users" className="w-full">
-                <TabsList className="bg-muted/50 backdrop-blur-sm border border-border/50 rounded-xl p-1 mb-8">
-                  <TabsTrigger value="users" className="rounded-lg data-[state=active]:bg-primary data-[state=active]:text-primary-foreground transition-all duration-300 flex items-center gap-2">
+                <TabsList className="mb-4 h-auto flex-wrap justify-start">
+                  <TabsTrigger value="users" className="flex items-center gap-2 py-2">
                     <UserCog className="h-4 w-4" />
                     User Management
                   </TabsTrigger>
-                  <TabsTrigger value="pending" className="rounded-lg data-[state=active]:bg-primary data-[state=active]:text-primary-foreground transition-all duration-300 flex items-center gap-2">
+                  <TabsTrigger value="pending" className="flex items-center gap-2 py-2">
                     <Clock className="h-4 w-4" />
                     Pending Approval
                     {pendingUsers.length + joinClaims.length > 0 && (
@@ -821,14 +889,14 @@ const UserManagement = () => {
                     )}
                   </TabsTrigger>
                   {hasPermission('roles.view') && (
-                    <TabsTrigger value="roles" className="rounded-lg data-[state=active]:bg-primary data-[state=active]:text-primary-foreground transition-all duration-300 flex items-center gap-2">
+                    <TabsTrigger value="roles" className="flex items-center gap-2 py-2">
                       <Settings className="h-4 w-4" />
                       Role Management
                     </TabsTrigger>
                   )}
                 </TabsList>
 
-                <TabsContent value="pending" className="space-y-6">
+                <TabsContent value="pending" className="space-y-6 rounded-2xl border border-border/80 bg-card p-5 shadow-sm">
                   {joinClaims.length > 0 && (
                     <div className="space-y-4">
                       <h3 className="text-sm font-semibold text-muted-foreground">Ray Site joining requests</h3>
@@ -947,9 +1015,9 @@ const UserManagement = () => {
                   )}
                 </TabsContent>
                 
-                <TabsContent value="users" className="space-y-6">
+                <TabsContent value="users" className="space-y-5 rounded-2xl border border-border/80 bg-card p-5 shadow-sm">
                   {error && (
-                    <div className="bg-destructive/10 border border-destructive/20 text-destructive px-6 py-4 rounded-xl mb-6 backdrop-blur-sm">
+                    <div className="bg-destructive/10 border border-destructive/20 text-destructive px-6 py-4 rounded-xl">
                       <div className="flex items-center gap-2">
                         <X className="h-4 w-4" />
                         {error}
@@ -957,118 +1025,124 @@ const UserManagement = () => {
                     </div>
                   )}
                   
-                  <div className="mb-8 space-y-6">
-                    <div className="flex flex-col lg:flex-row gap-6 items-start lg:items-center justify-between">
-                      <div className="relative w-full lg:w-96">
-                        <Search className="absolute left-4 top-1/2 transform -translate-y-1/2 h-5 w-5 text-muted-foreground" />
+                  <div className="space-y-4">
+                    <Tabs value={roleTabs.includes(activeTab) ? activeTab : ''} onValueChange={setActiveTab}>
+                      <TabsList className="h-auto flex-wrap justify-start bg-muted/60 shadow-none">
+                        <TabsTrigger value="all">All Users</TabsTrigger>
+                        {roleTabs.filter(role => role !== 'all').map(role => (
+                          <TabsTrigger key={role} value={role}>{role}</TabsTrigger>
+                        ))}
+                      </TabsList>
+                    </Tabs>
+                    <div className="flex flex-wrap items-center gap-3">
+                      <div className="relative min-w-[14rem] flex-1">
+                        <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                         <Input
                           placeholder="Search users by name or email..."
-                          className="pl-12 h-12 bg-background/50 border-border/50 focus:bg-background focus:border-primary/50 transition-all duration-300 rounded-xl"
+                          aria-label="Search users by name or email"
+                          className="pl-10"
                           value={searchQuery}
                           onChange={(e) => setSearchQuery(e.target.value)}
                         />
                       </div>
-                    <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full lg:w-auto">
-                      <TabsList className="bg-muted/50 backdrop-blur-sm border border-border/50 rounded-xl p-1">
-                        <TabsTrigger value="all" className="rounded-lg data-[state=active]:bg-primary data-[state=active]:text-primary-foreground transition-all duration-300">
-                          All Users
-                        </TabsTrigger>
-                        {hasMinimumRole(UserRole.ROOT) && (
-                          <TabsTrigger value={UserRole.ROOT} className="rounded-lg data-[state=active]:bg-primary data-[state=active]:text-primary-foreground transition-all duration-300">
-                            Root
-                          </TabsTrigger>
-                        )}
-                        {hasMinimumRole(UserRole.ROOT) && (
-                          <TabsTrigger value={UserRole.SUPER_ADMIN} className="rounded-lg data-[state=active]:bg-primary data-[state=active]:text-primary-foreground transition-all duration-300">
-                            Super Admin
-                          </TabsTrigger>
-                        )}
-                        {hasMinimumRole(UserRole.SUPER_ADMIN) && (
-                          <TabsTrigger value={UserRole.ADMIN} className="rounded-lg data-[state=active]:bg-primary data-[state=active]:text-primary-foreground transition-all duration-300">
-                            Admin
-                          </TabsTrigger>
-                        )}
-                        <TabsTrigger value={UserRole.NORMAL} className="rounded-lg data-[state=active]:bg-primary data-[state=active]:text-primary-foreground transition-all duration-300">
-                          Normal
-                        </TabsTrigger>
-                      </TabsList>
-                    </Tabs>
-                </div>
-                
-                    <div className="flex flex-wrap gap-3">
-                      <Badge variant="outline" className="bg-muted/50 text-foreground border-border/50 px-3 py-1 rounded-full">
-                        Total: {users.length}
+                      <Select value={activeTab} onValueChange={setActiveTab}>
+                        <SelectTrigger className="w-full sm:w-44" aria-label="Role"><SelectValue /></SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="all">All Roles</SelectItem>
+                          {roleOptions.map(role => <SelectItem key={role} value={role}>{role}</SelectItem>)}
+                        </SelectContent>
+                      </Select>
+                      <Select value={departmentFilter} onValueChange={setDepartmentFilter}>
+                        <SelectTrigger className="w-full sm:w-48" aria-label="Department"><SelectValue /></SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="all">All Departments</SelectItem>
+                          {departmentOptions.map(department => <SelectItem key={department} value={department}>{department}</SelectItem>)}
+                        </SelectContent>
+                      </Select>
+                      <Select value={statusFilter} onValueChange={setStatusFilter}>
+                        <SelectTrigger className="w-full sm:w-44" aria-label="Status"><SelectValue /></SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="all">All Status</SelectItem>
+                          {Object.entries(STATUS_LABELS).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}
+                        </SelectContent>
+                      </Select>
+                      {hasFilters && (
+                        <Button variant="ghost" onClick={clearFilters}>
+                          <X className="mr-2 h-4 w-4" />
+                          Clear
+                        </Button>
+                      )}
+                      <Badge variant="outline" className="rounded-full border-primary/20 bg-primary/10 px-3 py-1 text-primary dark:text-rose-300">
+                        {hasFilters ? `Showing ${filteredUsers.length} of ${users.length}` : `Total: ${users.length}`}
                       </Badge>
-                      {activeTab !== 'all' && (
-                        <Badge variant="outline" className="bg-primary/10 text-primary border-primary/20 px-3 py-1 rounded-full">
-                          Filter: {activeTab}
-                        </Badge>
-                      )}
-                      {searchQuery && (
-                        <Badge variant="outline" className="bg-accent/50 text-accent-foreground border-accent/50 px-3 py-1 rounded-full">
-                          Search: {searchQuery}
-                        </Badge>
-                      )}
                     </div>
                   </div>
                   {loading ? (
                     <SectionLoader text="Loading users..." />
                   ) : filteredUsers.length === 0 ? (
-                    <div className="text-center py-16 bg-muted/20 rounded-2xl border border-border/50 backdrop-blur-sm">
-                      <div className="bg-muted/50 rounded-full w-20 h-20 flex items-center justify-center mx-auto mb-6">
-                        <FileText className="h-10 w-10 text-muted-foreground" />
+                    <div className="text-center py-16">
+                      <div className="bg-accent rounded-full w-16 h-16 flex items-center justify-center mx-auto mb-4">
+                        <Users className="h-7 w-7 text-primary" />
                       </div>
-                      <h3 className="text-xl font-semibold text-foreground mb-2">No users found</h3>
-                      <p className="text-muted-foreground max-w-md mx-auto">
-                        {searchQuery 
-                          ? `No users match your search query "${searchQuery}"` 
-                          : `No users with role "${activeTab}"`}
+                      <h3 className="text-lg font-semibold mb-1">No users found</h3>
+                      <p className="text-muted-foreground">
+                        {hasFilters ? 'No users match these filters.' : 'No user accounts yet.'}
                       </p>
                     </div>
                   ) : (
-                    <div className="rounded-2xl border border-border/50 overflow-hidden bg-card/50 backdrop-blur-sm shadow-lg">
+                    <div className="overflow-hidden rounded-xl border border-border/80">
                       <Table>
                         <TableHeader>
-                          <TableRow className="bg-muted/30 border-b border-border/50 hover:bg-muted/40">
-                            <TableHead className="font-semibold text-foreground py-4 px-6">User</TableHead>
-                            <TableHead className="font-semibold text-foreground py-4 px-6">Role</TableHead>
-                            <TableHead className="hidden md:table-cell font-semibold text-foreground py-4 px-6">Created</TableHead>
+                          <TableRow>
+                            <TableHead className="w-10 pl-4">
+                              <Checkbox
+                                aria-label="Select all shown users"
+                                checked={allShownSelected}
+                                onCheckedChange={(checked) => setSelectedIds(checked ? filteredUsers.map(u => u._id) : [])}
+                              />
+                            </TableHead>
+                            <TableHead>User</TableHead>
+                            <TableHead>Role</TableHead>
+                            <TableHead className="hidden xl:table-cell">Department</TableHead>
+                            <TableHead className="hidden md:table-cell">Status</TableHead>
+                            <TableHead className="hidden lg:table-cell">Created</TableHead>
+                            <TableHead className="hidden lg:table-cell">Last Login</TableHead>
                             {(hasPermission('users.edit') || hasPermission('users.delete') || hasPermission('users.assign_roles')) && (
-                              <TableHead className="font-semibold text-foreground py-4 px-6">Actions</TableHead>
+                              <TableHead>Actions</TableHead>
                             )}
                           </TableRow>
                         </TableHeader>
                         <TableBody>
                           {filteredUsers.map((user) => (
-                            <TableRow key={user._id} className="border-b border-border/30 hover:bg-muted/20 transition-colors duration-200">
-                              <TableCell className="py-4 px-6">
+                            <TableRow key={user._id}>
+                              <TableCell className="pl-4">
+                                <Checkbox
+                                  aria-label={`Select ${user.name}`}
+                                  checked={selectedIds.includes(user._id)}
+                                  onCheckedChange={() => toggleSelected(user._id)}
+                                />
+                              </TableCell>
+                              <TableCell>
                                 <div className="flex items-center gap-3">
-                                  <div className="w-10 h-10 rounded-full bg-gradient-to-br from-primary/20 to-primary/10 flex items-center justify-center">
-                                    <span className="text-sm font-semibold text-primary">
+                                  <div className="w-10 h-10 shrink-0 rounded-full bg-accent flex items-center justify-center">
+                                    <span className="text-sm font-semibold text-accent-foreground">
                                       {user.name.charAt(0).toUpperCase()}
                                     </span>
                                   </div>
                                   <div>
-                                    <div className="flex items-center gap-2">
-                                      <p className="font-semibold text-foreground">{user.name}</p>
-                                      {user.status && user.status !== 'active' && (
-                                        <Badge className={`${getStatusBadgeColor(user.status)} text-[10px] px-1.5 py-0`}>
-                                          {user.status.replace('_', ' ')}
-                                        </Badge>
-                                      )}
-                                    </div>
+                                    <p className="font-semibold text-foreground">{user.name}</p>
                                     <p className="text-sm text-muted-foreground">{user.email}</p>
                                   </div>
                                 </div>
                               </TableCell>
-                              <TableCell className="py-4 px-6">
+                              <TableCell>
                                 {hasPermission('users.assign_roles') && user._id !== currentUser?._id ? (
                                   <Select
                                     value={getRoleName(user.role)}
                                     onValueChange={(value) => handleRoleChange(user._id, value as UserRole)}
                                     disabled={!canChangeRoleOf(user)}
                                   >
-                                    <SelectTrigger className="w-[160px] bg-background/50 border-border/50 focus:bg-background focus:border-primary/50 transition-all duration-300">
+                                    <SelectTrigger className="w-[160px]">
                                       <SelectValue>
                                         <Badge className={`${getRoleBadgeColor(user.role)} border-0`}>
                                           {getRoleName(user.role)}
@@ -1097,12 +1171,23 @@ const UserManagement = () => {
                                   </Badge>
                                 )}
                               </TableCell>
-                              <TableCell className="hidden md:table-cell py-4 px-6 text-muted-foreground">
+                              <TableCell className="hidden xl:table-cell">
+                                {user.department ? (
+                                  <span className="inline-flex items-center gap-2"><Building2 className="h-4 w-4 text-muted-foreground" />{user.department}</span>
+                                ) : <span className="text-muted-foreground">—</span>}
+                              </TableCell>
+                              <TableCell className="hidden md:table-cell">
+                                <Badge className={`${getStatusBadgeColor(user.status)} whitespace-nowrap`}>{statusLabel(user.status)}</Badge>
+                              </TableCell>
+                              <TableCell className="hidden lg:table-cell whitespace-nowrap text-muted-foreground">
                                 {formatDate(user.createdAt)}
                               </TableCell>
+                              <TableCell className="hidden lg:table-cell whitespace-nowrap text-muted-foreground">
+                                {formatDate(user.lastLogin, 'Never')}
+                              </TableCell>
                               {(hasPermission('users.edit') || hasPermission('users.delete')) && (
-                                <TableCell className="py-4 px-6">
-                                  <div className="flex items-center gap-2">
+                                <TableCell>
+                                  <div className="flex items-center gap-1.5">
                                     {user._id === currentUser?._id ? (
                                       <Badge variant="outline" className="bg-accent/20 text-accent-foreground border-accent/30 px-3 py-1">
                                         Current User
@@ -1113,7 +1198,7 @@ const UserManagement = () => {
                                           <Button 
                                             variant="outline" 
                                             size="sm"
-                                            className="bg-background/50 border-border/50 hover:bg-blue-100 hover:text-blue-600 transition-all duration-300 hover:scale-105"
+                                            className="h-9 w-9 p-0 hover:bg-blue-100 hover:text-blue-700 dark:hover:bg-blue-500/15 dark:hover:text-blue-300"
                                             onClick={() => {
                                               setSelectedUser(user);
                                               setSelectedStatus(user.status as any || 'active');
@@ -1129,7 +1214,7 @@ const UserManagement = () => {
                                           <Button 
                                             variant="outline" 
                                             size="sm"
-                                            className="bg-background/50 border-border/50 hover:bg-amber-100 hover:text-amber-600 transition-all duration-300 hover:scale-105"
+                                            className="h-9 w-9 p-0 hover:bg-amber-100 hover:text-amber-700 dark:hover:bg-amber-500/15 dark:hover:text-amber-300"
                                             onClick={() => {
                                               setSelectedUser(user);
                                               setIsChangePasswordOpen(true);
@@ -1143,7 +1228,7 @@ const UserManagement = () => {
                                         <Button 
                                           variant="outline" 
                                           size="sm"
-                                          className="bg-background/50 border-border/50 hover:bg-accent/50 transition-all duration-300 hover:scale-105"
+                                          className="h-9 w-9 p-0"
                                           onClick={() => {
                                             setSelectedUser(user);
                                             fetchEmployeeDetails(user._id);
@@ -1160,7 +1245,7 @@ const UserManagement = () => {
                                       <Button
                                         variant="outline"
                                         size="sm"
-                                        className="bg-background/50 border-border/50 hover:bg-violet-100 hover:text-violet-600 transition-all duration-300 hover:scale-105"
+                                        className="h-9 w-9 p-0 hover:bg-violet-100 hover:text-violet-700 dark:hover:bg-violet-500/15 dark:hover:text-violet-300"
                                         disabled={resettingPhoneId === user._id}
                                         onClick={() => handleResetPhoneLock(user)}
                                         title="Reset Ray Site phone lock"
@@ -1616,9 +1701,6 @@ const UserManagement = () => {
                   </TabsContent>
                 )}
               </Tabs>
-            </CardContent>
-          </Card>
-        </div>
       </div>
     </RoleGuard>
   );

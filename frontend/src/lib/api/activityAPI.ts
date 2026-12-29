@@ -32,6 +32,7 @@ export interface ActivityStats {
   monthActivities: number;
   resourceTypeStats: { _id: string; count: number }[];
   actionStats: { _id: string; count: number }[];
+  daily?: { date: string; count: number }[];
 }
 
 export interface ActivityFilters {
