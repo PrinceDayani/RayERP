@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useAuth, UserRole } from '@/contexts/AuthContext';
 import RoleGuard from '@/components/RoleGuard';
 import { SectionLoader } from '@/components/PageLoader';
@@ -182,6 +182,8 @@ const UserManagement = () => {
   const [isViewDetailsOpen, setIsViewDetailsOpen] = useState(false);
   const [selectedUser, setSelectedUser] = useState<User | null>(null);
   const [employeeDetails, setEmployeeDetails] = useState<EmployeeDetails | null>(null);
+  // The user whose details were asked for last; a slower answer for an earlier one is dropped
+  const detailsUserId = useRef<string | null>(null);
   const [loadingEmployee, setLoadingEmployee] = useState(false);
   const [changePassword, setChangePassword] = useState({ newPassword: '', confirmPassword: '' });
   const [isStatusDialogOpen, setIsStatusDialogOpen] = useState(false);
@@ -530,8 +532,24 @@ const UserManagement = () => {
     }
   };
 
+  const openUserDetails = (user: User) => {
+    setSelectedUser(user);
+    setEmployeeDetails(null);
+    setIsViewDetailsOpen(true);
+    fetchEmployeeDetails(user._id);
+  };
+
+  // Clicks on the row's own controls, and on menus they open outside the row, are not for the row
+  const handleRowClick = (event: React.MouseEvent<HTMLTableRowElement>, user: User) => {
+    const target = event.target as Element;
+    if (!event.currentTarget.contains(target) || target.closest('button, a, input, [role="combobox"]')) return;
+    if (window.getSelection()?.toString()) return;
+    openUserDetails(user);
+  };
+
   // Fetch employee details
   const fetchEmployeeDetails = async (userId: string) => {
+    detailsUserId.current = userId;
     try {
       setLoadingEmployee(true);
       const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/employees`, {
@@ -546,12 +564,12 @@ const UserManagement = () => {
         const body = await response.json();
         const employees = Array.isArray(body) ? body : body?.data ?? [];
         const employee = employees.find((emp: any) => emp.user?._id === userId || emp.user === userId);
-        setEmployeeDetails(employee || null);
+        if (detailsUserId.current === userId) setEmployeeDetails(employee || null);
       }
     } catch (err) {
       console.error('Failed to fetch employee details:', err);
     } finally {
-      setLoadingEmployee(false);
+      if (detailsUserId.current === userId) setLoadingEmployee(false);
     }
   };
 
@@ -1263,7 +1281,11 @@ const UserManagement = () => {
                         </TableHeader>
                         <TableBody>
                           {filteredUsers.map((user) => (
-                            <TableRow key={user._id}>
+                            <TableRow
+                              key={user._id}
+                              className="cursor-pointer"
+                              onClick={(event) => handleRowClick(event, user)}
+                            >
                               <TableCell className="pl-4">
                                 <Checkbox
                                   aria-label={`Select ${user.name}`}
@@ -1279,7 +1301,13 @@ const UserManagement = () => {
                                     </span>
                                   </div>
                                   <div>
-                                    <p className="font-semibold text-foreground">{user.name}</p>
+                                    <button
+                                      type="button"
+                                      className="rounded text-left font-semibold text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                      onClick={() => openUserDetails(user)}
+                                    >
+                                      {user.name}
+                                    </button>
                                     <p className="text-sm text-muted-foreground">{user.email}</p>
                                   </div>
                                 </div>
@@ -1378,11 +1406,7 @@ const UserManagement = () => {
                                           variant="outline" 
                                           size="sm"
                                           className="h-9 w-9 p-0"
-                                          onClick={() => {
-                                            setSelectedUser(user);
-                                            fetchEmployeeDetails(user._id);
-                                            setIsViewDetailsOpen(true);
-                                          }}
+                                          onClick={() => openUserDetails(user)}
                                           title="View user details"
                                         >
                                           <FileText className="h-4 w-4" />
